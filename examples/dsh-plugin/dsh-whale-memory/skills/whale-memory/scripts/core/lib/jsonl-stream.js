@@ -14,6 +14,12 @@ import fs from 'node:fs'
 
 export const READ_CHUNK = 64 * 1024
 
+// 取证时在原来的那次读取上严格解码。不能从解码后的 U+FFFD 反推文件有坏字节。
+export const strictDecoder = () => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+export const readLogText = (file, strict) => strict === true
+  ? strictDecoder().decode(fs.readFileSync(file))
+  : fs.readFileSync(file, 'utf8')
+
 // 字节块 → 行。onLine(text, offset, bytes)：
 //   text   这一行的原样文本（不含换行符；行尾的 \r 保留，和 split('\n') 一致）
 //   offset 这一行在文件里的起始字节位置

@@ -73,17 +73,17 @@ function sourcedRows(rows, allows, retired, keep) {
 }
 
 // 默认视图 + 墓碑 + 出处规则。visibleEvents 和 searchMemory（memory-search.js）都走这一条，规则只有一份。
-// 只从选项里取这四个键，别的键一律不往下传。不写进 memory-layers.d.ts：公开的 memoryLayers 运行时
+// 只从选项里取列明的键，别的键一律不往下传。不写进 memory-layers.d.ts：公开的 memoryLayers 运行时
 // 导出的是 public-memory-layers.js，那里没有它。
 // 经历、墓碑和来源闭包在同一次一致读里完成；读的过程中库变了就整次重算一次，再变抛 MEMORY_CHANGED。
 export function sourcedVisibleRows(dir, options = {}) {
-  return withConsistentRead(dir, () => sourcedVisibleRowsOnce(dir, options))
+  return withConsistentRead(dir, () => sourcedVisibleRowsOnce(dir, options), { strictEvidence: options.strictEvidence === true })
 }
 
-function sourcedVisibleRowsOnce(dir, { asOf = null, backend = 'file', allows = () => true, keep = () => true } = {}) {
+function sourcedVisibleRowsOnce(dir, { asOf = null, backend = 'file', allows = () => true, keep = () => true, strictEvidence = false } = {}) {
   // 默认视图（封存按现在算）；引用了看不见的经历的回想也一起关掉（出处规则，见 visibility.js 的 closeDependents）
-  const rows = expInternals.loadView(dir, { asOf, backend, closeDependents: true })
-  const tombstones = readTombstones(dir)
+  const rows = expInternals.loadView(dir, { asOf, backend, closeDependents: true, strictEvidence })
+  const tombstones = readTombstones(dir, { strictUtf8: strictEvidence })
   if (tombstones.bad) throw Error('unreadable memory tombstone')
   const retired = new Set()
   for (const mark of tombstones.rows) {

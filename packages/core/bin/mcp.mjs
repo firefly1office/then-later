@@ -41,6 +41,7 @@ import { carriesImagined, NOT_AN_EXPERIENCE } from '../lib/imagined-mark.js'
 import { parseAsOf } from '../lib/as-of.js'
 import { inputError, writeFailure } from '../lib/write-receipt.js'
 import { jsonText } from '../lib/stored-lines.js'
+import { BASIS_LIMITS } from '../lib/direct-basis.js'
 import { refsUpdatedOf } from '../lib/refs-updated.js'
 import { searchError, searchMemory } from '../lib/memory-search.js'
 import { DB_FILE } from '../lib/sqlite-store.js'
@@ -60,7 +61,7 @@ function normalizeLang(value, fallback) {
   return fallback
 }
 
-export const KNOWN_FLAGS = new Set(['data', 'owner', 'imagined', 'readonly', 'similar-check', 'profile', 'lang', 'http', 'token-file'])
+export const KNOWN_FLAGS = new Set(['data', 'owner', 'imagined', 'readonly', 'similar-check', 'profile', 'lang', 'http', 'token-file', 'search-extensions'])
 
 export function parseArgs(argv, defaultData, { known = KNOWN_FLAGS, program = 'then-later-mcp' } = {}) {
   return parseDataOptions(checkArgShape(argv, known, program), defaultData)
@@ -96,7 +97,8 @@ export function parseDataOptions(options, defaultData) {
   const owner = bool('owner')
   const imaginedOn = bool('imagined')
   if (imaginedOn && !owner) throw new Error('--imagined true needs --owner true: the imagined drawer only opens for the owner.（--imagined true 要和 --owner true 一起用：想象抽屉只给主人自己打开。）')
-  return { http, tokenFile, profile, data, mem: path.join(data, 'plugin-data', 'biomimetic-memory'), owner, imagined: imaginedOn, readonly: bool('readonly'), similarCheck: given('similar-check') ? bool('similar-check') : true, lang }
+  return { http, tokenFile, profile, data, mem: path.join(data, 'plugin-data', 'biomimetic-memory'), owner, imagined: imaginedOn, readonly: bool('readonly'), similarCheck: given('similar-check') ? bool('similar-check') : true, lang,
+    ...(bool('search-extensions') ? { searchExtensions: true } : {}) }
 }
 
 // ── 工具 ────────────────────────────────────────────────────────────────
@@ -194,7 +196,9 @@ function searchTool(cfg) {
   const allows = searchAllows(Boolean(cfg.owner))   // 跟兄弟工具一样按 cfg.owner 的真假判
   const embed = searchEmbedder()
   const byMeaning = embed && createMeaningSearch(M, { embed, embedKind: readEnv('EMBED_MODEL'), readonly: Boolean(cfg.readonly), signal: cfg.signal })
-  const reply = ({ status, text, vectors }) => ({ ok: true, status, text, ...(vectors ? { vectors } : {}) })
+  const extensions = cfg.searchExtensions === true
+  const allowed = extensions ? new Set([...SEARCH_ARGS, 'basisChars']) : SEARCH_ARGS
+  const reply = ({ status, text, vectors, basis }) => ({ ok: true, status, text, ...(vectors ? { vectors } : {}), ...(basis ? { basis } : {}) })
   // 只按 code 重新造一个：不带库里那个错误对象上的任何别的东西
   const fail = (e) => { throw searchError(typeof e?.code === 'string' ? e.code : 'SEARCH_INTERNAL') }
   // 直接调用工具也要保留 SEARCH_ARG_INVALID。
@@ -206,15 +210,23 @@ function searchTool(cfg) {
       query: str('想查什么，一句话'),
       limit: { type: 'integer', minimum: 1, maximum: 20, description: '最多给几组，默认 10' },
       maxChars: { type: 'integer', minimum: SEARCH_MAX_CHARS.min, maximum: SEARCH_MAX_CHARS.max, description: '交回的文字最多多少字，默认中文 16000、英文 32000，最多 64000' },
-      asOf: ASOF
+      asOf: ASOF,
+      ...(extensions ? {
+        basisChars: { type: 'integer', minimum: BASIS_LIMITS.min, maximum: BASIS_LIMITS.max,
+          description: 'Extra characters for direct sources only. Total with maxChars ≤ 64000. A partial basis cannot support a conclusion. 直接引用的原文与后记，另计预算。partial 表示依据不全，勿原样重试。完整交付也不代表已确认。' }
+      } : {})
     }, ['query']),
     run: (a) => {
-      if (Object.keys(a).some((key) => !SEARCH_ARGS.has(key))) throw invalid()
+      if (Object.keys(a).some((key) => !allowed.has(key))) throw invalid()
       if (typeof a.query !== 'string') throw invalid()
       if (a.maxChars !== undefined && (!Number.isSafeInteger(a.maxChars) || a.maxChars < SEARCH_MAX_CHARS.min || a.maxChars > SEARCH_MAX_CHARS.max)) throw invalid()
       const asOf = a.asOf === undefined || a.asOf === null || a.asOf === '' ? null : a.asOf
       const lang = normalizeLang(cfg.lang, 'zh')
       const options = { allows, limit: a.limit, maxChars: a.maxChars ?? SEARCH_MAX_CHARS.default[lang], asOf, lang }
+      if (extensions && a.basisChars !== undefined) {
+        if (!Number.isSafeInteger(a.basisChars) || a.basisChars + options.maxChars > SEARCH_MAX_CHARS.max) throw invalid()
+        options.basisChars = a.basisChars
+      }
       // 接了算向量的服务要等它，回的是 Promise；没接的照旧当场就回
       if (byMeaning) return byMeaning(a.query, options).then(reply, fail)
       try { return reply(searchMemory(M, a.query, options)) } catch (e) { return fail(e) }
@@ -694,6 +706,8 @@ export const USAGE = [
   '  --similar-check',
   '                false = memory_write 不先比最近记过的相近一条（默认比）',
   '  --profile     compact = 只给日常的几个工具；默认 full',
+  '  --search-extensions',
+  '                true = memory_search 可以连引用的原文一起要（basisChars，默认不开）',
   '  --lang        给模型看的文字用中文还是英文；不给看 THEN_LATER_LANG，再看系统语言',
   '  --http        改用本机 HTTP，比如 --http 7412；只接受回环地址',
   '  --token-file  HTTP 方式的令牌文件；不存在就生成一个，也可以用环境变量 THEN_LATER_MCP_TOKEN',

@@ -14,6 +14,7 @@ the Chinese version is authoritative.
 | [The concert never happened. The score changed anyway.](continuity.md) | A fictional rehearsal, a limit of nightly review and open questions about continual learning |
 | [Play it again](reappraisal.md) | Association, daydreams and reappraisal. How can an exact quote reverse a story? |
 | [Local service](service.md) | The loopback HTTP API, its routes and error codes |
+| [After a match, see what it rests on](search-evidence.md) | Return the cited passages along with a match, and work out which answer holds now (experimental) |
 | [Files in the data directory](storage-files.md) | What you must back up, how to move, what you can delete |
 
 The rest of the documentation is in Chinese: see the [Chinese documentation index](../README.md).

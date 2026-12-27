@@ -1,7 +1,7 @@
 // 只追加的事件文件：一行一个 JSON。新加的事件类型共用这一份读写，不再各抄一遍
 // - readAll：坏行跳过、计数，不阻断读取
 // - decide：同一把锁里「重读 → 判断 → 追加」，重复提交只记一次
-import fs from 'node:fs'
+import { readLogText } from './jsonl-stream.js'
 import path from 'node:path'
 import { appendLog, syncLog } from './append-line.js'
 import { withFileLock, withWriteLock } from './file-lock.js'
@@ -9,10 +9,10 @@ import { withFileLock, withWriteLock } from './file-lock.js'
 export function createLog(fileName, { valid = (r) => Boolean(r) } = {}) {
   const eventsFile = (memDir) => path.join(memDir, fileName)
 
-  function readAll(memDir) {
+  function readAll(memDir, opts) {
     let raw = ''
     try {
-      raw = fs.readFileSync(eventsFile(memDir), 'utf8')
+      raw = readLogText(eventsFile(memDir), opts?.strictUtf8)
     } catch (error) {
       // 只有"还没有这个文件"能当空；权限、是目录、坏盘必须报出来，不能当成 0 条。
       if (error && error.code === 'ENOENT') return { rows: [], bad: 0 }

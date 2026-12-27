@@ -1,0 +1,80 @@
+# After a match, see what it rests on
+
+English (this page) · [中文](../search-evidence-zh.md)
+
+Experimental and off by default. The parameters and results may still change, so pin the version if you use it. To see what it does, without a model or a network:
+
+```sh
+node examples/search-evidence/demo.mjs
+```
+
+The example stores three fictional notices (in Chinese): the rehearsal meets at Xingqiao, then the place moves to Tongyuan, then that is withdrawn with nothing new decided. Asked "where do we meet" at each of the three moments, it answers Xingqiao, Tongyuan, and not decided.
+
+**If you only want the lines around a match, you do not need this.** Give every line of a conversation the same `then.state.episode` when you store it, and `memory_search` returns that conversation when one line matches, as much of it as fits.
+
+## Bring back the passages it cites
+
+A record may only say "follow item two of the original order", which means little on its own. If it was stored with `refs` naming the record it relies on, a search can return the cited text and its later notes as well.
+
+```js
+const result = searchMemory(dir, 'Songbai performance', {
+  allows, limit: 2, maxChars: 2000, basisChars: 2000
+})
+```
+
+`basisChars` is a separate allowance of 128 to 8000 characters and does not use up `maxChars`. As before, the host decides through `allows` which records may be seen.
+
+With MCP, start the server with `--search-extensions true`; only then does `memory_search` accept `basisChars`, and together with `maxChars` it may not exceed 64000. The `compact` profile and the local HTTP service do not have this parameter.
+
+The result gains a `basis`. It is absent when the returned records cite nothing.
+
+| Field | Meaning |
+|---|---|
+| `delivery: 'complete'` | Every directly cited passage fits |
+| `delivery: 'partial'` | Not everything fits, so no passage is returned at all rather than half a sentence. `reason` says why: `budget`, raise `basisChars`; `anchor`, the matching record was itself cut short or was said by the assistant; `unavailable`, a cited record cannot be seen now. `newer: true` is added when a cited record has gained notes since |
+| `edges` | Which record cites which: `from` cites `to`. `newerNotes` counts the notes added to the cited record after the citation was written |
+| `sources` | The cited passages. One that is already in the main text is only marked `inText: true` |
+
+It follows written references one step. It does not link records because they look alike, and it does not follow the references of a reference. **A complete basis does not mean the matter is confirmed.** Passages and notes are source material only.
+
+## Which answer holds now
+
+When something changed several times, a search finds every version but does not decide which one counts. If your program knows which record is a confirmation and which one replaced which, it can say so, and the library works out the current value.
+
+```js
+const slot = { scope: 'club', subject: 'sixth rehearsal', slot: 'meeting place' }
+const events = [
+  { ...slot, id: 'A', kind: 'confirm', source: first.id, at: first.at, value: 'Xingqiao' },
+  { ...slot, id: 'B', kind: 'confirm', source: second.id, at: second.at,
+    value: 'Tongyuan', supersedes: ['A'] }
+]
+const result = searchMemory(dir, 'where does the sixth rehearsal meet', {
+  allows, limit: 1, maxChars: 2000, asOf: second.at,
+  current: { ...slot, coverage: 'complete', events, maxChars: 4000 }
+})
+result.current // { status: 'known', value: 'Tongyuan', evidence: [...], sources: [...] }
+```
+
+`status` is one of three: `known`, a single value; `conflict`, confirmations disagree and all of them are listed; `unknown`, it cannot be settled, with a `reason`.
+
+**Your program is responsible for these annotations. Do not pass model output straight in.** The library checks that the value appears in the record; it cannot check that you labelled the record correctly. If a suggestion is marked as a confirmation, the answer will be wrong. If a correction may be missing, or some records cannot be seen this time, set `coverage` to `'partial'` and the library answers `unknown` instead of forcing a value.
+
+Writing the annotations:
+
+- `kind` is `confirm`, `deny` (rules out a value), `proposal` (only a suggestion) or `withdraw` (cancels the annotation named in `target`).
+- `supersedes` lists what this one replaces. A replaced value never comes back by itself, even if the newer one expires or is withdrawn. To restore it, add another confirmation.
+- `source` is the record id, and `value` must appear word for word in that record.
+- `asOf` is required with `current`, as a full time with a time zone.
+- `at` is when it became known. `validFrom` and `validUntil` optionally say from when and until when it holds. All times need a time zone.
+- A target that does not exist, or annotations that replace each other in a circle, make the whole answer `unknown`.
+- If the records carry a conversation key, put the same `chatKey` in `current`. Without it, only records that have no key are used.
+
+Add `validAt` to ask about a past or future moment. To work out the value without searching, call `evidencePolicy.resolveSlot(events, { ...slot, coverage, knownAt, validAt })`; it reads no files and checks no permissions.
+
+**It only suits things with one answer at a time**, such as a meeting place, a person in charge or a date. Do not use it for feelings, preferences or what each person thinks. This part is available from the library only, not through MCP.
+
+## Also worth knowing
+
+- Without these two options, results are the same as before.
+- With either of them, the library reads more strictly: damaged bytes, a damaged note or a note without a full time raise an error instead of passing as complete. If the library changes during the read, it reads once more; if it is still changing, it reports `SEARCH_STORE_BUSY`.
+- `memory_search` does not support SQLite libraries yet, and neither do these options.

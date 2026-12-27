@@ -168,7 +168,7 @@ installed('旧命令、按路径跑旧文件，跟 then-later 的做一样的事
     [file('then-later/bin/memory-cli.mjs'), [['read', '--data', 'data']], { 'bin/memory-cli.mjs': file('whale-memory-core/bin/memory-cli.mjs') }],
     [file('then-later/demo.mjs'), [['--lang', 'zh']], { 'demo.mjs': file('whale-memory-core/demo.mjs') }]
   ]) for (const args of cases) {
-    const steady = (r) => [r.status, r.stdout.replace(/demo-\w+|exp_\w+/g, '·').replace(/\d+/g, '0'), r.stderr] // 编号、时间每次都不一样
+    const steady = (r) => [r.status, r.stdout.replace(/demo-\w+|exp_\w+/g, '·').replace(/(T\d\d-\d\d-\d\d-\d{3})-\d+/g, '$1').replace(/\d+/g, '0'), r.stderr] // 编号、时间每次都不一样；同一毫秒存两次，版本号还会多一节 -1
     const want = steady(now(args, ASK))
     assert.ok(want[1].length + want[2].length > 5, args.join(' ') + '：新命令自己什么都没说')
     for (const [name, old] of Object.entries(olds)) {

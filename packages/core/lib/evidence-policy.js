@@ -3,6 +3,7 @@
 // 规则：as-of、被取代、后继缺席；没有记录就返回「不知道」，不推断
 
 import { localDay } from './as-of.js'
+export { resolveSlot } from './resolve-slot.js'
 const ts = (v) => {
   const n = Date.parse(String(v || ''))
   return Number.isFinite(n) ? n : null

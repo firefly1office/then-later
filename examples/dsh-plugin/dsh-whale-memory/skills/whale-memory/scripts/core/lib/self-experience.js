@@ -6,6 +6,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import * as recallEvents from './recall-events.js'
 import * as laterEvents from './later-events.js'
+import { parseTime } from './instant.js'
 import * as unfinishedEvents from './unfinished-events.js'
 import * as sealEvents from './seal-events.js'
 import * as linkEvents from './link-events.js'
@@ -20,7 +21,7 @@ import { expandHits } from './graph-expand.js'
 import { parseAsOf, before, dayOf, localDay } from './as-of.js'
 import { readSnapshot, appendToStore } from './sqlite-store.js'
 import { similarOptions, pickSimilar } from './similar-write.js'
-import { readLines, readLinesAsync } from './jsonl-stream.js'
+import { readLines, readLinesAsync, strictDecoder } from './jsonl-stream.js'
 import { fsyncDir, withWriteLock } from './file-lock.js'
 import * as metrics from './metrics.js'
 import { isImaginedRow, carriesImagined, NOT_AN_EXPERIENCE } from './imagined-mark.js'
@@ -52,7 +53,7 @@ function parseRecordLine(text) {
   return classified.ok ? { row, classified } : { bad: true }
 }
 
-function* recordLines(dir, { withOffset = false } = {}) {
+function* recordLines(dir, { withOffset = false, strictUtf8 = false } = {}) {
   const file = path.join(dir, FILE)
   let fd
   try {
@@ -63,7 +64,7 @@ function* recordLines(dir, { withOffset = false } = {}) {
     throw experienceUnreadable(error)
   }
   try {
-    for (const line of readLines(fd)) {
+    for (const line of readLines(fd, strictUtf8 ? strictDecoder() : undefined)) {
       if (!line.text.trim()) continue
       const rec = parseRecordLine(line.text)
       if (rec.bad && !rec.imagined && line.offset + line.bytes === fs.fstatSync(fd).size) rec.tail = true
@@ -96,13 +97,13 @@ async function* recordLinesAsync(dir, { withOffset = false } = {}) {
   }
 }
 
-function readAll(dir, { strict = false } = {}) {
+function readAll(dir, { strict = false, strictUtf8 = false } = {}) {
   const rows = []
   const classified = []
   let bad = 0
   let imagined = 0
   let tail = false
-  for (const rec of recordLines(dir)) {
+  for (const rec of recordLines(dir, { strictUtf8 })) {
     if (rec.bad) {
       bad += 1
       tail = rec.tail
@@ -227,9 +228,9 @@ function normalize(r, known = null) {
   }
 }
 
-function tombstoneRows(dir, strict = true) {
+function tombstoneRows(dir, strict = true, strictUtf8 = false) {
   if (!dir) return []
-  const marks = tombstones.readAll(dir)
+  const marks = tombstones.readAll(dir, { strictUtf8 })
   if (strict && marks.bad) {
     const error = new Error('墓碑文件有 ' + marks.bad + ' 行无法解析或不合格')
     error.code = 'TOMBSTONES_CORRUPT'
@@ -320,14 +321,21 @@ function namedRow(dir, id, rows, { backend = 'file', includeSealed = false, reas
   return rows.find((row) => row.id === hit.cur) || null
 }
 
-function fileSource(dir) {
+function fileSource(dir, strictEvidence = false) {
   return {
-    records: (strict) => readAll(dir, { strict }),
+    records: (strict) => readAll(dir, { strict, strictUtf8: strictEvidence }),
     recalls: (until, onError) => readEvents(dir, recallEvents.eventsFile, () => recallEvents.countByExp(dir, { until, includeSealed: true, reason: 'internal:merge' }), onError),
-    laterRows: (onError) => readEvents(dir, laterEvents.eventsFile, () => laterEvents.readAll(dir, { includeSealed: true, reason: 'internal:merge' }).rows, onError),
+    laterRows: (onError) => readEvents(dir, laterEvents.eventsFile, () => {
+      // 附加证据不能在损坏的日志上承诺交付完整。只验合并时的这次读取，不另开读取路径。
+      const { rows, bad } = laterEvents.readAll(dir, { includeSealed: true, reason: 'internal:merge', strictUtf8: strictEvidence })
+      if (strictEvidence && (bad || rows.some(r => !parseTime(r.at) || typeof r.thought !== 'string'))) {
+        throw new Error('Invalid later events')
+      }
+      return rows
+    }, onError),
     unfinishedRows: (onError) => readEvents(dir, unfinishedEvents.eventsFile, () => unfinishedEvents.readAll(dir, { includeSealed: true, reason: 'internal:merge' }).rows, onError),
     // 封存：每个键上最后一次动作（含解封、带序号），由 sealedOf 按完整身份重放
-    sealed: (until, strict) => sealEvents.lastActionsByExp(dir, { until, strict }),
+    sealed: (until, strict) => sealEvents.lastActionsByExp(dir, { until, strict, strictUtf8: strictEvidence }),
     linkRows: (onError) => readEvents(dir, linkEvents.eventsFile, () => linkEvents.readAll(dir, { includeSealed: true, reason: 'internal:merge' }).rows, onError),
     chapters: (until, onError) => readEvents(dir, chapterEvents.eventsFile, () => chapterEvents.chapters(dir, { until, internalRaw: true }), onError)
   }
@@ -595,7 +603,8 @@ function loadViewOnce(dir, opts = {}) {
   if (wantsFullView(publicViewOptions(opts))) return loadFull(dir, read)
   let actions = null
   let table = null
-  const rows = loadFull(dir, { ...read, currentSeal: true, onSide: (side) => { actions = side.sealedNowMap; table = side.table } })
+  const rows = loadFull(dir, { ...read, currentSeal: true, strictEvidence: opts.strictEvidence === true,
+    onSide: (side) => { actions = side.sealedNowMap; table = side.table } })
   return openView(dir, { actions, table, allowSealCorrupt: read.allowSealCorrupt }).experiences(rows, { closeDependents: opts.closeDependents === true })
 }
 
@@ -607,17 +616,19 @@ function identitiesOf(rows, dir) {
 }
 
 
-function loadFull(dir, { asOf = null, allowSealCorrupt = false, allowCorrupt = false, backend = 'file', currentSeal = false, onSide = null } = {}) {
+function loadFull(dir, { asOf = null, allowSealCorrupt = false, allowCorrupt = false, backend = 'file', currentSeal = false, onSide = null, strictEvidence = false } = {}) {
   const until = parseAsOf(asOf)
   const rawMode = Boolean(allowSealCorrupt || allowCorrupt)
-  const src = backendName(backend) === 'sqlite' ? sqliteSource(dir) : fileSource(dir)
+  const src = backendName(backend) === 'sqlite' ? sqliteSource(dir) : fileSource(dir, strictEvidence)
   const raw = src.records(!rawMode)
   // 坏行数只给指标（不记内容）；一次读库观测一次，0 也记，修好之后指标才会回落
   metrics.recordBadLines(raw.bad)
-  const identified = identifyRaw(raw, { tombRows: tombstoneRows(dir, !rawMode) })
+  const identified = identifyRaw(raw, { tombRows: tombstoneRows(dir, !rawMode, strictEvidence) })
   const { rows: all, table } = identified
   const rows = until === null ? all : all.filter((r) => before(r, until))
   if (!rows.length) {
+    // 空库与仅有不可见行的库在相同坏日志下也要同样失败。
+    if (strictEvidence) src.laterRows(null)
     if (onSide) onSide({ sealedNowMap: src.sealed(null, !allowSealCorrupt), table })
     return rows
   }

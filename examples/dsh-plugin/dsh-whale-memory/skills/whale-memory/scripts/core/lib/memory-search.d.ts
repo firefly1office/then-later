@@ -1,4 +1,5 @@
-import type { SearchRowsResult } from './search-core.js'
+import type { SearchRowsResult, SearchField } from './search-core.js'
+import type { SlotCoordinate, SlotEvent, SlotVerdict } from './evidence-policy.js'
 
 export type SearchErrorCode =
   | 'SEARCH_ARG_INVALID'
@@ -37,7 +38,29 @@ export interface SearchMemoryOptions {
   vector?: ArrayLike<number>
   /** 算 vector 的模型的名字，跟 refreshVectors 用同一个 */
   embedKind?: string
+  /** 只取已交付主记录的直接出处。额外 128–8000 码点，省略则关闭。 */
+  basisChars?: number
+  /** 仅供受信宿主，要求 asOf 是带时区的完整时点。事件 source 必须是本次可见的原记录 ID。 */
+  current?: SlotCoordinate & {
+    events: readonly SlotEvent[]
+    coverage: 'complete' | 'partial'
+    chatKey?: string | null
+    validAt?: string
+    maxChars: number
+  }
 }
+
+export type CurrentEvidence =
+  | { status: 'unknown'; reason: 'budget'; evidence: [] }
+  | (SlotVerdict & { sources?: Array<{ id: string; when: string | null; speaker: 'user' | null } &
+      ({ inText: true } | { inBasis: true } | { fields: SearchField[] })> })
+
+export type DirectBasis =
+  | { scope: 'direct'; delivery: 'partial'; reason: 'budget' | 'anchor' | 'unavailable'; newer?: true }
+  | { scope: 'direct'; delivery: 'complete'
+      edges: Array<{ from: string; to: string; newerNotes: number }>
+      sources: Array<{ id: string; when: string | null; speaker: 'user' | null } &
+        ({ inText: true } | { fields: SearchField[] })> }
 
 export const SEARCH_ERROR_MESSAGES: Readonly<Record<SearchErrorCode, string>>
 export function searchError(code: SearchErrorCode): Error & { code: SearchErrorCode }
@@ -46,4 +69,7 @@ export function searchError(code: SearchErrorCode): Error & { code: SearchErrorC
 export function searchablePassages(dir: string): Array<{ id: string; text: string }>
 
 /** 实验层：随时可能改名、改参数。出错时抛带 code（SearchErrorCode）的 Error。 */
-export function searchMemory(dir: string, query: string, options?: SearchMemoryOptions): SearchRowsResult
+export function searchMemory(dir: string, query: string, options?: SearchMemoryOptions): SearchRowsResult & {
+  basis?: DirectBasis
+  current?: CurrentEvidence
+}

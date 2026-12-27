@@ -3,6 +3,7 @@
 // 要真的抹掉一条，用 eraseExperience（阶段 4：整条撤回 + 墓碑）；封存事件本身不删
 import { clipText } from './text-boundary.js'
 import fs from 'node:fs'
+import { readLogText } from './jsonl-stream.js'
 import path from 'node:path'
 import { appendLog, syncLog } from './append-line.js'
 import { withFileLock, withWriteLock } from './file-lock.js'
@@ -76,10 +77,10 @@ export function decide(memDir, { id, action, note = '', dryRun = false, keys = n
   return { ok: true, noop: false, id: res.row.id, at: res.row.at, action, note }
 }
 
-export function readAll(memDir) {
+export function readAll(memDir, opts) {
   let raw = ''
   try {
-    raw = fs.readFileSync(eventsFile(memDir), 'utf8')
+    raw = readLogText(eventsFile(memDir), opts?.strictUtf8)
   } catch (error) {
     // 只有"还没有这个文件"能当空；权限、磁盘、路径是目录这类错误必须抛出去。
     // 否则正文可读、封存日志读不出来时，召回/醒来/书会当成"她什么都没封存"。
@@ -132,7 +133,7 @@ export function lastActions({ rows, bad }, { until = null, strict = false } = {}
 }
 
 export function lastActionsByExp(memDir, opts = {}) {
-  return lastActions(readAll(memDir), opts)
+  return lastActions(readAll(memDir, opts), opts)
 }
 
 // 每个经历 id 现在是否封存着：只收最后一次是 seal 的；until 用于翻回那天（那时还没封存就不算）

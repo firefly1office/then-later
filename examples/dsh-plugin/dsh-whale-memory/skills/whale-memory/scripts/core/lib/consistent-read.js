@@ -56,16 +56,19 @@ function verifyHook(dir, attempt) {
 const readContext = new AsyncLocalStorage()
 
 /** 同步读取：变化就整次重算一次；再变化抛 MEMORY_CHANGED。 */
-export function withConsistentRead(dir, compute, { commit = null } = {}) {
+export function withConsistentRead(dir, compute, { commit = null, strictEvidence = false } = {}) {
   // loadAll / currentView / readTimeline 会嵌套；最外层已经覆盖整段计算。
-  if (readContext.getStore()?.dir === dir) return compute()
-  return readContext.run({ dir }, () => {
+  const outer = readContext.getStore()
+  if (outer?.dir === dir && (!strictEvidence || outer.strictEvidence)) return compute()
+  const later = strictEvidence ? path.join(dir, 'later-events.jsonl') : null
+  return readContext.run({ dir, strictEvidence }, () => {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const before = memoryVersions(dir)
+      const notes = later && fileVersion(later)
       const value = compute(attempt, before)
       verifyHook(dir, attempt)
       const after = memoryVersions(dir)
-      if (!versionsCompatible(before, after)) {
+      if (!versionsCompatible(before, after, { appendOnly: !strictEvidence }) || (later && fileVersion(later) !== notes)) {
         if (attempt === 0) continue
         throw memoryChanged()
       }

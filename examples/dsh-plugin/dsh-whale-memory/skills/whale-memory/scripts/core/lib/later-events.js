@@ -2,6 +2,7 @@
 // 一行一个 { id, at, day, thought, reason?, feeling? }
 // feeling 是她「后来再想起时」的感觉；当时的感觉在 then.feeling 里，永远不动
 import fs from 'node:fs'
+import { readLogText } from './jsonl-stream.js'
 import path from 'node:path'
 import { appendLog } from './append-line.js'
 import { withFileLock } from './file-lock.js'
@@ -50,14 +51,14 @@ export function appendRow(memDir, row, opts = {}) {
 // 原始存储接口（第 2 轮审稿 S6）：直接读事件日志会读出封存经历的内容（id、正文、查询）。
 // 0.43 起默认走默认视图（属于看不见的经历的行不出现、坏封存日志抛错）；原样读取要 includeSealed: true + reason，
 // 只给备份、计坏行、迁移、合并进经历这类内部用途，不得直接用于展示或提示词。
-export function readAll(memDir, { includeSealed, reason } = {}) {
-  return readView(memDir, () => readRaw(memDir), { includeSealed, reason, kind: 'eventLog' })
+export function readAll(memDir, { includeSealed, reason, strictUtf8 } = {}) {
+  return readView(memDir, () => readRaw(memDir, strictUtf8), { includeSealed, reason, kind: 'eventLog' })
 }
 
-function readRaw(memDir) {
+function readRaw(memDir, strictUtf8) {
   let raw = ''
   try {
-    raw = fs.readFileSync(eventsFile(memDir), 'utf8')
+    raw = readLogText(eventsFile(memDir), strictUtf8)
   } catch (error) {
     // 只有"还没有这个文件"能当空；权限、是目录、坏盘必须报出来，不能当成 0 条。
     if (error && error.code === 'ENOENT') return { rows: [], bad: 0 }

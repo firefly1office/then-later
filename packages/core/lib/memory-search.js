@@ -11,6 +11,9 @@ import { DB_FILE } from './sqlite-store.js'
 import { notesSince } from './refs-updated.js'
 import { keyOf, readVectors, sameModel, unit } from './vector-file.js'
 import { languageOf } from './embed-quiz.js'
+import { BASIS_LIMITS, directBasis } from './direct-basis.js'
+import { currentEvidence, validCurrent } from './current-evidence.js'
+import { parseTime } from './instant.js'
 
 // 报错只用这几种。message 固定：不带路径、条数、原文，也不带 cause 和宿主的错误原文
 export const SEARCH_ERROR_MESSAGES = Object.freeze({
@@ -33,15 +36,14 @@ export function searchError(code) {
   return error
 }
 
-const OPTION_KEYS = new Set(['allows', 'limit', 'maxChars', 'asOf', 'lang', 'vector', 'embedKind'])
+const OPTION_KEYS = new Set(['allows', 'limit', 'maxChars', 'asOf', 'lang', 'vector', 'embedKind', 'basisChars', 'current'])
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 const codePoints = (text) => [...text].length
 const plainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value) &&
   [Object.prototype, null].includes(Object.getPrototypeOf(value))
 
-// 完整时间的文法只有一份，在 search-core.js（parseTime，不导出）。projectRecord 只在它认得的时候
-// 把顶层 at 原样放进 meta.when，借这一点判断，不另写一份。
-const fullTime = (value) => projectRecord({ at: value }).meta.when === value
+// 直接使用与查询投影、时效判断相同的完整时点文法。
+const fullTime = (value) => Boolean(parseTime(value))
 
 function checkAsOf(value) {
   if (typeof value !== 'string' || !(DAY.test(value) || fullTime(value))) return false
@@ -75,12 +77,18 @@ function readOptions(dir, query, options) {
   if (maxChars !== null && (!Number.isSafeInteger(maxChars) || maxChars < 2000)) return null
   if (lang !== 'zh' && lang !== 'en') return null
   if (asOf !== null && !checkAsOf(asOf)) return null
-  if (!('vector' in given) && !('embedKind' in given)) return { allows, limit, maxChars, asOf, lang }
+  const { basisChars, current } = given
+  if (current !== undefined && !validCurrent(current, asOf)) return null
+  if (basisChars !== undefined && (!Number.isSafeInteger(basisChars) ||
+    basisChars < BASIS_LIMITS.min || basisChars > BASIS_LIMITS.max)) return null
+  const common = { allows, limit, maxChars, asOf, lang, ...(current ? { current } : {}),
+    ...(basisChars ? { basisChars } : {}) }
+  if (!('vector' in given) && !('embedKind' in given)) return common
   // 按意思找：向量和算它的模型的名字，要一起给
   const vector = queryVector(given.vector)
   const { embedKind } = given
   if (!vector || typeof embedKind !== 'string' || !embedKind.trim()) return null
-  return { allows, limit, maxChars, asOf, lang, vector, embedKind }
+  return { ...common, vector, embedKind }
 }
 
 function deepFreeze(value) {
@@ -134,12 +142,12 @@ function refsUpdated(row, byId) {
 
 // 白名单投影：别的经历的字段（反向引用、联想、章节、摘要）、refs、unfinished 一律不交进去。
 // 后记先筛再交：没有可交付字段的整条去掉，laterIndex 只数留下来的后记。
-function projectRow(row, lang, byId) {
+function projectRow(row, lang, byId, withBasis = false) {
   const updated = refsUpdated(row, byId)
   const then = row.then || {}
   const { quote } = then
-  // refs 只在中文路径上带给 searchRows（附块用它判引用相连，不渲染）；只留字符串。英文的输入不变。
-  const refs = lang === 'en' || !Array.isArray(then.refs) ? [] : then.refs.filter((id) => typeof id === 'string')
+  // 中文附块或显式请求的直接依据才需要引用边。引用标识不参与评分。
+  const refs = (lang === 'en' && !withBasis) || !Array.isArray(then.refs) ? [] : then.refs.filter((id) => typeof id === 'string')
   return {
     id: row.id, source: row.source, chatKey: row.chatKey, at: row.at,
     then: { text: then.text, scene: then.scene, thought: then.thought, feeling: then.feeling,
@@ -153,10 +161,10 @@ function projectRow(row, lang, byId) {
 }
 
 // 现在看得见、出处也都看得见的行。marker 认得出是 allows 自己抛的那一个
-function visibleRows(dir, { asOf = null, allows } = {}, marker = null) {
+function visibleRows(dir, { asOf = null, allows, strictEvidence = false } = {}, marker = null) {
   if (fs.existsSync(path.join(dir, DB_FILE))) throw searchError('SEARCH_BACKEND_UNSUPPORTED')
   try {
-    return sourcedVisibleRows(dir, { asOf, backend: 'file', allows, keep: eligible })
+    return sourcedVisibleRows(dir, { asOf, backend: 'file', allows, keep: eligible, strictEvidence })
   } catch (error) {
     if (marker?.has(error)) throw searchError('SEARCH_ALLOWS_INVALID')
     if (error?.code === 'MEMORY_CHANGED') throw searchError('SEARCH_STORE_BUSY')
@@ -212,15 +220,21 @@ export function checkSearchOptions(dir, query, options) {
 export function searchMemory(dir, query, options = {}, probe = null) {
   const args = checkSearchOptions(dir, query, options)
   const marker = new WeakSet()
-  const rows = visibleRows(dir, { asOf: args.asOf, allows: guardAllows(args.allows, marker) }, marker)
+  const rows = visibleRows(dir, { asOf: args.asOf, allows: guardAllows(args.allows, marker),
+    strictEvidence: Boolean(args.basisChars || args.current) }, marker)
   try {
     const { limit, maxChars, lang } = args
     const byId = idsOf(rows)
-    return searchRows(rows.map((row) => projectRow(row, lang, byId)), query, {
+    const projected = rows.map((row) => projectRow(row, lang, byId, Boolean(args.basisChars)))
+    const result = searchRows(projected, query, {
       limit, maxChars, lang,
       ...(args.vector ? { meaning: meaningOf(dir, query, args, probe) } : {}),
       ...(lang === 'en' ? { noteVariant: 'N1', packing: 'top1whole' } : { noteVariant: 'A', later: true })
     })
+    const basis = args.basisChars && directBasis(result.items, projected, args.basisChars)
+    const reply = basis ? { ...result, basis } : result
+    if (!args.current) return reply
+    return { ...reply, current: currentEvidence(reply, projected, args.current, args.asOf) }
   } catch {
     throw searchError('SEARCH_INTERNAL')
   }

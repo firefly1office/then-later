@@ -32,3 +32,49 @@ export function hasSuccessor(facts: Fact[], id: string, at?: string): {
   successors?: NormalizedFact[]
 }
 export function render(verdict: Verdict | null): string
+
+/** Only for single-valued, equal-authority assertions within one explicit scope. */
+export interface SlotCoordinate {
+  scope: string
+  subject: string
+  slot: string
+}
+
+export type SlotEvent = SlotCoordinate & {
+  id: string
+  source: string
+  /** When the host learned this event. All timestamps require an explicit time zone. */
+  at: string
+  validFrom?: string
+} & (
+  | { kind: 'confirm' | 'deny'; value: string; validUntil?: string; supersedes?: readonly string[] }
+  | { kind: 'proposal'; value: string; validUntil?: string }
+  | { kind: 'withdraw'; target: string }
+)
+
+export type SlotEvidence = {
+  id: string
+  source: string
+  kind: SlotEvent['kind']
+  at: string
+  validFrom: string
+  validUntil?: string
+  targets?: string[]
+} & (
+  | { state: 'active'; value: string }
+  | { state: 'ended'; endedBy: string[] }
+  | { state: 'expired' | 'action' | 'proposed' }
+)
+
+export type SlotVerdict = { evidence: SlotEvidence[] } & (
+  | { status: 'known'; value: string }
+  | { status: 'conflict' }
+  | { status: 'unknown'; reason: 'invalid' | 'incomplete' | 'missing' | 'unresolved' | 'denied' | 'expired' | 'withdrawn' | 'proposal' }
+)
+
+/** Host must supply only currently authorized events. A filtered Top K is not complete. */
+export function resolveSlot(events: readonly SlotEvent[], query: SlotCoordinate & {
+  knownAt: string
+  validAt?: string
+  coverage: 'complete' | 'partial'
+}): SlotVerdict

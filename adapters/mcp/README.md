@@ -20,6 +20,7 @@ npx -y then-later-mcp
 | `--imagined true` | 再打开**想象的抽屉**（`memory_imagined`，0.40 起，测试功能），要和 `--owner true` 一起用。默认关闭：工具表里有它，但只是关着的一版（不收参数、不存东西，调用只返回测试提示和打开方法）；已经开着 `--owner` 的连接升级后也不会自动打开。打开之前，先按 [宿主边界](../../docs/host-boundary-zh.md) 第四节做到「整次调用不进会话下游」 |
 | `--profile compact` | 只列出 `memory_detail`、`memory_recall`、`memory_read`、`memory_write` 和 `memory_revise`，只读时只列前三项。默认 `full` |
 | `--readonly true` | 只给读的工具；醒来块只看，不占用当天那一次 |
+| `--search-extensions true` | `memory_search` 多一个 `basisChars` 参数，连搜到的记录引用的原文一起交（实验，默认关，见[搜到一条，再看它依据什么](../../docs/search-evidence-zh.md)） |
 | `--similar-check false` | 关掉 `memory_write` 的写前比相近（默认开着，见下面「一件事记一次」） |
 
 开关拼错（`--read-only`）、只写一个横线、少了横线、同一个写两次，都直接报错退出，不会悄悄忽略。`--help` 看全部开关。

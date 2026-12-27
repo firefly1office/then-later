@@ -2,6 +2,24 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.49.1] - 2026-12-27
+
+搜索快一些；搜到一条，可以连它引用的原文一起要。照常升级，记忆库不用迁移，不开新选项时搜到的跟 0.49.0 一样。
+
+English: searching is faster, and a match can bring back the passages it cites. Upgrade as usual; nothing has to be migrated, and without the new options results are the same as in 0.49.0.
+
+### Changed — 找
+
+- `memory_search` 一次查询只统计一遍字词，以前要统计两遍。在一台笔记本上，1024 条记录查一次从 34 毫秒降到 27 毫秒，4096 条从 102 降到 87，只算检索本身，不含读盘。
+
+### Added — 实验，默认关
+
+- **连引用的原文一起要。**记录只写「按原单第二条办理」时，用 `basisChars` 可以把它引用的那条原文和后记一起带回来。没放全会写明 `partial`，不给半截。MCP 启动时加 `--search-extensions true` 才有这个参数。
+- **改过几次的事，问现在算哪个。**由你的程序标明哪条是确认、哪条取代了哪条，库按时间算：有唯一的值就给，对不上就说冲突，定不下来就说不知道。库不会自己从聊天里猜。只有库函数有：`searchMemory` 的 `current`，或者单独用 `evidencePolicy.resolveSlot`。
+- 用法和例子见[搜到一条，再看它依据什么](docs/search-evidence-zh.md)（[English](docs/en/search-evidence.md)）。
+
+English, in short: a query now counts its terms once instead of twice. Two experimental options are off by default. `basisChars` returns the passages a matching record cites, with their later notes; over MCP it needs `--search-extensions true`. `current` and `evidencePolicy.resolveSlot` work out which value holds now from annotations your own program supplies; the library does not guess them from conversation.
+
 ## [0.49.0] - 2026-12-26
 
 写完先落到磁盘再报成功，几个程序同时写更稳，大库头一次召回少扫几遍日志。照常升级，记忆库不用迁移。

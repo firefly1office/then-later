@@ -310,6 +310,11 @@ auxiliary('evidencePolicy.currentFact', () => evidencePolicy.currentFact(factInp
 auxiliary('evidencePolicy.query', () => evidencePolicy.query(factInput(), { subject: 'self', slot: 'mood', at: T2 }))
 auxiliary('evidencePolicy.hasSuccessor', () => evidencePolicy.hasSuccessor(factInput(), 'fact_aux', T2))
 auxiliary('evidencePolicy.render', () => evidencePolicy.render(evidencePolicy.query(factInput(), { subject: 'self', slot: 'mood', at: T2 })), { text: true })
+auxiliary('evidencePolicy.resolveSlot', () => {
+  const key = { scope: 'room', subject: 'book', slot: 'edition' }
+  const event = { ...key, id: 'edition-1', source: 'notice-1', at: T1, kind: 'confirm', value: 'first' }
+  return evidencePolicy.resolveSlot([event], { ...key, knownAt: T2, coverage: 'complete' })
+})
 auxiliary('chapterEvents.readAll', c => {
   if (!c.chapterReady) { chapterEvents.open(c.dir, { name: '灯塔月', from: '2026-01-01' }); c.chapterReady = true }
   return chapterEvents.readAll(c.dir)
