@@ -1,6 +1,6 @@
 # 第三方声明
 
-仓库默认采用 [MIT](LICENSE)，记忆核心和记忆 MCP 服务都在内。留白书桌（`packages/desk`，含 `whale-desk-mcp`）单独采用 [AGPL-3.0-only](packages/desk/LICENSE)，范围见[书桌声明](packages/desk/NOTICE)。
+仓库默认采用 [MIT](LICENSE)，记忆核心和记忆 MCP 服务都在内。留白书桌（`packages/desk`，含 `whale-desk-mcp`）单独采用 [AGPL-3.0-only](packages/desk/LICENSE)，范围见[书桌声明](packages/desk/NOTICE)。学习实验包（`packages/learning`）也单独采用 [AGPL-3.0-only](packages/learning/LICENSE)，范围见[学习包声明](packages/learning/NOTICE)。
 
 下文按来源和用途列出第三方代码、设计参考和评测数据。
 

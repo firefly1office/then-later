@@ -1,0 +1,805 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-fTwttB4/Yvp3obi+0NEVNE+XcrxD+HVYn2ZmoYe1pis='; base-uri 'none'; form-action 'none'">
+<title>先翻哪一条 · then-later-learning</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light dark;--ink:#22302f;--soft:#5c6b69;--line:#d5dad3;--page:#f6f5ef;--card:#fffefa;--sea:#17605c;--wash:#e7f0ea;--warm:#9a4d24;--warmwash:#fbeadb}
+@media(prefers-color-scheme:dark){:root{--ink:#e6ebe6;--soft:#a3b1ad;--line:#3a4745;--page:#182120;--card:#202b2a;--sea:#8accc1;--wash:#263a37;--warm:#f0b68d;--warmwash:#40302a}}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.7 "Microsoft YaHei UI","PingFang SC",system-ui,sans-serif}
+header,main,footer{max-width:1060px;margin:auto;padding-inline:24px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding-top:14px;color:var(--soft);font-size:14px}
+p,h1,h2,h3{margin:0}
+h1{font-size:30px;line-height:1.35;margin-top:14px}
+h2{font-size:19px;line-height:1.5}
+#lead{color:var(--soft);margin:6px 0 16px;max-width:44em}
+#news{min-height:54px;padding:12px 16px;border-radius:12px;background:var(--wash);margin-bottom:18px}
+#news.moved{background:var(--warmwash)}
+#desk{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:18px;align-items:start}
+section,aside{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px 22px;min-width:0}
+.page{border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-top:14px;overflow-wrap:anywhere}
+.page.first{border-color:var(--sea);box-shadow:inset 4px 0 0 var(--sea)}
+.page b{font-size:18px}
+.tags{display:flex;gap:8px;flex-wrap:wrap;min-height:26px;font-size:13px}
+.tag{border-radius:99px;padding:2px 10px;background:var(--wash);color:var(--sea)}
+.tag.warm{background:var(--warmwash);color:var(--warm)}
+.small{font-size:14px;color:var(--soft)}
+button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:9px;padding:7px 14px;cursor:pointer}
+button:hover{border-color:var(--sea)}
+button:focus-visible{outline:3px solid var(--warm);outline-offset:2px}
+.page button{margin-top:10px;background:var(--sea);border-color:var(--sea);color:var(--card)}
+.plain{border-color:transparent;background:none;color:var(--sea);padding:5px 9px;font-size:14px;text-decoration:underline;text-underline-offset:4px}
+.steps{display:flex;gap:6px;margin:12px 0 6px}
+.steps i{flex:1;height:7px;border-radius:9px;background:var(--line)}
+.steps i.on{background:var(--sea)}
+ul{list-style:none;margin:12px 0 0;padding:0}
+li{border-top:1px solid var(--line);padding:11px 0;overflow-wrap:anywhere}
+li.off span:first-child{text-decoration:line-through;color:var(--soft)}
+li button{font-size:13px;padding:3px 10px;margin:7px 6px 0 0}
+footer{color:var(--soft);font-size:13px;padding-block:20px 34px}
+footer a{color:inherit}
+@media(max-width:760px){#desk{grid-template-columns:minmax(0,1fr)}h1{font-size:25px}header,main,footer{padding-inline:16px}section,aside{padding:16px}}
+</style>
+</head>
+<body>
+<header>
+  <p id="name">then-later-learning</p>
+  <p><button id="lang" class="plain"></button><button id="again" class="plain"></button></p>
+</header>
+<main>
+  <h1 id="title"></h1>
+  <p id="lead"></p>
+  <p id="news" role="status" aria-live="polite"></p>
+  <div id="desk">
+    <section id="now" aria-labelledby="question"></section>
+    <aside id="why" aria-labelledby="whyTitle"></aside>
+  </div>
+  <noscript>这一页要开着 JavaScript 才能动。Please enable JavaScript.</noscript>
+</main>
+<footer id="foot"></footer>
+<!-- 这一页由 packages/learning/playground/build.mjs 拼成，别直接改。许可：AGPL-3.0-only，源码 https://github.com/firefly1office/then-later/tree/main/packages/learning -->
+<script>(() => {
+'use strict'
+const parts = {}
+parts['playground/crypto.js'] = (() => {
+// 只给 playground.html 用：浏览器里没有 node:crypto，这里补上要用的两样。装包以后跑的是 Node 自带的，不经过这里。
+const primes = []
+for (let n = 2; primes.length < 64; n++) if (primes.every((p) => n % p)) primes.push(n)
+const fraction = (x) => ((x - Math.floor(x)) * 2 ** 32) | 0
+const K = primes.map((p) => fraction(Math.cbrt(p)))
+const START = primes.slice(0, 8).map((p) => fraction(Math.sqrt(p)))
+const turn = (x, n) => (x >>> n) | (x << (32 - n))
+
+function sha256(text) {
+  const bytes = new TextEncoder().encode(text)
+  const size = ((bytes.length + 8) >> 6 << 6) + 64
+  const data = new Uint8Array(size)
+  data.set(bytes)
+  data[bytes.length] = 128
+  const view = new DataView(data.buffer)
+  view.setUint32(size - 8, Math.floor(bytes.length / 2 ** 29))
+  view.setUint32(size - 4, (bytes.length * 8) >>> 0)
+  const sum = [...START]
+  const w = new Int32Array(64)
+  for (let at = 0; at < size; at += 64) {
+    for (let i = 0; i < 64; i++) {
+      if (i < 16) { w[i] = view.getInt32(at + i * 4); continue }
+      const a = w[i - 15]
+      const b = w[i - 2]
+      w[i] = w[i - 16] + w[i - 7] + (turn(a, 7) ^ turn(a, 18) ^ (a >>> 3)) + (turn(b, 17) ^ turn(b, 19) ^ (b >>> 10))
+    }
+    let [a, b, c, d, e, f, g, h] = sum
+    for (let i = 0; i < 64; i++) {
+      const one = (h + (turn(e, 6) ^ turn(e, 11) ^ turn(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i]) | 0
+      const two = ((turn(a, 2) ^ turn(a, 13) ^ turn(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0
+      ;[a, b, c, d, e, f, g, h] = [(one + two) | 0, a, b, c, (d + one) | 0, e, f, g]
+    }
+    ;[a, b, c, d, e, f, g, h].forEach((x, i) => { sum[i] = (sum[i] + x) | 0 })
+  }
+  return sum.map((x) => (x >>> 0).toString(16).padStart(8, '0')).join('')
+}
+
+const createHash = () => ({ update: (text) => ({ digest: () => sha256(text) }) })
+
+const randomUUID = () => [...crypto.getRandomValues(new Uint8Array(16))].map((x) => x.toString(16).padStart(2, '0')).join('')
+return { createHash, randomUUID }
+})()
+parts['lib/util.js'] = (() => {
+const { createHash } = parts['playground/crypto.js']
+
+/** 报错只带固定的代号，不带原文、编号和路径 */
+function check(ok, code) {
+  if (!ok) throw Object.assign(new Error(code), { code })
+}
+
+const idOk = (value) => typeof value === 'string' && value !== '' && value.length <= 200 && value.isWellFormed()
+
+const hash = (...parts) => createHash('sha256').update(JSON.stringify(parts)).digest('hex')
+return { check, idOk, hash }
+})()
+parts['lib/words.js'] = (() => {
+// 切词：中日韩文字按相邻两个字切，别的文字按整词。隔着标点、空格的不拼成一个词。
+const CJK = '\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}'
+const UNITS = new RegExp(`[${CJK}]|[^${CJK}]+`, 'gu')
+const IS_CJK = new RegExp(`^[${CJK}]$`, 'u')
+
+// 冠词、助动词、连词、疑问词：有没有它，说的还是那件事。从来不算词
+const EMPTY = new Set(('a an the am is are was were be been being do does did have has had ' +
+  'will would can could should shall may might must and or but if so ' +
+  'what which who whom whose when where why how s d m ll re ve').split(' '))
+
+// 英文只去掉复数和词尾的 e，好让 lantern 和 lanterns、house 和 houses 对得上
+function stem(word) {
+  if (!/^[a-z]{4,}$/.test(word)) return word
+  if (/ies$/.test(word)) return word.replace(/ies$/, 'y')
+  return (/(s|x|z|ch|sh)es$/.test(word) ? word.slice(0, -2) : word.replace(/([^s])s$/, '$1')).replace(/e$/, '')
+}
+
+// 到处都有的词：两条记录都碰上，也说明不了它们说的是一件事。可 before 换成 after，意思就反了，不能当它不在
+const COMMON = new Set(('this that these those me my you your he him his she her it its we us our they them their ' +
+  'of to in on at by for from with about into over after before up down out off not no yes ' +
+  'here there then than as just also too very').split(' ').map(stem))
+
+/** 两条都碰上这个词，能不能说明它们在说一件事。单个数字、单个字母也不能 */
+const telling = (word) => word.length > 1 && !COMMON.has(word)
+
+function tokens(text) {
+  const out = []
+  for (const run of String(text ?? '').normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []) {
+    const units = run.match(UNITS)
+    for (const [i, unit] of units.entries()) {
+      const cjk = IS_CJK.test(unit)
+      if (!cjk && !EMPTY.has(unit)) out.push(stem(unit))
+      if (i && (cjk || IS_CJK.test(units[i - 1]))) out.push(units[i - 1] + unit)
+    }
+  }
+  return out
+}
+
+const words = (text) => new Set(tokens(text))
+
+/** 没给搜索分数时用的字面分：标准 BM25（k1 = 1.2，b = 0.75）。只在这一批里比大小。 */
+function lexicalScores(texts, question) {
+  const docs = texts.map((text) => {
+    const bag = new Map()
+    const list = tokens(text).filter(telling)
+    for (const word of list) bag.set(word, (bag.get(word) ?? 0) + 1)
+    return { bag, size: list.length }
+  })
+  const df = new Map()
+  for (const { bag } of docs) for (const word of bag.keys()) df.set(word, (df.get(word) ?? 0) + 1)
+  const mean = docs.reduce((sum, d) => sum + d.size, 0) / docs.length || 1
+  return docs.map(({ bag, size }) => {
+    let score = 0
+    for (const word of [...words(question)].filter(telling)) {
+      const n = bag.get(word)
+      if (n) score += Math.log((docs.length + 1) / (df.get(word) + 0.5)) * 2.2 * n / (n + 1.2 * (0.25 + 0.75 * size / mean))
+    }
+    return score
+  })
+}
+return { telling, words, lexicalScores }
+})()
+parts['lib/features.js'] = (() => {
+// 作选择那一刻看得见什么。这里只收问句和候选，收不到任何后来的结果。
+const { lexicalScores, telling, words } = parts['lib/words.js']
+
+const MOST = 50
+const HITS = 40
+
+/** 「纸灯呢」「纸灯吗」算同一问：标点、空格、句尾的语气词都不计 */
+const bare = (text) => text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '').replace(/[呢嘛啊呀吧吗啦]+$/u, '')
+
+/**
+ * rows 是候选，先后就是搜索给的先后。交回能放在一起比的几条：编号、分数、三样特征、碰上了问句里第几个词，
+ * 还有第一条碰上的词它是不是也都碰上了（fits，这一样连 before、not、单个数字都算）。
+ * 原文和问句都不带走。一个词都没碰上的、写于什么时候都读不出来的，不参加比较，留在原来的位置上。
+ */
+function observe(question, rows) {
+  const asked = [...words(question)]
+  const near = rows.slice(0, MOST)
+  const texts = near.map((x) => [x.text, x.unfinished, x.quote].join('\n'))
+  const scores = near.every((x) => Number.isFinite(x.score) && x.score >= 0) ? near.map((x) => x.score) : lexicalScores(texts, question)
+  const kept = near.flatMap((x, i) => {
+    const own = words(texts[i])
+    const met = asked.filter((word) => own.has(word))
+    const hits = met.filter(telling).map((word) => asked.indexOf(word)).slice(0, HITS)
+    return hits.length && scores[i] > 0 && Number.isFinite(x.at) ? [{ ...x, met, hits, score: scores[i] }] : []
+  })
+  const best = Math.max(0, ...kept.map((x) => x.score))
+  const times = [...new Set(kept.map((x) => x.at))].sort((a, b) => a - b)
+  return kept.map((x) => ({
+    id: x.id, print: x.print, hits: x.hits,
+    fits: Number(kept[0].met.every((word) => x.met.includes(word))),
+    lexical: x.score / best,
+    recent: times.length < 2 ? 0 : times.indexOf(x.at) / (times.length - 1),
+    open: Number(x.unfinished.trim() !== '' && !x.closed),
+    quoted: Number(x.quote.trim() !== '')
+  }))
+}
+return { bare, observe }
+})()
+parts['lib/policy.js'] = (() => {
+// 从结果里算三个偏重，再看要不要把哪一条提到最前。
+// 每次都从头算：撤掉一份结果，就等于它从来没有算进去过。
+
+/** 只学这三样：是不是还没弄完、写得早晚、有没有带原话 */
+const AXES = Object.freeze(['open', 'recent', 'quoted'])
+/** 每种问法只看最近几次结果。人改了习惯，旧的那些会自己退出去 */
+const RECENT = 20
+/** 照学到的重排这些次，要比搜索自己排的至少多对几次，才动先后 */
+const WINS = 3
+/** 分数不到最前那条的几成，不许顶上去 */
+const NEAR = 0.5
+/** 偏得不够明显，说不定只是碰巧（几倍标准差） */
+const SURE = 1.5
+/** 别的两样已经能说明九成以上，就分不清是哪样在起作用 */
+const APART = 0.1
+const LIMIT = 1.5
+
+const none = () => ({ open: 0, recent: 0, quoted: 0 })
+const I = [0, 1, 2]
+const unit = (n) => I.map((i) => Number(i === n))
+const dot = (a, b) => I.reduce((sum, i) => sum + a[i] * b[i], 0)
+const less = (a, b, n) => a.map((x, i) => x - n * b[i])
+const share = (a, b) => a.hits.some((n) => b.hits.includes(n))
+
+// 这一次选的，比「只照分数随手挑」平均会挑到的，三样各多出多少（gap）；这一次本来能差出多少（spread）
+function clue({ items, target }) {
+  const chosen = items.find((x) => x.id === target)
+  const rivals = items.filter((x) => x === chosen || share(x, chosen))
+  const odds = rivals.map((x) => Math.exp(x.lexical))
+  const total = odds.reduce((a, b) => a + b, 0)
+  const rows = rivals.map((x) => AXES.map((f) => x[f]))
+  const mean = I.map((i) => rows.reduce((sum, row, n) => sum + odds[n] / total * row[i], 0))
+  return {
+    gap: I.map((i) => chosen[AXES[i]] - mean[i]),
+    spread: I.map((i) => I.map((j) => rows.reduce((sum, row, n) => sum + odds[n] / total * (row[i] - mean[i]) * (row[j] - mean[j]), 0)))
+  }
+}
+
+// 把别的两样能解释的那部分先扣掉，剩下的才算这一样的功劳
+function weigh(clues) {
+  const gap = I.map((i) => clues.reduce((sum, c) => sum + c.gap[i], 0))
+  const info = I.map((i) => I.map((j) => clues.reduce((sum, c) => sum + c.spread[i][j], 0)))
+  const along = (a, b) => dot(a, info.map((row) => dot(row, b)))
+  const weights = none()
+  for (const f of I) {
+    if (info[f][f] < 1e-9) continue
+    const others = []
+    for (const g of I) {
+      if (g === f) continue
+      let v = unit(g)
+      for (const o of others) v = less(v, o, along(v, o) / along(o, o))
+      if (along(v, v) > 1e-9) others.push(v)
+    }
+    let own = unit(f)
+    for (const o of others) own = less(own, o, along(own, o) / along(o, o))
+    const left = along(own, own)
+    const push = dot(own, gap)
+    if (left < APART * info[f][f] || push ** 2 < SURE ** 2 * left) continue
+    weights[AXES[f]] = Math.max(-LIMIT, Math.min(LIMIT, push / (left + 0.5)))
+  }
+  return weights
+}
+
+/** 照这几个偏重，哪一条该到最前。items 是搜索给的先后；不用动就还是第一条 */
+function lead(items, weights) {
+  const [first] = items
+  let best = first
+  let top = first.lexical + 1e-9
+  for (const x of items.slice(1)) {
+    // 问句里第一条碰上的词，它也得都碰上（fits）。不然问「纸灯的底面」，学到的偏重会把「木刻的底面」顶上来
+    if (x.lexical < NEAR * first.lexical || !x.fits) continue
+    // 分数比第一条高也不算数：宿主把它排在后面，有宿主的道理。能把它提上来的只有学到的偏重
+    const value = Math.min(x.lexical, first.lexical) + AXES.reduce((sum, f) => sum + weights[f] * (x[f] - first[f]), 0)
+    if (value > top) {
+      top = value
+      best = x
+    }
+  }
+  return best.id
+}
+
+/** answers 是有结果的几问，旧的在前。basis 是算偏重时用上了的那几份结果，三样都分不出高下的不算 */
+function learn(answers) {
+  const clues = answers.map(clue)
+  const weights = weigh(clues)
+  let wins = 0
+  if (AXES.some((f) => weights[f] !== 0)) {
+    for (const { items, target } of answers) {
+      const now = lead(items, weights)
+      if (now !== items[0].id) wins += Number(now === target) - Number(items[0].id === target)
+    }
+  }
+  if (wins < WINS) return { weights: none(), basis: [] }
+  return { weights, basis: answers.filter((_, n) => I.some((i) => clues[n].spread[i][i] > 1e-9)).map((x) => x.receipts.at(-1)) }
+}
+return { AXES, RECENT, lead, learn }
+})()
+parts['lib/store.js'] = (() => {
+const { check } = parts['lib/util.js']
+
+/** 放在内存里的账，关了就没有。要留到下次，用 then-later-learning/node 里的 sqliteStore */
+function memoryStore() {
+  const data = new Map()
+  return Object.freeze({
+    read: (scope) => structuredClone(data.get(scope) ?? null),
+    /** previous 是读到时的版本；中间有别人写过，就报 WRITE_CONFLICT，不盖掉 */
+    save(scope, previous, state) {
+      check((data.get(scope)?.revision ?? 0) === previous, 'WRITE_CONFLICT')
+      data.set(scope, structuredClone(state))
+    }
+  })
+}
+return { memoryStore }
+})()
+parts['lib/learner.js'] = (() => {
+// 记下每一问给了哪几条、后来真的落在哪一条上，再从这些结果里学先后。
+// 账里没有原话，只有编号、指纹、三样特征和时间。经历封存、擦掉、改动以后，靠它学到的跟着停；放回来，跟着恢复。
+const { randomUUID } = parts['playground/crypto.js']
+const { check, hash, idOk } = parts['lib/util.js']
+const { bare, observe } = parts['lib/features.js']
+const { lead, learn, RECENT } = parts['lib/policy.js']
+const { memoryStore } = parts['lib/store.js']
+
+/** 三种问法各学各的：接着做哪件、选哪一个、下一次会引用哪条 */
+const GOALS = Object.freeze(['resume', 'select', 'quote'])
+
+const SCHEMA = 'then-later-learning/1'
+// 问「下一次会引用哪条」只等十分钟，别的等一天
+const WAIT = { resume: 86_400_000, select: 86_400_000, quote: 600_000 }
+const SETTLED = new Set(['done', 'shelved'])
+// 再早的不影响学到的东西，不留着，账就不会越写越大。还在等结果的多留些，用不上了的只留几条好查
+const ANSWERED = 3 * RECENT
+const WAITING = 100
+// 几处同时写一本账时，撞上了重来这么多回
+const TRIES = 50
+
+// 平台的消息号有的给数字（可以是负的），有的给字符串，统一成字符串再比。
+// 超出安全整数的数字已经丢了精度，两条不同的消息会变成同一个号，不认；0 和空的表示「没有」，也不认。
+function messageKey(value) {
+  if (typeof value === 'number') return Number.isSafeInteger(value) && value !== 0 ? String(value) : null
+  return idOk(value) && !/^[+-]?0+$/.test(value) ? value : null
+}
+
+/**
+ * read()：返回现在看得见的经历，then-later 的 selfExperience.loadAll(dir) 就是。封存的、撤回的不要给。
+ * stamp()：可选，记忆没变时返回同一个值，省得每次都读一遍（then-later-learning/node 的 folderStamp）。
+ * messageId(经历)：可选，这条经历来自哪条消息。只有问 quote 时才用得上。
+ */
+function createLearner({ owner, read, stamp, messageId, store = memoryStore(), mode = 'shadow', now = Date.now } = {}) {
+  const { account, chatKey, person, role = '', domain = '' } = owner ?? {}
+  check([account, chatKey, person].every(idOk) && [role, domain].every((x) => x === '' || idOk(x)), 'OWNER')
+  check(['shadow', 'recommend'].includes(mode), 'MODE')
+  check(typeof read === 'function' && typeof now === 'function' && ['read', 'save'].every((k) => typeof store?.[k] === 'function') &&
+    [stamp, messageId].every((f) => f === undefined || typeof f === 'function'), 'OPTIONS')
+  const scope = hash('scope', account, chatKey, person, role, domain)
+
+  // ---- 现在看得见什么 ----
+
+  let entries = new Map()
+  let cards = new Map()
+  let mark
+  let unread = false
+
+  function look() {
+    let seen
+    try { seen = stamp?.() } catch { /* 算不出来就当变了 */ }
+    if (seen !== undefined && seen === mark) return
+    entries = new Map()
+    cards = new Map()
+    mark = undefined
+    try {
+      entries = new Map(read().filter((e) => e?.then?.text?.trim() && !e.legacy).map((e) => [e.id, e]))
+      mark = seen
+      unread = false
+    } catch { unread = true /* 这回读不出来，就当一条都看不见；没记下记号，下回会再读 */ }
+  }
+
+  function card(id) {
+    if (!cards.has(id)) {
+      const e = entries.get(id)
+      const { text, thought = '', unfinished = '', quote } = e?.then ?? {}
+      const said = quote?.text ?? ''
+      cards.set(id, e && {
+        id, at: Date.parse(e.at), text: (text + '\n' + (thought ?? '')).slice(0, 4096), unfinished: unfinished ?? '', quote: said,
+        closed: SETTLED.has(e.unfinishedState?.choice), print: hash('memory', id, e.at, text, thought, unfinished, said)
+      })
+    }
+    return cards.get(id)
+  }
+
+  const live = (ask) => ask.items.every((x) => card(x.id)?.print === x.print)
+
+  // ---- 账 ----
+
+  const load = () => {
+    const state = store.read(scope) ?? { schema: SCHEMA, revision: 0, asks: [], forgotten: [] }
+    check(state.schema === SCHEMA, 'BAD_SCHEMA')
+    return state
+  }
+
+  function trim(state) {
+    // 报过结果、又撤回了的，跟有结果的放在一堆：还能重报，靠它学到的那几问也还看得出「凭的那份没了」
+    const had = (x) => x.receipts.length > 0
+    const waiting = (x) => x.state === 'waiting' && !had(x)
+    const keep = new Set(state.asks.filter((x) => !had(x) && !waiting(x)).slice(-RECENT))
+    for (const goal of GOALS) {
+      const own = state.asks.filter((x) => x.goal === goal)
+      for (const x of [...own.filter(had).slice(-ANSWERED), ...own.filter(waiting).slice(-WAITING)]) keep.add(x)
+    }
+    if (keep.size === state.asks.length) return
+    // 算着数、只是太旧被清掉的收据，别处也不再提它，不然会被当成「凭的那份后来没了」。撤回了的是真没了，不抹
+    const gone = new Set(state.asks.filter((x) => !keep.has(x) && x.target).map((x) => x.receipts.at(-1)))
+    state.asks = state.asks.filter((x) => keep.has(x))
+    for (const x of state.asks) x.basis = x.basis.filter((r) => !gone.has(r))
+  }
+
+  // 读出来、改、存回去，一口气做完。中间被别处写过，就重读一遍再改，谁也不盖掉谁
+  function change(job) {
+    look()
+    for (let left = TRIES; ; left--) {
+      const state = load()
+      const before = JSON.stringify(state)
+      const out = job(state)
+      if (JSON.stringify(state) === before) return out
+      trim(state)
+      try {
+        store.save(scope, state.revision, { ...state, revision: state.revision + 1 })
+        return out
+      } catch (error) {
+        if (error?.code !== 'WRITE_CONFLICT' || !left) throw error
+      }
+    }
+  }
+
+  // 算数的结果，旧的在前。同一句问话、同一条旧事，重复多少次都只算最近那一次
+  function answers(state, goal) {
+    const out = []
+    const seen = new Set()
+    for (const ask of state.asks.filter((x) => x.goal === goal && x.target).reverse()) {
+      if (seen.has(ask.key) || seen.has(ask.target) || !live(ask)) continue
+      seen.add(ask.key).add(ask.target)
+      out.unshift(ask)
+      if (out.length === RECENT) break
+    }
+    return out
+  }
+
+  const time = () => {
+    const t = Math.floor(now())
+    check(Number.isSafeInteger(t) && t > 0, 'BAD_TIME')
+    return t
+  }
+  const unknown = (reason) => ({ id: null, status: 'unknown', reason })
+
+  function settle(ask, target) {
+    ask.target = target
+    ask.state = 'observed'
+    ask.receipts.push('result-' + randomUUID())
+    return { id: ask.receipts.at(-1), status: 'observed', forId: ask.id, target }
+  }
+
+  return Object.freeze({
+    /**
+     * 先选，后知道结果。items 是搜索给的几条，排在前面的更像；每条要有 id，score 可有可无。
+     * 交回同样的几条：没学到什么、或者只是旁观，就原样；否则只把学到的那条提到最前，别的先后不动。
+     * 出什么错都不抛，原样交回，只多带一个代号。
+     */
+    ask(input) {
+      let items = []
+      const same = (reason, more) => ({ id: null, items, changed: false, reason, basis: [], ...more })
+      try {
+        items = input?.items ?? []
+        const { question, goal = 'select', within = WAIT[goal] } = input ?? {}
+        const ids = Array.isArray(items) ? items.map((x) => x?.id) : []
+        if (ids.length < 2 || new Set(ids).size !== ids.length || !ids.every(idOk)) return same('no-choice')
+        check(GOALS.includes(goal), 'BAD_GOAL')
+        check(goal !== 'quote' || messageId, 'NEEDS_MESSAGE_ID')
+        check(Number.isFinite(within) && within >= 1, 'BAD_WINDOW')
+        check(typeof question === 'string' && bare(question) !== '', 'NO_QUESTION')
+        const scores = items.map((x) => x.score)
+        return change((state) => {
+          const at = time()
+          if (unread) return same('unavailable', { code: 'READ_FAILED' })
+          if (!ids.every((id) => card(id) && !state.forgotten.includes(hash('forgotten', scope, id)))) return same('not-visible')
+          const slate = observe(question, ids.map((id, i) => ({ ...card(id), score: scores[i] })))
+          if (slate.length < 2 || slate[0].id !== ids[0]) return same('not-comparable')
+          const { weights, basis } = learn(answers(state, goal))
+          const best = basis.length ? lead(slate, weights) : ids[0]
+          const moved = best !== ids[0]
+          // 引用只算答最近这一问，前头还在等的就不等了
+          if (goal === 'quote') for (const x of state.asks) if (x.goal === 'quote' && x.state === 'waiting') x.state = 'superseded'
+          const ask = { id: 'ask-' + randomUUID(), goal, key: hash('question', scope, goal, bare(question)), at, until: at + Math.floor(within), mode,
+            items: slate, lead: moved ? best : null, basis: moved ? basis : [], state: 'waiting', receipts: [], seen: [] }
+          state.asks.push(ask)
+          if (!moved) return same(basis.length ? 'no-change' : 'nothing-learned', { id: ask.id })
+          if (mode !== 'recommend') return same('shadow', { id: ask.id, would: best, basis })
+          return { id: ask.id, items: [items[ids.indexOf(best)], ...items.filter((x, i) => ids[i] !== best)], changed: true, reason: 'learned', basis }
+        })
+      } catch (error) {
+        return same('unavailable', { code: error?.code ?? 'INTERNAL' })
+      }
+    },
+
+    /** 这一问后来真的落在哪一条上。只报对方自己做出来的，别把自己给的那条报回来 */
+    result: ({ forId, target }) => change((state) => {
+      const ask = state.asks.find((x) => x.id === forId)
+      if (!ask) return unknown('no-such-question')
+      if (ask.goal === 'quote') return unknown('wrong-goal')
+      if (ask.state !== 'waiting') return unknown(ask.state === 'shown' ? 'shown' : 'closed')
+      // 及时报过、后来撤回来重报的，不再看时间
+      if (!ask.receipts.length && time() > ask.until) return unknown('too-late')
+      if (!live(ask)) return unknown('not-visible')
+      if (ask.items.some((x) => x.id === target)) return settle(ask, target)
+      ask.state = 'no-match'
+      return unknown('no-match')
+    }),
+
+    /** 把其中哪一条给对方看过了：这一问后来的结果不再算数。看过再选，说不清是自己选的还是被带的 */
+    showed: ({ forId }) => change((state) => {
+      const ask = state.asks.find((x) => x.id === forId)
+      if (ask?.state !== 'waiting') return { status: 'ignored' }
+      ask.state = 'shown'
+      return { status: 'noted' }
+    }),
+
+    /** 收到一条消息就递进来，它自己认是不是引用了哪一条。只算最近那一问之后的下一次引用；引用不等于觉得对 */
+    quoted: (message) => {
+      const { account: to, chatKey: chat, senderId, self, recalled, mid, replyMid, ts } = message ?? {}
+      const own = messageKey(mid)
+      const target = messageKey(replyMid)
+      const [bot, room, from] = [to, chat, senderId].map((x) => (typeof x === 'number' ? messageKey(x) : x))
+      // 没引用谁的平常话，到这儿就回去了，不碰账
+      if (bot !== account || room !== chatKey || from !== person || from === account || self !== false || recalled ||
+        own === null || target === null || own === target || !Number.isSafeInteger(ts)) return { id: null, status: 'ignored' }
+      return change((state) => {
+        const print = hash('message', scope, own)
+        if (state.asks.some((x) => x.seen.includes(print))) return unknown('repeated-message')
+        const ask = state.asks.find((x) => x.goal === 'quote' && x.state === 'waiting' && ts > x.at && ts <= x.until)
+        if (!ask || !live(ask)) return unknown('no-question-waiting')
+        ask.seen.push(print)
+        const hits = ask.items.filter((x) => messageKey(messageId?.(entries.get(x.id))) === target)
+        if (hits.length === 1) return settle(ask, hits[0].id)
+        ask.state = 'no-match'
+        return unknown('no-match')
+      })
+    },
+
+    /** 撤回一份结果，就当没报过：报错了，撤回来重报。引用只能撤，不能重报，免得把下一句引用算到这一问头上 */
+    takeBack: (receipt) => change((state) => {
+      const ask = state.asks.find((x) => x.target && x.receipts.at(-1) === receipt)
+      if (!ask) return unknown('no-such-result')
+      delete ask.target
+      ask.state = ask.goal === 'quote' ? 'superseded' : 'waiting'
+      return { id: receipt, status: 'withdrawn', forId: ask.id }
+    }),
+
+    /** 忘掉一条经历或一问，连同靠它得来的一切，以后也不再拿它学。收不回来；记忆库里的原件不归这里管 */
+    forget: (id) => change((state) => {
+      check(idOk(id), 'BAD_ID')
+      const gone = state.asks.filter((x) => x.id === id || x.items.some((y) => y.id === id))
+      const print = hash('forgotten', scope, id)
+      if (!gone.some((x) => x.id === id) && !state.forgotten.includes(print)) state.forgotten.push(print)
+      const receipts = gone.flatMap((x) => x.receipts)
+      state.asks = state.asks.filter((x) => !gone.includes(x))
+      for (const ask of state.asks) if (ask.basis.some((x) => receipts.includes(x))) Object.assign(ask, { lead: null, basis: [] })
+      return { status: 'forgotten', count: gone.length }
+    }),
+
+    /** 学到了什么、凭哪几份、每一问后来怎样。里头有东西封存着的那几问不露面，也不说有几问 */
+    report() {
+      look()
+      const state = load()
+      const shown = state.asks.filter(live)
+      const good = new Set(shown.filter((x) => x.target).map((x) => x.receipts.at(-1)))
+      const at = time()
+      return {
+        mode,
+        goals: Object.fromEntries(GOALS.map((goal) => {
+          const used = answers(state, goal)
+          const tried = shown.filter((x) => x.goal === goal && x.target && x.lead)
+          return [goal, { results: used.length, ...learn(used), tried: tried.length,
+            gain: tried.filter((x) => x.lead === x.target).length, harm: tried.filter((x) => x.items[0].id === x.target).length }]
+        })),
+        asks: shown.map((x) => {
+          const solid = x.basis.every((r) => good.has(r))
+          return { id: x.id, goal: x.goal, at: x.at, until: x.until, mode: x.mode, first: x.items[0].id,
+            lead: solid ? x.lead : null, basis: solid ? x.basis : [], basisGone: !solid,
+            items: x.items.map(({ id, lexical, open, recent, quoted }) => ({ id, lexical, open, recent, quoted })),
+            state: x.state === 'waiting' && at > x.until ? 'expired' : x.state, target: x.target ?? null, receipt: x.target ? x.receipts.at(-1) : null }
+        })
+      }
+    }
+  })
+}
+return { GOALS, createLearner }
+})()
+parts['playground/page.js'] = (() => {
+// 双击就能开的那一页。学和撤用的就是包里的代码，这里只管摆出来。
+const { createLearner } = parts['lib/learner.js']
+
+const NEED = 3
+const TEXT = {
+  zh: {
+    lang: 'zh-CN', other: 'English', again: '从头再来',
+    title: '两条差不多的旧事，先翻哪一条？',
+    lead: '搜索分不清它们，总把「收好了」的放在前面。你自己接着做哪一条，它就从哪里学。选三次，看后面的先后变不变。',
+    things: ['纸灯', '木刻', '布旗', '陶杯', '竹篮', '风筝', '木凳', '信箱'],
+    done: (x) => `${x}的底面收好了`, open: (x) => `${x}的侧面还空着`, todo: '补上那一笔',
+    question: (x) => `接着做${x}`,
+    when: ['先写的', '后写的'], left: '还差：补上那一笔', none: '没有要接着做的',
+    search: '搜索放第一', learned: '学过以后放第一', pick: '我接着做这一条',
+    over: '八件都选完了', overHint: '右边的还可以撤回、封起来，或者从头再来，换一种选法。',
+    why: '它凭的是什么', empty: '还什么都没有。',
+    count: (n) => (n < NEED ? `算数的有 ${n} 次，够 ${NEED} 次才会动先后。` : `算数的有 ${n} 次。`),
+    chose: (x) => `你接着做的是「${x}」`, taken: '撤回了，不算', hidden: '旧事封着，先不算',
+    back: '撤回这次', seal: '把这条旧事封起来', unseal: '放回来',
+    seen: '看出来的：', nothing: '还没看出什么',
+    lean: { open: ['更常接着做收好了的', '更常接着做还没弄完的'], recent: ['更常接着做先写的', '更常接着做后写的'] },
+    said: { start: '', pick: '记下了。', back: '撤回了，就当那一次没有算进去过。', seal: '封起来了，靠它学到的跟着停。', unseal: '放回来了，又算数了。' },
+    moved: (x, n) => `先后变了：现在「${x}」在前，凭的是右边 ${n} 次。`,
+    asSearch: '现在还是搜索给的先后。',
+    same: '够三次了，先后没有动：要么你选的本来就跟搜索一样，要么几次选得不一致，看不出偏向。',
+    foot: '全在这一页里算，不联网，不存东西，刷新就没了。东西都是编的。这里看得到它怎么学、怎么撤；真用起来会不会找得更准，还没有证据。',
+    source: '源码和说明'
+  },
+  en: {
+    lang: 'en', other: '中文', again: 'Start over',
+    title: 'Two similar memories. Which one first?',
+    lead: 'Search cannot tell them apart and always puts the finished one first. Whichever one you pick back up, it learns from that. Choose three times and see whether the order changes.',
+    things: ['lantern', 'woodcut', 'banner', 'teacup', 'basket', 'kite', 'stool', 'mailbox'],
+    done: (x) => `The base of the ${x} is finished`, open: (x) => `The side of the ${x} is still blank`, todo: 'one more stroke',
+    question: (x) => `Pick up the ${x} again`,
+    when: ['Written first', 'Written later'], left: 'left to do: one more stroke', none: 'nothing left to do',
+    search: 'search puts this first', learned: 'first after learning', pick: 'I go back to this one',
+    over: 'All eight are done', overHint: 'You can still take results back or seal memories, or start over and choose differently.',
+    why: 'What it goes by', empty: 'Nothing yet.',
+    count: (n) => (n < NEED ? `${n} of the ${NEED} results it needs before it changes any order.` : `${n} results count.`),
+    chose: (x) => `You went back to "${x}"`, taken: 'taken back, does not count', hidden: 'memory sealed, does not count for now',
+    back: 'Take this back', seal: 'Seal this memory', unseal: 'Unseal it',
+    seen: 'What it noticed: ', nothing: 'nothing yet',
+    lean: { open: ['more often the finished one', 'more often the unfinished one'], recent: ['more often the one written first', 'more often the one written later'] },
+    said: { start: '', pick: 'Noted. ', back: 'Taken back, as if it had never counted. ', seal: 'Sealed. What was learned from it stops too. ', unseal: 'Unsealed. It counts again. ' },
+    moved: (x, n) => `The order changed: "${x}" now comes first, because of ${n} results on the list.`,
+    asSearch: 'The order is still the one search gave.',
+    same: 'Three results are in and nothing moved: either you chose what search already puts first, or your choices point different ways.',
+    foot: 'Everything runs inside this page. Nothing is sent or stored, and a refresh clears it. The items are made up. You can see how it learns and how it takes things back. Whether it finds better answers in real use is not shown.',
+    source: 'Source and guide'
+  }
+}
+const SOURCE = 'https://github.com/firefly1office/then-later/tree/main/packages/learning'
+
+const at = (id) => document.getElementById(id)
+const make = (tag, props = {}, ...children) => {
+  const node = Object.assign(document.createElement(tag), props)
+  node.append(...children)
+  return node
+}
+const button = (id, label, act) => make('button', { id, textContent: label, onclick: () => run(id, act) })
+
+let say = navigator.language?.startsWith('zh') === false ? TEXT.en : TEXT.zh
+let learner, memories, sealed, picks, round, asked, last
+
+function start(words = say) {
+  say = words
+  sealed = new Set()
+  picks = []
+  round = 0
+  last = 'start'
+  let minute = 0
+  const entry = (id, text, unfinished) => ({ id, at: new Date(Date.UTC(2026, 0, 1, 0, minute++)).toISOString(), then: { text, unfinished } })
+  // 一件先写收好的，下一件先写没弄完的，这样「没弄完」和「写得晚」才分得开
+  memories = say.things.flatMap((x, i) => {
+    const pair = [() => entry('done-' + i, say.done(x)), () => entry('open-' + i, say.open(x), say.todo)]
+    return (i % 2 ? pair : pair.reverse()).map((write) => write())
+  })
+  learner = createLearner({
+    owner: { account: 'demo-page', chatKey: 'app:page', person: 'visitor' },
+    read: () => memories.filter((m) => !sealed.has(m.id)),
+    mode: 'recommend'
+  })
+  ask()
+}
+
+function ask() {
+  asked = round < say.things.length ? learner.ask({ question: say.question(say.things[round]), goal: 'resume',
+    items: [{ id: 'done-' + round, score: 1 }, { id: 'open-' + round, score: 0.97 }] }) : null
+}
+
+const textOf = (id) => memories.find((m) => m.id === id).then.text
+
+function pick(target) {
+  const { id } = learner.result({ forId: asked.id, target })
+  picks.push({ id, target })
+  last = 'pick'
+  round++
+  ask()
+}
+
+function takeBack(one) {
+  learner.takeBack(one.id)
+  one.taken = true
+  last = 'back'
+  ask()
+}
+
+function toggle({ target }) {
+  last = sealed.delete(target) ? 'unseal' : 'seal'
+  if (last === 'seal') sealed.add(target)
+  ask()
+}
+
+function drawPage(id, i, first) {
+  const index = memories.findIndex((m) => m.id === id) % 2
+  const tags = make('div', { className: 'tags' })
+  if (id.startsWith('done')) tags.append(make('span', { className: 'tag', textContent: say.search }))
+  if (first && asked.changed) tags.append(make('span', { className: 'tag warm', textContent: say.learned }))
+  return make('div', { className: 'page' + (first ? ' first' : '') }, tags, make('b', { textContent: textOf(id) }),
+    make('p', { className: 'small', textContent: `${say.when[index]} · ${id.startsWith('open') ? say.left : say.none}` }),
+    button('pick-' + i, say.pick, () => pick(id)))
+}
+
+function drawPick(one, i, counted) {
+  const off = !counted.has(one.id)
+  const row = make('li', { className: off ? 'off' : '' }, make('span', { textContent: say.chose(textOf(one.target)) }))
+  if (off) row.append(make('p', { className: 'small', textContent: one.taken ? say.taken : say.hidden }))
+  if (one.taken) return row
+  const hidden = sealed.has(one.target)
+  row.append(make('div', {}, ...(hidden ? [] : [button('back-' + i, say.back, () => takeBack(one))]),
+    button('seal-' + i, hidden ? say.unseal : say.seal, () => toggle(one))))
+  return row
+}
+
+function draw() {
+  const { asks, goals } = learner.report()
+  const { weights } = goals.resume
+  const counted = new Set(asks.filter((x) => x.receipt).map((x) => x.receipt))
+  document.documentElement.lang = say.lang
+  document.title = say.title + ' · then-later-learning'
+  at('title').textContent = say.title
+  at('lead').textContent = say.lead
+  at('lang').textContent = say.other
+  at('again').textContent = say.again
+
+  const state = asked?.changed ? say.moved(textOf(asked.items[0].id), asked.basis.length)
+    : !asked ? say.overHint : counted.size < NEED ? say.asSearch : say.same
+  at('news').textContent = say.said[last] + state
+  at('news').className = asked?.changed ? 'moved' : ''
+
+  at('now').replaceChildren(make('h2', { id: 'question', tabIndex: -1, textContent: asked ? say.question(say.things[round]) : say.over }),
+    ...(asked?.items ?? []).map((x, i) => drawPage(x.id, i, i === 0)))
+
+  const steps = make('div', { className: 'steps' })
+  for (let i = 0; i < NEED; i++) steps.append(make('i', { className: i < counted.size ? 'on' : '' }))
+  const leans = Object.entries(say.lean).filter(([axis]) => weights[axis]).map(([axis, [low, high]]) => (weights[axis] > 0 ? high : low))
+  const list = make('ul', {}, ...picks.map((one, i) => drawPick(one, i, counted)).reverse())
+  at('why').replaceChildren(make('h2', { id: 'whyTitle', textContent: say.why }), steps,
+    make('p', { className: 'small', textContent: say.count(counted.size) }),
+    make('p', { id: 'lean', textContent: say.seen + (leans.join(say === TEXT.zh ? '，' : ', ') || say.nothing) }),
+    picks.length ? list : make('p', { className: 'small', textContent: say.empty }))
+
+  at('foot').replaceChildren(say.foot + ' ', make('a', { href: SOURCE, textContent: say.source }))
+}
+
+// 按过的按钮还在就留在那儿，不在了就回到题目上
+function run(id, act) {
+  act()
+  draw()
+  if (id) (at(id) ?? at('question')).focus()
+}
+
+at('lang').onclick = () => run('lang', () => start(say === TEXT.zh ? TEXT.en : TEXT.zh))
+at('again').onclick = () => run('again', () => start())
+run('', () => start())
+return {  }
+})()
+return parts['playground/page.js']
+})()
+</script>
+</body>
+</html>

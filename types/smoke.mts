@@ -208,3 +208,25 @@ if (localEmbed) {
   const near = localEmbed(['灯塔']).then(([vector]) => searchMemory('/tmp/whale', '灯塔', { allows: () => true, vector, embedKind: 'bge-m3' }))
   near.then(({ vectors, items }) => console.log(left, vectors?.used, vectors && !vectors.used ? vectors.reason : '', items[0]?.similarity))
 }
+
+// 学习实验包（packages/learning）：两个入口的导出都 import 一次，照 README 的写法
+import { AXES, createLearner, GOALS, memoryStore } from '../packages/learning/index.js'
+import type { AskReason, Learner, Owner, Report, Store } from '../packages/learning/index.js'
+import { folderStamp, sqliteStore } from '../packages/learning/node.js'
+const learnOwner: Owner = { account: 'my-bot', chatKey: 'app:violet', person: 'violet' }
+const learnFound = searchMemory('/tmp/whale', '灯塔', { allows: () => true, limit: 5 }).items.map((x) => ({ id: x.records[0]!.id, score: x.score, rank: x.rank }))
+const learnStore: Store = memoryStore()
+const learner: Learner = createLearner({ owner: learnOwner, read: () => selfExperience.loadAll('/tmp/whale'), stamp: () => folderStamp('/tmp/whale'), store: learnStore, messageId: (e) => e.id })
+const learnAsked = learner.ask({ question: '接着做灯塔', goal: 'resume', items: learnFound })
+const learnWhy: AskReason = learnAsked.reason
+const learnRanks: number[] = learnAsked.items.map((x) => x.rank)
+const learnSeen = learner.result({ forId: learnAsked.id, target: learnFound[0]!.id })
+if (learnSeen.status === 'observed') learner.takeBack(learnSeen.id)
+else console.log(learnSeen.reason)
+const learnQuoted = learner.quoted({ account: 'my-bot', chatKey: 'group:x', senderId: 'violet', mid: 1, replyMid: 2, ts: 3, self: false })
+const learnReport: Report = learner.report()
+const openWeight: number = learnReport.goals.resume.weights.open
+console.log(learnWhy, learnRanks, learnQuoted.status, openWeight, learnReport.goals.quote.gain, learnReport.asks[0]?.items[0]?.open, learner.showed({ forId: learnAsked.id }).status,
+  learner.forget('exp_a').count, learnAsked.would, learnAsked.code, GOALS.length + AXES.length)
+const learnFile = createLearner({ owner: { ...learnOwner, role: 'mio' }, read: () => [], store: sqliteStore(':memory:'), mode: 'recommend' })
+console.log(learnFile.report().mode)

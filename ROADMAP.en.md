@@ -125,6 +125,14 @@ O3 has a first version and needs finishing. Nobody is working on the others. Tak
   - reproduce P2 on more models. Four have been tried and only one showed it; why it shows in some and not in others is unknown. This needs a positive control that should change the choice without any reasoning;
   - read internal activations in an open model to see whether past events written into the context activate such representations, and what changes when a reappraisal is added.
 
+### O8　Learning from experience: what in ordinary conversation can tell it that it learned the right thing?
+
+- **Take it on**: nobody yet. Open an issue to say you are starting
+- **Current state**: [then-later-learning](packages/learning/README.en.md) learns which of two similar memories to look at first from what people picked back up, chose or quoted on their own, and undoes it when a result is withdrawn. Ordinary conversation has almost none of these signals, so there is no evidence that it finds the right memory more often in real use ([record of thirteen rounds](docs/en/learning-record.md)).
+- **Goal**: Either or both of:
+  - find a signal that ordinary conversation already contains, does not rely on the model's own word, and can prove that *this* was the memory needed;
+  - repeat the round 12 comparison with a larger model (the past as it happened, outcomes hidden, outcomes swapped, no past) and see whether any model carries a useful clue into a new situation. Report it either way.
+
 ## 3. Shown so far
 
 All of these can be reproduced.
@@ -145,6 +153,7 @@ We have tried these; save yourself the trip.
 - **Writing a mood into the prompt to change how it talks**: A mood block in the prompt had no measurable effect on everyday tone (inconclusive). The rounds that added safety knowledge or laid out evidence for both sides were either voided or had an unresolved confound. Only one thing held: explicit instructions derived from mood change how long it talks. See the [evidence ledger](https://github.com/firefly1office/companion-affect-lab/blob/main/docs/evidence-ledger.md) item by item. Note that all of these measured expression; when choices are measured, a single line does push them in some models (P2).
 - **Adding "it turned out the cause was outside" to take the weight off past failures**: It looked useful in round 18, but with new scenarios and memories it was not detected: only 0.01 away from adding a neutral note (P2). We also saw that all four kinds of later note we tried made the push somewhat smaller; we cannot yet tell why.
 - **Hard rules to filter mislinked attachments**: The best rule on development data got worse on two sets that were not used to tune it (P1).
+- **Stacking layers before a real model has run once**: The learning line went through thirteen rounds and a real model ran in only one of them. It picked the good and the bad option about equally often, so there was no sign it had learned ([record](docs/en/learning-record.md)). Run the cheapest version for real first, then build on it.
 - **Looking for improvements on a near-perfect dataset**: A dataset whose baseline is already close to perfect cannot show an improvement. Before opening a sealed held-out set, check that the baseline leaves room.
 
 ## 5. Not here

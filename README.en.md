@@ -226,12 +226,13 @@ The repository reports below measure retrieval of supporting evidence. The end-t
 
 What we are trying to prove, how far each claim has got, and which problems nobody is working on yet are all public in the [roadmap](ROADMAP.en.md). Negative results are listed too. To take one on, comment on its issue and start. First time here? Try a [good first issue](https://github.com/firefly1office/then-later/labels/good%20first%20issue).
 
-Open now: colloquial Chinese queries · a Chinese end-to-end comparison · a Chinese benchmark with real timestamps (first versions: [Liunian](https://github.com/zyssnhai/qi-liunian), [Looking Back](https://github.com/firefly1office/lookingback-bench)) · questions that should be declined · a rebuildable index beyond 100,000 records · whether a real model resumes desk work the next day · looking inside a model at how memories push choices
+Open now: colloquial Chinese queries · a Chinese end-to-end comparison · a Chinese benchmark with real timestamps (first versions: [Liunian](https://github.com/zyssnhai/qi-liunian), [Looking Back](https://github.com/firefly1office/lookingback-bench)) · questions that should be declined · a rebuildable index beyond 100,000 records · whether a real model resumes desk work the next day · looking inside a model at how memories push choices · what in ordinary conversation can tell a character it learned the right thing
 
 ## Explore the project
 
 - [Original and later thoughts, illustrated](docs/assets/then-later.en.svg) · [Host responsibilities](docs/host-boundary-zh.md)
 - [whale-desk](packages/desk/README.md) is a separate preview of a private workspace with scheduling and versioned drafts. [Autonomy agreement](packages/desk/AUTONOMY.md)
+- [then-later-learning](packages/learning/README.en.md) is another separate experiment. It learns which of two similar memories to look at first, from choices people really made, and it can be undone. There is no evidence yet that it finds the right memory more often, so by default it only watches
 - [Backup and restore drills](docs/scale-zh.md) · [English docs](docs/en/README.md) · [Chinese docs](docs/README.md)
 
 ## Licenses
@@ -243,6 +244,7 @@ You can self-host the memory library, switch models and take your data with you.
 | The memory library `then-later` and the memory server `then-later-mcp` | [Core · MIT](packages/core/LICENSE) · [MCP · MIT](packages/mcp/LICENSE) |
 | Everything else in this repository: adapters, examples, tools, docs, and the small packages `whale-drafts` and `whale-emotion-intake` | [MIT](LICENSE), unless a file carries its own license notice |
 | The `whale-desk` workspace: everything in `packages/desk`, including the `whale-desk-mcp` command and the one-click setup archive (requires Node.js 22.13+) | [AGPL-3.0-only](packages/desk/LICENSE) · [Desk notice](packages/desk/NOTICE) |
+| The `then-later-learning` experiment: everything in `packages/learning` | [AGPL-3.0-only](packages/learning/LICENSE) · [Learning notice](packages/learning/NOTICE) |
 
 Keep the copyright and permission notices when distributing copies or substantial portions of the MIT code. See [third-party notices](THIRD_PARTY_NOTICES.md) for the sources and licenses of third-party code and evaluation materials.
 

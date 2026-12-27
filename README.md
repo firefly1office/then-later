@@ -228,12 +228,13 @@ const found = searchMemory(dir, question, { allows, vector, embedKind: 'bge-m3' 
 
 我们正在证明什么、证到了哪一步、哪些问题还没人做，都公开在 [ROADMAP](ROADMAP.md)。负结果也写在里面。想接哪一条，到对应的 issue 里留言就可以开始。第一次参与，可以从 [good first issue](https://github.com/firefly1office/then-later/labels/good%20first%20issue) 开始。
 
-现在开放的：中文口语问句召回 · 中文端到端对照 · 时间真实的中文评测集（已有第一版：[流年](https://github.com/zyssnhai/qi-liunian)、[回头看](https://github.com/firefly1office/lookingback-bench)） · 该拒答的题 · 十万条以上的可重建索引 · 书桌跨日续作 · 从模型内部看「记忆推动选择」
+现在开放的：中文口语问句召回 · 中文端到端对照 · 时间真实的中文评测集（已有第一版：[流年](https://github.com/zyssnhai/qi-liunian)、[回头看](https://github.com/firefly1office/lookingback-bench)） · 该拒答的题 · 十万条以上的可重建索引 · 书桌跨日续作 · 从模型内部看「记忆推动选择」 · 平常的对话里，什么能告诉角色它学对了
 
 ## 深入了解
 
 - [当时与后来的数据结构图](docs/assets/then-later.png) · [宿主与记忆库的分工](docs/host-boundary-zh.md)
 - [留白书桌](packages/desk/README.md)是独立的创作空间预览，支持预约和作品版本管理。[她的自由契约](packages/desk/AUTONOMY.md)
+- [then-later-learning](packages/learning/README.md) 是另一个单独的实验包：从对方真的做过的选择里，学两条像的旧事先拿哪一条，撤得回来。还没有证据说明它能找得更准，默认只旁观
 - [备份、恢复演练与体检](docs/scale-zh.md) · [全部文档](docs/README.md) · [English docs](docs/en/README.md)
 
 ## 许可证
@@ -245,6 +246,7 @@ const found = searchMemory(dir, question, { allows, vector, embedKind: 'bge-m3' 
 | 记忆核心 `then-later` 和记忆服务 `then-later-mcp` | [Core · MIT](packages/core/LICENSE) · [MCP · MIT](packages/mcp/LICENSE) |
 | 仓库里的其他部分：适配器、示例、工具、文档，还有 `whale-drafts`、`whale-emotion-intake` 两个小包 | [MIT](LICENSE)，另有标注的文件按各自许可使用 |
 | 留白书桌 `whale-desk`：`packages/desk` 里的全部内容，含 `whale-desk-mcp` 命令和一键接入包（需要 Node.js 22.13+） | [AGPL-3.0-only](packages/desk/LICENSE) · [书桌声明](packages/desk/NOTICE) |
+| 学习实验包 `then-later-learning`：`packages/learning` 里的全部内容 | [AGPL-3.0-only](packages/learning/LICENSE) · [学习包声明](packages/learning/NOTICE) |
 
 分发 MIT 代码的副本或实质性部分时，请保留版权和许可声明。第三方代码及评测材料的来源和许可见[第三方声明](THIRD_PARTY_NOTICES.md)。
 

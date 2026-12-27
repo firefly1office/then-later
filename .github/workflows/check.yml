@@ -54,6 +54,21 @@ jobs:
           echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}' |
             ./node_modules/.bin/then-later-mcp --data "$consumer/data" > response.json
           node -e "const a=require('node:assert/strict'), r=require('./response.json'); a.equal(r.id,1); a.equal(r.result.protocolVersion,'2025-06-18'); a.equal(r.result.serverInfo.version,require('./$pkg/package.json').version)"
+      # 学习实验包单独装一遍：两种语言的演示、SQLite 存账、类型声明都从装好的包里取
+      - name: install and verify the learning tarball
+        if: matrix.os == 'ubuntu-latest' && matrix.node == '22'
+        shell: bash
+        run: |
+          set -euo pipefail
+          consumer="$(mktemp -d)"
+          (cd packages/learning && npm pack --pack-destination "$consumer")
+          cd "$consumer"
+          echo '{"name":"learning-consumer","private":true}' > package.json
+          npm install --offline --no-audit --no-fund ./then-later-learning-*.tgz
+          ./node_modules/.bin/then-later-learning-demo
+          ./node_modules/.bin/then-later-learning-demo en
+          node --input-type=module -e "import a from 'node:assert/strict'; import { sqliteStore, folderStamp } from 'then-later-learning/node'; const s = sqliteStore('l.db'); a.equal(s.read('x'), null); s.close(); a.ok(folderStamp('.').includes('l.db'))"
+          for f in index.d.ts node.d.ts LICENSE NOTICE CHANGELOG.md README.en.md; do test -f "node_modules/then-later-learning/$f"; done
       - name: privacy canary
         run: node tools/privacy-canary.mjs
       - name: recall eval

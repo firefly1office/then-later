@@ -41,4 +41,5 @@
 | [一次上线顺序错误的复盘](consent-before-building-zh.md) | [先问再做](../consent-before-building-zh.md) |
 | [一次内部测试的复盘](no-impersonation-zh.md) | [别用主人的身份对她说话](../no-impersonation-zh.md) |
 | [事故复盘：测试删了真实记忆目录](postmortem-2026-11-22.md) | — |
+| [从经历里学东西：十三轮离线试验](learning-zh.md)（[English](../en/learning-record.md)） | [then-later-learning](../../packages/learning/README.md) |
 | [借鉴与致谢（按阶段的原记录）](attribution-zh.md) | [借鉴与致谢](../attribution-zh.md) |

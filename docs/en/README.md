@@ -13,6 +13,8 @@ the Chinese version is authoritative.
 | [Results and limits](eval.md) | What it guarantees, what it does not, how to re-run the evaluation |
 | [The concert never happened. The score changed anyway.](continuity.md) | A fictional rehearsal, a limit of nightly review and open questions about continual learning |
 | [Play it again](reappraisal.md) | Association, daydreams and reappraisal. How can an exact quote reverse a story? |
+| [then-later-learning](../../packages/learning/README.en.md) | A separate experimental package: learn which of two similar memories to look at first, from choices people really made |
+| [Learning from experience: thirteen offline rounds](learning-record.md) | What each round tried, what held up, and what did not |
 | [Local service](service.md) | The loopback HTTP API, its routes and error codes |
 | [After a match, see what it rests on](search-evidence.md) | Return the cited passages along with a match, and work out which answer holds now (experimental) |
 | [Files in the data directory](storage-files.md) | What you must back up, how to move, what you can delete |

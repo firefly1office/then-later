@@ -1,0 +1,53 @@
+{
+  "name": "then-later-learning",
+  "version": "0.1.0",
+  "description": "Experimental: learn which of several similar memories to look at first, from choices that really happened. Local, reversible, watch-only by default.",
+  "type": "module",
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./node": {
+      "types": "./node.d.ts",
+      "default": "./node.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "then-later-learning-demo": "examples/quickstart.mjs"
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "node.js",
+    "node.d.ts",
+    "lib/",
+    "examples/",
+    "README.md",
+    "README.en.md",
+    "CHANGELOG.md",
+    "NOTICE",
+    "LICENSE"
+  ],
+  "keywords": [
+    "then-later",
+    "memory",
+    "companion",
+    "continual-learning",
+    "online-learning",
+    "ranking",
+    "unlearning"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "AGPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/firefly1office/then-later.git",
+    "directory": "packages/learning"
+  }
+}
