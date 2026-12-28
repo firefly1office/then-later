@@ -41,6 +41,7 @@ function onSealQuery(t, during) {
 
 test('封存核对中连变三次，第四次读到最新封存，只缓存稳定结果', { skip: !sqliteAvailable() }, (t) => {
   const { dir, log, seal } = fixture(t)
+  t.mock.method(performance, 'now', () => 0)
   const reads = onSealQuery(t, (n) => {
     if (n <= 3) fs.appendFileSync(log, n === 3 ? seal + '\n' : '\n')
   })
@@ -49,20 +50,20 @@ test('封存核对中连变三次，第四次读到最新封存，只缓存稳�
   assert.equal(reads(), 4)
 })
 
-test('封存核对中一直变，半秒内报 STORE_BUSY，不缓存未核成的结果', { skip: !sqliteAvailable() }, (t) => {
+test('封存核对中一直变，读满八次报 STORE_BUSY，不缓存未核成的结果', { skip: !sqliteAvailable() }, (t) => {
   const { dir, log } = fixture(t)
+  t.mock.method(performance, 'now', () => 0)
+  const wait = t.mock.method(Atomics, 'wait', () => 'timed-out')
   let changing = true
   const reads = onSealQuery(t, () => {
     if (changing) fs.appendFileSync(log, '\n')
   })
-  const start = performance.now()
   assert.throws(() => loadAll(dir), { code: 'STORE_BUSY', message: /记忆库正忙.*请稍后重试/ })
-  assert.ok(performance.now() - start < 500)
-  const attempts = reads()
-  assert.ok(attempts > 3 && attempts <= 8)
+  assert.equal(reads(), 8)
+  assert.deepEqual(wait.mock.calls.map(call => call.arguments[3]), [10, 10, 10, 10, 10, 10])
   changing = false
   assert.equal(loadAll(dir).length, 1)
-  assert.equal(reads(), attempts + 1)
+  assert.equal(reads(), 9)
 })
 
 for (const closed of [false, true]) {
@@ -76,6 +77,18 @@ for (const closed of [false, true]) {
     assert.equal(reads(), 2)
   })
 }
+
+test('封存历史真分叉，第二次核对中途日志变化，第三次稳定后按分叉拒读', { skip: !sqliteAvailable() }, (t) => {
+  const { dir, db, log, seal, id } = fixture(t)
+  t.mock.method(performance, 'now', () => 0)
+  db.prepare("INSERT INTO events (kind, json) VALUES ('seal', ?)").run(seal)
+  fs.writeFileSync(log, JSON.stringify({ id, action: 'unseal' }) + '\n')
+  const reads = onSealQuery(t, (n) => {
+    if (n === 2) fs.appendFileSync(log, '\n')
+  })
+  assert.throws(() => loadAll(dir), { code: 'STORAGE_SEAL_DIVERGED', relation: 'diverged' })
+  assert.equal(reads(), 3)
+})
 
 test('封存核对本身耗尽重试时间，不再开下一轮', { skip: !sqliteAvailable() }, (t) => {
   const { dir, log } = fixture(t)

@@ -94,6 +94,7 @@ function readOnce(dir) {
 /**
  * 返回 equal / store-prefix（允许）或 jsonl-prefix / diverged（默认读取拒绝）。
  * 判分叉前完整重读一次；成功结果按主库、WAL、JSONL 三个版本键缓存。
+ * 核对中途变了就重读，次数和时间都有上限。
  */
 export function checkSealStorage(dir, { useCache = true } = {}) {
   if (!fs.existsSync(path.join(dir, DB))) return { present: false, relation: 'none', jsonl: [], store: [] }
@@ -102,7 +103,6 @@ export function checkSealStorage(dir, { useCache = true } = {}) {
   if (useCache && hit && hit.key === key) return copyResult(hit.value)
   const deadline = performance.now() + RETRY_WINDOW_MS
   let firstError
-  let confirming = false
   for (let attempt = 1; attempt <= MAX_CHECKS; attempt += 1) {
     const beforeKey = keyOf(dir)
     let got, afterKey
@@ -115,13 +115,13 @@ export function checkSealStorage(dir, { useCache = true } = {}) {
       firstError = error
       continue
     }
-    // 跨版本的结果不能缓存，也不能用来判分叉。只有连续遇到变化才额外等。
+    // 跨版本的结果不能缓存，也不能用来判分叉。
     if (beforeKey !== afterKey) {
       // 首次打开也可能创建 WAL。照旧先立即重读一次，让核对工具拿到稳定的坏行计数。
       if (attempt === 1 && performance.now() < deadline) continue
       if (got.storeBad) throw badRows(got.storeBad)
       if (firstError) throw readError(firstError)
-      if (confirming || attempt === MAX_CHECKS || performance.now() >= deadline) break
+      if (attempt === MAX_CHECKS || performance.now() >= deadline) break
       Atomics.wait(pause, 0, 0, 10)
       if (performance.now() >= deadline) break
       continue
@@ -133,7 +133,6 @@ export function checkSealStorage(dir, { useCache = true } = {}) {
     }
     // 已经完整重读过就按这次的稳定结果判定，不再为分叉增加次数。
     if (attempt > 1) return value
-    confirming = true
   }
   throw busy(new Error('核对期间 memory.sqlite / WAL / seal-events.jsonl 发生变化'))
 }
