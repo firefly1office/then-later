@@ -83,7 +83,7 @@ export interface SearchAfterRecord {
 }
 
 export interface SearchItem {
-  /** 相关性名次，1 最相关。items 本身按时间从旧到新排，要按相关性取用就按 rank 升序排。 */
+  /** 相关性名次，1 最相关。items 本身按时间从旧到新排，要按相关性取用就按 rank 升序排。开了 limitByOrigin，同一出处的几组 rank 一样。 */
   rank: number
   /** 字面分。只在同一次查询里比大小；换问句、换版本都不能比，别拿固定的数当门槛。用上向量时，名次不只看它。 */
   score: number
@@ -144,6 +144,7 @@ export function searchRows(rows: any[], query: string, options?: {
   limit?: number
   maxChars?: number | null
   packing?: 'v2' | 'top1whole'
+  limitByOrigin?: boolean
   meaning?: SearchMeaning | null
 } & (
   | { lang?: 'zh' | 'en', noteVariant?: 'A' | 'B' }

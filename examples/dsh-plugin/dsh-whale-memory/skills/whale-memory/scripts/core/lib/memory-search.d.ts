@@ -38,6 +38,12 @@ export interface SearchMemoryOptions {
   vector?: ArrayLike<number>
   /** 算 vector 的模型的名字，跟 refreshVectors 用同一个 */
   embedKind?: string
+  /**
+   * true：limit 数的是出处，不是条数，默认 false。只引用了一条记录的，跟它同一个出处，
+   * 一路往回追，追到引用两条以上的、或者标了 episode 的为止。同一出处的几条共用一个 rank，
+   * 空出来的名次让给别的出处。字数够时原来在名次里的照旧都在，每个出处再带上搜得到的里头时间最晚的一条，所以交回的组可能比 limit 多。
+   */
+  limitByOrigin?: boolean
   /** 只取已交付主记录的直接出处。额外 128–8000 码点，省略则关闭。 */
   basisChars?: number
   /** 仅供受信宿主，要求 asOf 是带时区的完整时点。事件 source 必须是本次可见的原记录 ID。 */

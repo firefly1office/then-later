@@ -73,8 +73,23 @@ Add `validAt` to ask about a past or future moment. To work out the value withou
 
 **It only suits things with one answer at a time**, such as a meeting place, a person in charge or a date. Do not use it for feelings, preferences or what each person thinks. This part is available from the library only, not through MCP.
 
+## When the same thing was written down many times
+
+If every time an old event comes to mind it is written down again, the top matches all become that one event, and a later correction no longer makes the list. If those entries used `refs` to say which record they grew out of, `limit` can count sources instead of records.
+
+```js
+const result = searchMemory(dir, 'where is the rehearsal', { allows, lang: 'en', limit: 3, limitByOrigin: true })
+```
+
+- A record that cites exactly one other record belongs to the same source as that record, all the way back, even through something the assistant said. A record that cites two or more, and a whole conversation marked with `episode`, each count as their own source. A record that cites one line of a conversation goes with that line, not with the whole conversation.
+- Records from one source get the same `rank` and take one place together. The places they free go to other sources.
+- **As long as the characters allow, everything that made the list before is still there. That does not mean every repeat comes back.** The library cannot tell a repeat from a correction, so it does not drop any for you. Each source also brings its most recent matching record. More groups than `limit` may come back; `rank` never exceeds `limit`.
+- When characters run short, groups go in by rank: each source first gets its best match and its most recent one, other repeats come last, and whatever does not fit is skipped. Something that used to fit may then be left out, and `rank` may skip numbers.
+
+What it does not help with: repeats written without `refs` (the library does not guess); a correction that itself cites the original, which counts as the same source and is brought in only when it is that source's best match or its most recent one; and programs that use `refs` to chain a conversation line by line, where the whole chain counts as one source. **It only changes what makes the list, not which record is right.** To work out what holds now, use `current` above. This part is available from the library only, not through MCP.
+
 ## Also worth knowing
 
-- Without these two options, results are the same as before.
-- With either of them, the library reads more strictly: damaged bytes, a damaged note or a note without a full time raise an error instead of passing as complete. If the library changes during the read, it reads once more; if it is still changing, it reports `SEARCH_STORE_BUSY`.
+- Without these options, results are the same as before.
+- With `basisChars` or `current`, the library reads more strictly: damaged bytes, a damaged note or a note without a full time raise an error instead of passing as complete. If the library changes during the read, it reads once more; if it is still changing, it reports `SEARCH_STORE_BUSY`.
 - `memory_search` does not support SQLite libraries yet, and neither do these options.

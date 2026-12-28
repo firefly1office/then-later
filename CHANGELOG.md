@@ -2,6 +2,46 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.50.0] - 2026-12-28
+
+主要是修毛病，照常升级，记忆库不用迁移。选了英文的，回顾、书和 MCP 工具的参数说明现在都是英文；没弄完的事攒多了，旧的也会轮到。另加了一个搜索选项，还在试，默认关着；不开，搜索结果跟以前一样。
+
+English: mostly fixes. Upgrade as usual; nothing has to be migrated. With English selected, the recap, the book and the MCP parameter descriptions are now in English, and when many things are unfinished, the older ones get their turn. There is also one new search option. It is experimental and off by default; leave it off and search results stay as they were.
+
+### Fixed — 选了英文还拿到中文
+
+- **选了英文，回顾、书、`memory` 和 `selftest` 的结果、自动递给模型的那几句，还有 MCP 工具的标题和参数说明，出来仍是中文。**现在用 `--lang en` 或者 `THEN_LATER_LANG=en`，这些整段都是英文；记下的内容一字不动。没指定过语言的，跟着系统语言走：英文系统升级后，这些会从中文变成英文，想留中文就加 `--lang zh`。
+- 直接调库的，`renderRecap`、`renderBook`、`surface`、`createActiveMemory`、`selfMemory.renderBlock`、`selfSettings.save`、`selfPrompt.save` 和 `selfPrompt.revert` 都可以传 `lang: 'en'`。不传跟以前一样，还是中文。
+
+### Changed — 没弄完的事
+
+- **没弄完的事超过两件，醒来只看得到最新两件，旧的再也轮不到。**现在一格给最新的，另一格从更早的里头按日期一天换一件，同一天看几次都一样；后面写明还有几件没列。不到三件的，跟以前一样。
+- 回顾照旧列最新五件，多出来的会写明还有几件没列，数据里是 `stillOpenMore`。
+
+### Fixed — 说得不对的地方
+
+- 当时没写想法、后来才补了一句的，以前写成「你当时想「」」。现在写「你当时没写想法」。
+- `evidencePolicy.query` 碰到两条值不同、又没标谁取代谁的记录，以前说「只有一条记录，未发现后续」。现在照实说另有几条不同的，把它们一起放进 `evidence`，并带上 `conflict: true`。答案仍取最近的一条。
+- 设置存上了，这次改动却没能写成一件经历，以前不出声。现在 `settings set` 和 `selfSettings.save` 的结果里会带上 `experienceNotWritten`，写明原因。
+- 记录里带着宿主写的会话键 `chatKey`，库照常读，拿 `schemas/record.v1.json` 校验却不合格。现在 schema 认它，可写可不写。
+- `tools/her-self-facts.mjs` 会把模型编的原话也收进待确认。现在原话在来源里找不到的不收，并说明丢了几条。核原话的函数单独放出来了：`factJudge.quoteFoundIn`。
+
+### Docs
+
+- [上限与不保证](docs/limits.md#召回结果)写明了哪两栏里的字不是处处搜得到、该怎么找（[English](docs/en/limits.md#recall-results)）。
+
+### Added — 实验，默认关
+
+- **同一件旧事记了好几遍，可以只占一个名次。**`searchMemory` 加 `limitByOrigin: true`，`limit` 就数出处，不数条数：都从同一条记录来的几条共用一个 `rank`，空出来的名次让给别的，后来的更正不容易被挤下去。字数够时，原来排得上的都还在，交回的组可能比 `limit` 多。只引用了一条的，顺着 `refs` 一路往回追，追到引用两条以上的、或者标了 `episode` 的为止；没写 `refs` 的认不出来。只有库函数有。用法见[搜到一条，再看它依据什么](docs/search-evidence-zh.md)（[English](docs/en/search-evidence.md)）。
+
+English, in short: with `limitByOrigin: true`, `searchMemory` counts sources instead of records. Entries that go back to the same record share one `rank`, so many repeats of one memory are less likely to push a later correction off the list. The trail follows `refs` while each record cites exactly one other, and stops at a record that cites two or more or is marked with `episode`. As long as the characters allow, everything that made the list before is still there, so more groups than `limit` may come back. Experimental, off by default, library only.
+
+### Known limits — 还没解决
+
+- 还没有英文的：三个程序的 `--help` 和启动时那行提示，`then-later doctor` 和 `restore-check` 的结果，`backup` 和 `resign-storage` 的用法说明，本机服务的 `/v1/doctor`。
+
+English, in short: `--lang en` now covers the recap, the book, `memory`, `selftest`, the lines handed to the model, and MCP tool titles and parameter descriptions; library callers can pass `lang: 'en'`, and leaving it out still gives Chinese. If you never chose a language, the programs follow the system language, so on an English system these outputs change from Chinese to English after the upgrade; pass `--lang zh` to keep Chinese. With three or more unfinished things, the waking passage shows the latest one plus an older one that changes daily, and says how many are not listed; the recap also says how many it left out. A view you wrote down only later is no longer shown with an empty earlier thought. `evidencePolicy.query` reports undecided differing records with `conflict: true` and includes them in `evidence`; the answer is still the latest. A settings change that could not be recorded as an experience is reported in `experienceNotWritten`. The record schema accepts a host's `chatKey`. Still Chinese only: the three `--help` pages and startup lines, the results of `then-later doctor` and `restore-check`, the usage text of `backup` and `resign-storage`, and `/v1/doctor`.
+
 ## [0.49.1] - 2026-12-27
 
 搜索快一些；搜到一条，可以连它引用的原文一起要。照常升级，记忆库不用迁移，不开新选项时搜到的跟 0.49.0 一样。

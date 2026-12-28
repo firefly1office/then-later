@@ -291,7 +291,7 @@ export function createApp(cfg, { doctor = null, tools: toolsOverride = null, now
   // 远程入口也把「谁的一对一」推得更远。不管 cfg 和 toolsOverride 怎么给，都滤掉
   // 第一版不经 HTTP 提供想象抽屉：真抽屉（带参数的那一版）换成关着的那一版（0.40.2：测试提示、不收参数、只回打开方法），工具表里照常有它
   // 写前比相近：HTTP 这边要明确给 true 才开（见文件头）
-  const tools = (toolsOverride || buildTools({ ...cfg, similarCheck: cfg.similarCheck === true })).map((t) => t.name === 'memory_imagined' && Object.keys(t.inputSchema?.properties || {}).length > 0 ? imaginedOffTool() : t)
+  const tools = (toolsOverride || buildTools({ ...cfg, similarCheck: cfg.similarCheck === true })).map((t) => t.name === 'memory_imagined' && Object.keys(t.inputSchema?.properties || {}).length > 0 ? imaginedOffTool(cfg.lang) : t)
   const byName = new Map(tools.map((t) => [t.name, t]))
   const schemas = new Map(tools.map((t) => [t.name, httpSchema(t.name, t.inputSchema)]))
   const publicTools = tools.map(({ run, ...t }) => t)

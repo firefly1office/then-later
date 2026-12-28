@@ -17,7 +17,8 @@ export interface NormalizedFact extends Required<Omit<Fact, 'slot' | 'value' | '
 }
 
 export type Verdict =
-  | { status: 'known'; value: unknown; fact: NormalizedFact; evidence: NormalizedFact[]; reason: string }
+  /** conflict：更早还有值不同、没标谁取代谁的记录，都在 evidence 里；value 是最近的那条 */
+  | { status: 'known'; value: unknown; fact: NormalizedFact; evidence: NormalizedFact[]; reason: string; conflict?: true }
   | { status: 'unknown'; reason: string; evidence: NormalizedFact[] }
 
 export function normalizeFacts(facts?: Fact[]): NormalizedFact[]

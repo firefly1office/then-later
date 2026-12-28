@@ -26,6 +26,8 @@ export function surface(memDir: string, options: {
   cuePrefilter?: false | 'short' | 'any'
   /** 覆盖率门槛（默认 CUE_HINT_COVER） */
   cueMinCover?: number
+  /** block 里库写的字用中文还是英文，默认 zh */
+  lang?: 'zh' | 'en'
 }): {
   block: string
   id?: string

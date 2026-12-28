@@ -37,44 +37,69 @@ export function recap(dir, { days = 7, asOf = null, now = new Date() } = {}) {
     if (st.choice === 'reopen') reopened.push(item)
     else settled.push(item)
   }
-  const stillOpen = rows
-    .filter((r) => r.then.unfinished && !(r.unfinishedState && (r.unfinishedState.choice === 'done' || r.unfinishedState.choice === 'shelved')))
-    .slice(-5)
-    .map((r) => ({ ...head(r), unfinished: r.then.unfinished }))
+  const open = rows.filter((r) => r.then.unfinished && !(r.unfinishedState && (r.unfinishedState.choice === 'done' || r.unfinishedState.choice === 'shelved')))
+  const stillOpen = open.slice(-5).map((r) => ({ ...head(r), unfinished: r.then.unfinished }))
+  const more = open.length - stillOpen.length
 
-  return { from: dayOf(start + 1), to: dayOf(end), days, written, revised, feelingShifts, settled, reopened, stillOpen }
+  return { from: dayOf(start + 1), to: dayOf(end), days, written, revised, feelingShifts, settled, reopened, stillOpen, ...(more ? { stillOpenMore: more } : {}) }
 }
 
-const at = (x) => (x.day || '') + '「' + x.text + '」（' + x.id + '）'
+// 回顾的文字：zh（默认，原样不变）/ en。只换库写的字，她写下的原样放进去
+const TEXT = {
+  zh: {
+    head: (rc) => '【这几天（' + rc.from + ' ~ ' + rc.to + '）】', at: (x) => (x.day || '') + '「' + x.text + '」（' + x.id + '）', sep: '、',
+    quiet: '这几天没有新写下的，也没有改过想法。',
+    written: (n) => '写下了 ' + n + ' 件：', felt: ' 当时的感觉：', lookBack: '（这是一条回想）',
+    revised: '回头想过的：', wrote: (day, thought) => ' → ' + day + ' 写了「' + thought + '」',
+    shifts: '感觉变了的：', unwritten: '没写', shift: (then, day, now) => '：当时 ' + then + ' → ' + day + ' ' + now,
+    settled: '有了决定的：', done: '想通了', shelved: '先放下了', reopened: '又拾起来的：', state: (u, word, day, id) => '「' + u + '」' + word + '（' + day + '，' + id + '）',
+    open: '还没弄完的：', item: (u, id) => '「' + u + '」（' + id + '）', more: (n) => '另有 ' + n + ' 件，这里没列出。',
+    tail: '（这些是记录，不是结论。想写一条回想，就用 write --kind 回想 --refs 带上你想到的那几条 id；不想写也可以。）'
+  },
+  en: {
+    head: (rc) => '[The last few days (' + rc.from + ' ~ ' + rc.to + ')]', at: (x) => (x.day || '') + ' "' + x.text + '" (' + x.id + ')', sep: ', ',
+    quiet: 'Nothing new was written in these days, and no view changed.',
+    written: (n) => 'Written down (' + n + '):', felt: ' Felt then: ', lookBack: ' (this is a look-back)',
+    revised: 'Thought about again:', wrote: (day, thought) => ' → ' + day + ' wrote "' + thought + '"',
+    shifts: 'Feelings that changed:', unwritten: 'not written', shift: (then, day, now) => ': then ' + then + ' → ' + day + ' ' + now,
+    settled: 'Decided:', done: ' figured out', shelved: ' set aside', reopened: 'Picked up again:', state: (u, word, day, id) => '"' + u + '"' + word + ' (' + day + ', ' + id + ')',
+    open: 'Still unfinished:', item: (u, id) => '"' + u + '" (' + id + ')', more: (n) => n + ' more, not listed here.',
+    tail: '(These are records, not conclusions. To write a look-back, use write --kind look-back --refs with the ids you have in mind. Leaving it is fine too.)'
+  }
+}
 
-export function renderRecap(rc) {
-  const lines = ['【这几天（' + rc.from + ' ~ ' + rc.to + '）】']
+export function renderRecap(rc, { lang = 'zh' } = {}) {
+  const L = TEXT[lang === 'en' ? 'en' : 'zh']
+  // 英文的结尾教人写 --kind look-back，英文里就也认它
+  const lookBack = (x) => x.kind === '回想' || (L === TEXT.en && x.kind === 'look-back')
+  const lines = [L.head(rc)]
   const empty = !rc.written.length && !rc.revised.length && !rc.settled.length && !rc.reopened.length
-  if (empty) lines.push('这几天没有新写下的，也没有改过想法。')
+  if (empty) lines.push(L.quiet)
   if (rc.written.length) {
-    lines.push('写下了 ' + rc.written.length + ' 件：')
-    for (const x of rc.written) lines.push('- ' + at(x) + (x.feeling.length ? ' 当时的感觉：' + x.feeling.join('、') : '') + (x.kind === '回想' ? '（这是一条回想）' : ''))
+    lines.push(L.written(rc.written.length))
+    for (const x of rc.written) lines.push('- ' + L.at(x) + (x.feeling.length ? L.felt + x.feeling.join(L.sep) : '') + (lookBack(x) ? L.lookBack : ''))
   }
   if (rc.revised.length) {
-    lines.push('回头想过的：')
-    for (const x of rc.revised) lines.push('- ' + at(x) + ' → ' + x.laterDay + ' 写了「' + snippet(x.thought, 60) + '」')
+    lines.push(L.revised)
+    for (const x of rc.revised) lines.push('- ' + L.at(x) + L.wrote(x.laterDay, snippet(x.thought, 60)))
   }
   if (rc.feelingShifts.length) {
-    lines.push('感觉变了的：')
-    for (const x of rc.feelingShifts) lines.push('- ' + at(x) + '：当时 ' + (x.then.length ? x.then.join('、') : '没写') + ' → ' + x.laterDay + ' ' + x.now.join('、'))
+    lines.push(L.shifts)
+    for (const x of rc.feelingShifts) lines.push('- ' + L.at(x) + L.shift(x.then.length ? x.then.join(L.sep) : L.unwritten, x.laterDay, x.now.join(L.sep)))
   }
   if (rc.settled.length) {
-    lines.push('有了决定的：')
-    for (const x of rc.settled) lines.push('- 「' + x.unfinished + '」' + (x.choice === 'done' ? '想通了' : '先放下了') + '（' + x.stateDay + '，' + x.id + '）')
+    lines.push(L.settled)
+    for (const x of rc.settled) lines.push('- ' + L.state(x.unfinished, x.choice === 'done' ? L.done : L.shelved, x.stateDay, x.id))
   }
   if (rc.reopened.length) {
-    lines.push('又拾起来的：')
-    for (const x of rc.reopened) lines.push('- 「' + x.unfinished + '」（' + x.stateDay + '，' + x.id + '）')
+    lines.push(L.reopened)
+    for (const x of rc.reopened) lines.push('- ' + L.state(x.unfinished, '', x.stateDay, x.id))
   }
   if (rc.stillOpen.length) {
-    lines.push('还没弄完的：')
-    for (const x of rc.stillOpen) lines.push('- 「' + x.unfinished + '」（' + x.id + '）')
+    lines.push(L.open)
+    for (const x of rc.stillOpen) lines.push('- ' + L.item(x.unfinished, x.id))
+    if (rc.stillOpenMore) lines.push('- ' + L.more(rc.stillOpenMore))
   }
-  lines.push('（这些是记录，不是结论。想写一条回想，就用 write --kind 回想 --refs 带上你想到的那几条 id；不想写也可以。）')
+  lines.push(L.tail)
   return joinLines(lines)
 }

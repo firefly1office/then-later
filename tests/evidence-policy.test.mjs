@@ -94,3 +94,39 @@ test('证据：无效时间返回 unknown，且一定有 evidence 数组', () =>
   assert.ok(Array.isArray(v.evidence))
   assert.equal(v.evidence.length, 0)
 })
+
+test('证据：两条值不同、没标谁取代谁：照旧给最近的，说清还有一条不同的，旧的也给出来', () => {
+  const at = '2026-11-13T00:00:00+08:00'
+  const facts = [
+    { id: 'old', subject: 'room', slot: 'key', value: '在门卫', at: '2026-11-10T10:00:00+08:00', source: '通知甲' },
+    { id: 'new', subject: 'room', slot: 'key', value: '在前台', at: '2026-11-12T10:00:00+08:00', source: '通知乙' }
+  ]
+  const v = ep.query(facts, { subject: 'room', slot: 'key', at })
+  assert.equal(v.status, 'known')
+  assert.equal(v.value, '在前台')
+  assert.equal(v.fact.id, 'new')
+  assert.equal(v.conflict, true)
+  assert.deepEqual(v.evidence.map((f) => [f.id, f.value]), [['old', '在门卫'], ['new', '在前台']])
+  assert.equal(v.reason, '另有 1 条值不同的记录，没标谁取代谁，这里给的是最近的一条')
+  // 同样两条交给 resolveSlot 也是冲突，两条都在
+  const slot = { scope: 'room', subject: 'room', slot: 'key' }
+  const other = ep.resolveSlot(facts.map((f) => ({ ...slot, id: f.id, source: f.source, at: f.at, kind: 'confirm', value: f.value })), { ...slot, knownAt: at, coverage: 'complete' })
+  assert.equal(other.status, 'conflict')
+  assert.deepEqual(other.evidence.map((e) => e.id), v.evidence.map((f) => f.id))
+  // 旧的那条还没发生的时候，就只有一条
+  assert.equal(ep.query(facts, { subject: 'room', slot: 'key', at: '2026-11-11T00:00:00+08:00' }).reason, '只有一条记录，未发现后续')
+})
+
+test('证据：改过一次、旁边还有一条谁也没取代的：取代链照说，不同的那条也说', () => {
+  const v = ep.query([...F, { id: 'f0', subject: 'her', slot: 'mood', value: '困', at: '2026-11-09T10:00:00+08:00' }], { subject: 'her', slot: 'mood', at: '2026-11-13T00:00:00+08:00' })
+  assert.equal(v.value, '缓过来了')
+  assert.deepEqual(v.evidence.map((f) => f.id), ['f0', 'f1', 'f2'])
+  assert.equal(v.reason, '有后续记录，旧值被取代；另有 1 条值不同的记录，没标谁取代谁，这里给的是最近的一条')
+})
+
+test('证据：标了谁取代谁、或者值一样，不算冲突，返回跟以前一样', () => {
+  const at = '2026-11-13T00:00:00+08:00'
+  assert.deepEqual(Object.keys(ep.query(F, { subject: 'her', slot: 'mood', at })), ['status', 'value', 'fact', 'evidence', 'reason'])
+  const same = ['2026-11-10', '2026-11-12'].map((day, i) => ({ id: 's' + i, subject: 'room', slot: 'key', value: '在前台', at: day + 'T10:00:00+08:00' }))
+  assert.equal(ep.query(same, { subject: 'room', slot: 'key', at }).conflict, undefined)
+})

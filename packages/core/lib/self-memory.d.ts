@@ -18,4 +18,4 @@ export function recall(dir: string, query: string, opts?: {
   minRatio?: number
   mode?: 'strict' | 'loose'
 }): MemoryItem[]
-export function renderBlock(items: MemoryItem[], opts?: { title?: string; maxChars?: number }): string
+export function renderBlock(items: MemoryItem[], opts?: { title?: string; maxChars?: number; lang?: 'zh' | 'en' }): string

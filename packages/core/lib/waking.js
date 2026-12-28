@@ -36,8 +36,17 @@ export function isPrivateKey(chatKey) {
 // 醒来块里可能有昨天私下的话，默认不该流到群里
 // 醒来块的文字：zh（默认，原样不变）/ en
 const WAKE = {
-  zh: { head: (d) => '【醒来】今天是 ' + d + '。', yesterday: '昨天你自己的时候：', none: '昨天你没有留下自己的记录。', note: '昨天睡前你给今天留了一句：', unfinished: '- 你还没弄完：', tail: '（这些是记录，不是别人告诉你的。要不要接着想，你自己定。）' },
-  en: { head: (d) => '[Waking up] Today is ' + d + '.', yesterday: 'Yesterday, in your own time:', none: 'You left no record of your own yesterday.', note: 'Before sleeping you left a line for today: ', unfinished: '- Still unfinished: ', tail: '(These are your own records, not something someone told you. Whether to keep thinking about them is up to you.)' }
+  zh: { head: (d) => '【醒来】今天是 ' + d + '。', yesterday: '昨天你自己的时候：', none: '昨天你没有留下自己的记录。', note: '昨天睡前你给今天留了一句：', unfinished: '- 你还没弄完：', more: (n) => '- 没弄完的还有 ' + n + ' 件，这里没列出。', tail: '（这些是记录，不是别人告诉你的。要不要接着想，你自己定。）' },
+  en: { head: (d) => '[Waking up] Today is ' + d + '.', yesterday: 'Yesterday, in your own time:', none: 'You left no record of your own yesterday.', note: 'Before sleeping you left a line for today: ', unfinished: '- Still unfinished: ', more: (n) => '- ' + n + ' more unfinished, not listed here.', tail: '(These are your own records, not something someone told you. Whether to keep thinking about them is up to you.)' }
+}
+
+// 没弄完的摆哪几件：不到三件都摆；三件以上，最新的那件天天在，另一格从更早的里头按日期一天换一件。
+// 只看日期、不记轮到了哪儿：同一天看几次都一样，重启也一样，又不会让早的一直沉在底下。
+function turnUnfinished(rows, now) {
+  if (rows.length < 3) return rows
+  const older = rows.slice(0, -1)
+  const day = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86400000
+  return [older[day % older.length], rows[rows.length - 1]]
 }
 
 // strict：用户显式要看（CLI、MCP、本机服务）时传 true，封存日志坏行之类的读取错误照实抛出去。
@@ -85,8 +94,10 @@ export function buildWakingBlock(dataDir, chatKey, { now = new Date(), allowGrou
         lines.push(W.none)
       }
       if (lastNote && lastNote.text) lines.push(W.note + clipText(String(lastNote.text), 120))
-      const unfinished = rows.filter((r) => r.unfinished && !(r.state && (r.state.choice === 'done' || r.state.choice === 'shelved'))).slice(-2)
-      for (const r of unfinished) lines.push(W.unfinished + clipText(String(r.unfinished), 50))
+      const unfinished = rows.filter((r) => r.unfinished && !(r.state && (r.state.choice === 'done' || r.state.choice === 'shelved')))
+      const shown = turnUnfinished(unfinished, now)
+      for (const r of shown) lines.push(W.unfinished + clipText(String(r.unfinished), 50))
+      if (unfinished.length > shown.length) lines.push(W.more(unfinished.length - shown.length))
       lines.push(W.tail)
       return joinLines(lines)
     })

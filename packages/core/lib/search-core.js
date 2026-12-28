@@ -31,6 +31,11 @@ const NOTES = {
 // 向量也用上了，就说「按字面和意思」。render 和 createBudget 都从 noteOf 取，两边的字数账才对得上
 const BY_MEANING = { zh: ['按字面找到', '按字面和意思找到'], en: ['found by wording', 'found by wording and meaning'] }
 const noteOf = (rank, lang, variant) => rank.vectors?.used ? NOTES[lang][variant].replace(...BY_MEANING[lang]) : NOTES[lang][variant]
+const SHARED_RANK = {
+  zh: '名次一样的几条都从同一条记录来，合起来占一个名次，说的不一定一样。',
+  en: ' Records with the same rank go back to one record and share one place; they may not say the same thing.'
+}
+const tied = list => new Set(list.map(({ rank }) => rank)).size < list.length
 // 原文复制自 packages/core/bin/mcp.mjs 的 EMPTY_RECALL_NOTE；MCP 文件不改。
 const EMPTY_RECALL_NOTE = {
   en: "This search found no matching experiences. You can say you're unsure or ask for more context. Don't invent details.",
@@ -405,7 +410,8 @@ export function rankAll(rows, query, meaning = null) {
     .sort((a, b) => b.score - a.score || groups[a.i].scoreableIndex - groups[b.i].scoreableIndex)
     .map(item => item.i)
   const rank = { keys, legacyQuery, groups, df: index.df, legacyDf: index.legacyDf, n: index.n, avgdl: index.avgdl, ranking }
-  return meaning ? { ...rank, ...byMeaning(groups, ranking, meaning) } : rank
+  // records 是看得见的每一条，不参评的助手记录也在；groups 里没有纯助手的组
+  return Object.defineProperty(meaning ? { ...rank, ...byMeaning(groups, ranking, meaning) } : rank, 'records', { value: records })
 }
 
 function logicalTurnNumber(turn) {
@@ -639,17 +645,20 @@ function render(rank, candidates, selections, lang, noteVariant, attachments = n
     }
     if (result.moreGroups) blocks.push(moreGroupsLine(result.moreGroups, lang))
   }
-  blocks.push(noteOf(rank, lang, noteVariant))
+  blocks.push(noteOf(rank, lang, noteVariant) + (tied(result.items) ? SHARED_RANK[lang] : ''))
   return blocks.join('\n\n')
 }
 
 // 装填时的字数账。以前每试放一条就整段 render 再数一遍，大库上是平方级（20 组 × 400 条、64000 字要四秒）。
-// 这里每组记「已选记录各自的字数 + 一个换行」之和，试放、撤下只改一组；算总长只走一遍候选组（最多 20 个）。
+// 这里每组记「已选记录各自的字数 + 一个换行」之和，试放、撤下只改一组；算总长只走一遍候选组（最多 20 个，开了 limitByOrigin 最多 59 个）。
 // 算出来的总长跟 codePoints(render(...)) 相等；tests/search-budget.test.mjs 用改之前的输出哈希钉住结果。
 // 装填期间选择只经 put / drop 改；组里一条都不剩就从 selections 里删掉。
 function createBudget(rank, candidates, selections, lang, noteVariant) {
   const fixed = codePoints(OPENING[lang]) + 2 + codePoints(noteOf(rank, lang, noteVariant))
   const noneFit = 2 + codePoints(NONE_FIT[lang])
+  // 「名次一样」那句只在交出来的里头真有并列时才写，也只在那时才占字数
+  const mayTie = tied(candidates)
+  const sharedRank = codePoints(SHARED_RANK[lang])
   const headers = new Map(candidates.map(candidate =>
     [candidate.index, codePoints(groupHeader(rank.groups[candidate.index], candidate.rank, lang))]))
   const fullLengths = new Map()
@@ -709,6 +718,7 @@ function createBudget(rank, candidates, selections, lang, noteVariant) {
       }
     }
     if (!shown) return fixed + noneFit
+    if (mayTie && tied(candidates.filter(({ index }) => selections.get(index)?.size))) total += sharedRank
     const more = candidates.length - shown
     if (more) total += 2 + codePoints(moreGroupsLine(more, lang))
     return total
@@ -1022,23 +1032,71 @@ function orderedAfter(picks) {
 function validateSearchArguments(rows, query, options) {
   if (!Array.isArray(rows) || typeof query !== 'string' || !query.trim() || codePoints(query) > 500 ||
     !options || typeof options !== 'object' || Array.isArray(options)) throw invalidArgument()
-  const { limit = 10, maxChars = 16000, lang = 'zh', noteVariant = 'B', packing = 'v2', later = false } = options
+  const { limit = 10, maxChars = 16000, lang = 'zh', noteVariant = 'B', packing = 'v2', later = false, limitByOrigin = false } = options
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 20) throw invalidArgument()
   if (maxChars !== null && (!Number.isSafeInteger(maxChars) || maxChars < 2000)) throw invalidArgument()
   if (lang !== 'zh' && lang !== 'en') throw invalidArgument()
   if (noteVariant !== 'A' && noteVariant !== 'B' && !(lang === 'en' && noteVariant === 'N1')) throw invalidArgument()
   if (packing !== 'v2' && packing !== 'top1whole') throw invalidArgument()
   if (later !== true && later !== false) throw invalidArgument()
-  return { limit, maxChars, lang, noteVariant, packing, later }
+  if (limitByOrigin !== true && limitByOrigin !== false) throw invalidArgument()
+  return { limit, maxChars, lang, noteVariant, packing, later, limitByOrigin }
+}
+
+// 名次按出处数。只引用了一条记录的，跟它同一个出处，一路跟到头；引用两条以上的是把几件事放在一起想的，自己算一个；
+// 标了 episode 的整段对话也自己算一个。只看写明的引用，不比字面：「周六的排练取消了」多半的字跟原话一样，
+// 有的复述反倒不像，照字面会把更正当成复述。
+// 分不出哪条是复述，就一条都不藏：前 limit 组照旧都在，同一出处的共用一个名次，空出来的名次让给别的出处。
+// 每个出处再带上搜得到的里头时间最晚的一条（同一时刻的认文件里靠后的），引用了原话的更正多半就是它。
+// 交回的先后也是装填的先后：一个出处一个出处地放，每个先放最对得上的和时间最晚的，别的重复最后放。
+function candidatesByOrigin({ groups, ranking, records }, limit) {
+  const cites = new Map()
+  // 助手说的不参评、不占名次，可引用链会从它中间过，所以看全部记录，不只看参评的组
+  for (const { row, projected: { meta } } of records) {
+    const refs = new Set(Array.isArray(row.then?.refs) ? row.then.refs : [])
+    if (meta.episode === null && refs.size === 1) cites.set(meta.id, [...refs][0])
+  }
+  const known = new Map()
+  const originOf = start => {
+    const steps = []
+    let id = start
+    // 先记成自己：引用绕成圈时，走回来就停
+    for (; id !== undefined && !known.has(id); id = cites.get(id)) {
+      known.set(id, id)
+      steps.push(id)
+    }
+    const origin = id === undefined ? steps.at(-1) : known.get(id)
+    for (const step of steps) known.set(step, origin)
+    return origin
+  }
+  const msOf = group => group.fromWhen?.ms ?? -Infinity
+  const isLater = (a, b) => (msOf(a) - msOf(b) || a.firstIndex - b.firstIndex) > 0
+  const origins = new Map()
+  for (const [position, index] of ranking.entries()) {
+    const group = groups[index]
+    const key = group.episode === null ? originOf(group.records[0].projected.meta.id) : group
+    const origin = origins.get(key)
+    if (!origin) origins.set(key, { first: index, latest: index, repeats: [] })
+    else {
+      if (isLater(group, groups[origin.latest])) origin.latest = index
+      if (position < limit) origin.repeats.push(index)
+    }
+  }
+  const ranks = new Map()
+  const shown = [...origins.values()].slice(0, limit)
+  shown.forEach(({ first, latest }, i) => { for (const index of [first, latest]) ranks.set(index, i + 1) })
+  shown.forEach(({ repeats }, i) => { for (const index of repeats) ranks.set(index, i + 1) })
+  return [...ranks].map(([index, place]) => ({ index, rank: place }))
 }
 
 export function searchRows(rows, query, options = {}) {
-  const { limit, maxChars, lang, noteVariant, packing, later } = validateSearchArguments(rows, query, options)
+  const { limit, maxChars, lang, noteVariant, packing, later, limitByOrigin } = validateSearchArguments(rows, query, options)
   const rank = rankAll(rows, query, options.meaning)
   const vectors = rank.vectors ? { vectors: rank.vectors } : {}
   rank.coverOf = coverFor(rank.groups, query, rank.legacyQuery)
   if (!rank.ranking.length) return { status: 'none', text: EMPTY_RECALL_NOTE[lang], moreGroups: 0, items: [], ...vectors }
-  const candidates = rank.ranking.slice(0, limit).map((index, position) => ({ index, rank: position + 1 }))
+  const candidates = limitByOrigin ? candidatesByOrigin(rank, limit)
+    : rank.ranking.slice(0, limit).map((index, position) => ({ index, rank: position + 1 }))
   const units = new Map(rank.groups.map((group, index) => [index, conversationUnits(group)]))
   const selections = new Map()
   // 附块只在中文、且 later 为 true 时算；放在原有装填全部结束之后，只用剩下的预算。

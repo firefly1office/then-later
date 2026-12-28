@@ -149,6 +149,11 @@ node adapters/cli/memory-cli.mjs purge --data <数据根目录> --yes true  # �
 
 图扩展的 `via.seeds` 按排名列出全部指向该条的基础命中 id，`seedCount` 等于数组长度。混合检索的 `hybridMatch` 可能是 `passage`、`verified` 或 `semantic`。自动递回的 `cuePrefilter` 默认为 `false`，可选 `short` 或 `any`。
 
+有两栏里的字，不是每个入口都搜得到，这是有意定的：
+
+- 写在「场景」里的字，默认的 `recall` 和自动递回（`surface`）搜不到。换成 `--ranker hybrid`，或者用 `memory_search`，就搜得到。
+- 写在「还没弄完」里的字，`recall`（换成 `hybrid` 也一样）、`memory_search` 和自动递回都搜不到。醒来那一段和回顾会列出几件；想多看几件，用 `memory-layers --layer working --limit 50`，或者用 `read`、`memory_read` 按时间翻。以后想搜得到，正文里也写一句。
+
 ## 召回语言
 
 - 分词和停用词是按中文调的：中文按相邻两字切，常见虚词不参与匹配。

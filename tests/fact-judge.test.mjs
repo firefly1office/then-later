@@ -1,7 +1,7 @@
 // 事实判断（模型层）：规范化、引文校验、失败处理。
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { judgeFacts } from '../packages/core/lib/fact-judge.js'
+import { judgeFacts, quoteFoundIn } from '../packages/core/lib/fact-judge.js'
 
 const messages = [
   { ref: 'M1', sender: '阿甲', text: '我最爱吃黄焖鸡', ts: 1000 },
@@ -117,4 +117,10 @@ test('引文只差省略号、收尾标点、空白、全半角、引号、大�
     assert.deepEqual(await one({ kind: 'project', value: 'C', quote, ref: 'M1' }, [{ ref: 'M1', sender: '阿甲', text, ts: 1 }]), [], quote)
     assert.equal((await one({ kind: 'project', value: 'C', quote, ref: 'M1' }, [{ ref: 'M1', sender: '阿甲', text: quote, ts: 1 }])).length, 1, quote)
   }
+})
+
+test('quoteFoundIn：别处要核原话时用同一把尺子', () => {
+  assert.equal(quoteFoundIn('我最近在看房子，想找离公司近一点的地方', '想找离公司近一点……'), true)
+  assert.equal(quoteFoundIn('我最近在看房子，想找离公司近一点的地方', '想找离公司近一点，已经定了城东'), false)
+  for (const empty of ['', '  ', '……', undefined, null]) assert.equal(quoteFoundIn('我最近在看房子', empty), false, String(empty))
 })

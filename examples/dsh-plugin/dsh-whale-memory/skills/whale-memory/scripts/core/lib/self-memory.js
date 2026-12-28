@@ -62,12 +62,13 @@ export function recall(dir, query, { includeDiary = false, limit = 4, minOverlap
   return out
 }
 
-export function renderBlock(items, { title = '【我的记忆（我自己的，不是谁告诉我的）】', maxChars = 320 } = {}) {
+export function renderBlock(items, { lang = 'zh', title = lang === 'en' ? '[Your own memories (yours, not something someone told you)]' : '【我的记忆（我自己的，不是谁告诉我的）】', maxChars = 320 } = {}) {
   if (!items || !items.length) return ''
+  const thought = (s) => (lang === 'en' ? ' (thought then: ' + s + ')' : '（当时想：' + s + '）')
   const lines = [title]
   for (const r of items) {
     const when = (r.day || localDay(r.at)).slice(5, 10)
-    lines.push('- ' + (when ? when + ' ' : '') + clipText(String(r.text), 70) + (r.thought ? '（当时想：' + clipText(String(r.thought), 40) + '）' : ''))
+    lines.push('- ' + (when ? when + ' ' : '') + clipText(String(r.text), 70) + (r.thought ? thought(clipText(String(r.thought), 40)) : ''))
   }
   const out = joinLines(lines)
   return out.length <= maxChars ? out : clipText(out, maxChars - 1) + '…'

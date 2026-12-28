@@ -36,7 +36,7 @@ export function searchError(code) {
   return error
 }
 
-const OPTION_KEYS = new Set(['allows', 'limit', 'maxChars', 'asOf', 'lang', 'vector', 'embedKind', 'basisChars', 'current'])
+const OPTION_KEYS = new Set(['allows', 'limit', 'maxChars', 'asOf', 'lang', 'vector', 'embedKind', 'basisChars', 'current', 'limitByOrigin'])
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 const codePoints = (text) => [...text].length
 const plainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value) &&
@@ -77,12 +77,13 @@ function readOptions(dir, query, options) {
   if (maxChars !== null && (!Number.isSafeInteger(maxChars) || maxChars < 2000)) return null
   if (lang !== 'zh' && lang !== 'en') return null
   if (asOf !== null && !checkAsOf(asOf)) return null
-  const { basisChars, current } = given
+  const { basisChars, current, limitByOrigin = false } = given
+  if (typeof limitByOrigin !== 'boolean') return null
   if (current !== undefined && !validCurrent(current, asOf)) return null
   if (basisChars !== undefined && (!Number.isSafeInteger(basisChars) ||
     basisChars < BASIS_LIMITS.min || basisChars > BASIS_LIMITS.max)) return null
   const common = { allows, limit, maxChars, asOf, lang, ...(current ? { current } : {}),
-    ...(basisChars ? { basisChars } : {}) }
+    ...(basisChars ? { basisChars } : {}), limitByOrigin }
   if (!('vector' in given) && !('embedKind' in given)) return common
   // 按意思找：向量和算它的模型的名字，要一起给
   const vector = queryVector(given.vector)
@@ -142,12 +143,12 @@ function refsUpdated(row, byId) {
 
 // 白名单投影：别的经历的字段（反向引用、联想、章节、摘要）、refs、unfinished 一律不交进去。
 // 后记先筛再交：没有可交付字段的整条去掉，laterIndex 只数留下来的后记。
-function projectRow(row, lang, byId, withBasis = false) {
+function projectRow(row, lang, byId, withRefs = false) {
   const updated = refsUpdated(row, byId)
   const then = row.then || {}
   const { quote } = then
-  // 中文附块或显式请求的直接依据才需要引用边。引用标识不参与评分。
-  const refs = (lang === 'en' && !withBasis) || !Array.isArray(then.refs) ? [] : then.refs.filter((id) => typeof id === 'string')
+  // 中文附块、显式请求的直接依据、名次按出处数，才需要引用边。引用标识不参与评分。
+  const refs = (lang === 'en' && !withRefs) || !Array.isArray(then.refs) ? [] : then.refs.filter((id) => typeof id === 'string')
   return {
     id: row.id, source: row.source, chatKey: row.chatKey, at: row.at,
     then: { text: then.text, scene: then.scene, thought: then.thought, feeling: then.feeling,
@@ -213,6 +214,7 @@ export function checkSearchOptions(dir, query, options) {
  * searchMemory(dir, query, options) → searchRows 的完整结果 { status, text, moreGroups, items }。
  * options：allows（必填，宿主的可见性判断，同步返回 true / false）、limit（1–20，默认 10）、
  * maxChars（≥ 2000 或 null 不限，默认中文 16000、英文 32000）、asOf（YYYY-MM-DD 或带时区的完整时间）、lang（zh / en）、
+ * limitByOrigin（true 时 limit 数的是出处：都从同一条记录来的几条共用一个名次，见 search-core.js 的 candidatesByOrigin）、
  * vector 和 embedKind（一起给：问句的向量，和算它的模型的名字。先后就按字面、意思各一半排，结果多一个 vectors 说用没用上；
  * 库里那一头要先用 refreshVectors 算好）。
  * probe 只给 search-by-meaning.js 用，不算公开的：认模型那句话（PROBE）现在算出来的向量，拿来看服务底下换没换模型。
@@ -223,11 +225,11 @@ export function searchMemory(dir, query, options = {}, probe = null) {
   const rows = visibleRows(dir, { asOf: args.asOf, allows: guardAllows(args.allows, marker),
     strictEvidence: Boolean(args.basisChars || args.current) }, marker)
   try {
-    const { limit, maxChars, lang } = args
+    const { limit, maxChars, lang, limitByOrigin } = args
     const byId = idsOf(rows)
-    const projected = rows.map((row) => projectRow(row, lang, byId, Boolean(args.basisChars)))
+    const projected = rows.map((row) => projectRow(row, lang, byId, Boolean(args.basisChars || limitByOrigin)))
     const result = searchRows(projected, query, {
-      limit, maxChars, lang,
+      limit, maxChars, lang, limitByOrigin,
       ...(args.vector ? { meaning: meaningOf(dir, query, args, probe) } : {}),
       ...(lang === 'en' ? { noteVariant: 'N1', packing: 'top1whole' } : { noteVariant: 'A', later: true })
     })

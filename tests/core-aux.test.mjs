@@ -4,12 +4,16 @@ import fs from 'node:fs'
 import { safeRemove, tmpDir } from './_safety.mjs'
 import os from 'node:os'
 import path from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import * as memory from '../packages/core/lib/self-memory.js'
 import * as exp from '../packages/core/lib/self-experience.js'
 import * as evidence from '../packages/core/lib/evidence-policy.js'
 import * as waking from '../packages/core/lib/waking.js'
 import * as prompt from '../packages/core/lib/self-prompt.js'
 import * as settings from '../packages/core/lib/self-settings.js'
+
+const root = fileURLToPath(new URL('../', import.meta.url))
 
 function tmp(t) {
   const dir = tmpDir('whale-aux-test-')
@@ -319,4 +323,27 @@ test('留言、醒来块和记忆块在表情中间截断时只退一个码元',
   assert.equal(items[0].text.length, 399)
   assert.ok(memory.renderBlock(items).isWellFormed())
   assert.ok(memory.renderBlock(items, { maxChars: 32 }).isWellFormed())
+})
+
+test('设置存上了、那件经历没写进去：返回里照实说，不抛，也不混进设置文件', (t) => {
+  const dataDir = tmp(t)
+  const records = path.join(memDir(dataDir), 'self-experience.jsonl')
+  fs.mkdirSync(records, { recursive: true })   // 经历文件的位置被一个目录占着：写不进去
+  const saved = settings.save(dataDir, { readingPerDay: 60 }, '少读一点')
+  assert.equal(saved.readingPerDay, 60)
+  assert.equal(settings.load(dataDir).readingPerDay, 60, '设置本身存上了')
+  assert.equal(typeof saved.experienceNotWritten.code, 'string')
+  assert.match(saved.experienceNotWritten.error, /^The settings were saved, but this change was not written as an experience\.（设置存上了，但这次改动没写进经历。）/)
+  assert.equal(JSON.stringify(saved.experienceNotWritten).includes(path.basename(dataDir)), false, '不带本机路径')
+  // 命令行：设置照样回，没写进去的那件单独摆在外面
+  const cli = spawnSync(process.execPath, [path.join(root, 'adapters/cli/memory-cli.mjs'), 'settings', 'set', '--json', '{"readingPerDay":61}', '--data', dataDir], { encoding: 'utf8' })
+  const said = JSON.parse(cli.stdout)
+  assert.deepEqual([cli.status, said.ok, said.settings.readingPerDay], [0, true, 61])
+  assert.equal(said.experienceNotWritten.code, saved.experienceNotWritten.code)
+  assert.equal('experienceNotWritten' in said.settings, false)
+  // 宿主把返回值原样存回来，这句说明不会变成一项设置
+  fs.rmdirSync(records)
+  const again = settings.save(dataDir, saved)
+  assert.equal('experienceNotWritten' in again, false)
+  assert.doesNotMatch(fs.readFileSync(path.join(memDir(dataDir), 'self-settings.json'), 'utf8') + fs.readFileSync(records, 'utf8'), /experienceNotWritten/)
 })

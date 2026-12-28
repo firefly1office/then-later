@@ -8,7 +8,7 @@ export interface PromptHistoryEntry {
 
 export function load(dataDir: string): string
 
-export function save(dataDir: string, text: string, reason?: string, opts?: { timeoutMs?: number }): {
+export function save(dataDir: string, text: string, reason?: string, opts?: { timeoutMs?: number; lang?: 'zh' | 'en' }): {
   ok: boolean
   noop?: boolean
   version?: string
@@ -20,7 +20,7 @@ export function save(dataDir: string, text: string, reason?: string, opts?: { ti
 
 export function history(dataDir: string, limit?: number): PromptHistoryEntry[]
 
-export function revert(dataDir: string, version: string, reason?: string): ReturnType<typeof save>
+export function revert(dataDir: string, version: string, reason?: string, opts?: { lang?: 'zh' | 'en' }): ReturnType<typeof save>
 
 export function render(basePrompt: string, dataDir: string, opts?: { marker?: string }): {
   text: string

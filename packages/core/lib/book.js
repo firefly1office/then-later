@@ -8,9 +8,37 @@ import * as chapterEvents from './chapter-events.js'
 import { parseAsOf, dayOf, localDay } from './as-of.js'
 import { joinLines, oneLine, splitLines } from './stored-lines.js'
 
-const range = (c) => c.from + ' ~ ' + (c.to || '至今')
 const laterDay = (l) => l.day || localDay(l.at)
-const ptr = (x) => x.missing ? '（' + x.id + '，找不到了）' : x.sealed ? '（一件封存了的事）' : x.day + '「' + x.text + '」'
+const names = (list, L) => list.map(L.name).join(L.feelSep)
+// 书里库写的字：zh（默认，原样不变）/ en。她写下的内容原样不动
+const TEXT = {
+  zh: {
+    title: '她的自传', name: (s) => '「' + s + '」', sep: '；', feelSep: '、', src: (s) => '（' + s + '）',
+    missing: (id) => '（' + id + '，找不到了）', sealedRef: '（一件封存了的事）', ref: (x) => x.day + '「' + x.text + '」',
+    noDay: '没有日期', important: ' · 重要', refs: '是从这些事想到的：', feeling: '当时的感觉：', thought: '当时的想法：', unfinished: '还没完的：',
+    later: '**后来**', laterLine: (d, thought) => d + '：' + thought, felt: (f) => '（再想起时：' + f + '）',
+    updated: '- 依据后来有更新：', updatedRef: (r, s) => r + '，在这条写下之后又添了 ' + s.count + ' 条后记（最近一条 ' + s.day + '）',
+    choice: { done: '想通了', shelved: '先放下了', reopen: '又接着想' }, state: (u, word, d) => '- 「' + u + '」' + word + '（' + d + '）',
+    links: '- 后来连在一起的：', reason: (r) => '——' + r, sealed: (s) => '- （这件事她' + (s.afterAsOf ? '后来' : '') + '封存了：' + s.day + '）',
+    openEnd: '至今', formerly: (list) => '，以前叫' + list, outside: '没有归进章节的日子', also: '- 也在这段日子里：',
+    asOf: (d) => '截至 ' + d + ' 的样子，那之后写下的不在这本里。', exported: (d) => '导出于 ' + d + '。', locale: 'zh-CN',
+    how: '每一条的正文是那天写下的原样，「后来」按时间接在后面。',
+    count: (n, hidden) => '收了 ' + n + ' 件' + (hidden ? '；有 ' + hidden + ' 件她封存了的事没有收进来' : '') + '。', empty: '（还没有可以收进来的记录。）'
+  },
+  en: {
+    title: 'Her autobiography', name: (s) => '"' + s + '"', sep: '; ', feelSep: ', ', src: (s) => ' (' + s + ')',
+    missing: (id) => '(' + id + ', can no longer be found)', sealedRef: '(something sealed)', ref: (x) => x.day + ' "' + x.text + '"',
+    noDay: 'no date', important: ' · important', refs: 'Thought of from: ', feeling: 'Felt then: ', thought: 'Thought then: ', unfinished: 'Left unfinished: ',
+    later: '**Later**', laterLine: (d, thought) => d + ': ' + thought, felt: (f) => ' (when recalled: ' + f + ')',
+    updated: '- What it was based on has newer notes: ', updatedRef: (r, s) => r + ' got ' + s.count + ' later note' + (s.count === 1 ? '' : 's') + ' after this was written (latest ' + s.day + ')',
+    choice: { done: 'figured out', shelved: 'set aside', reopen: 'picked up again' }, state: (u, word, d) => '- "' + u + '" ' + word + ' (' + d + ')',
+    links: '- Later linked with: ', reason: (r) => ' — ' + r, sealed: (s) => '- (She ' + (s.afterAsOf ? 'later ' : '') + 'sealed this: ' + s.day + ')',
+    openEnd: 'now', formerly: (list) => ', formerly ' + list, outside: 'Days outside any chapter', also: '- Also part of: ',
+    asOf: (d) => 'As of ' + d + '; nothing written after that is in this book. ', exported: (d) => 'Exported ' + d + '. ', locale: 'en-CA',
+    how: 'Each entry is exactly as it was written that day; what came later follows it in order of time.',
+    count: (n, hidden) => n + (n === 1 ? ' entry' : ' entries') + (hidden ? '; ' + hidden + ' that she sealed ' + (hidden === 1 ? 'is' : 'are') + ' not included' : '') + '.', empty: '(No entries to include yet.)'
+  }
+}
 // 只有 id 和日子的指引（封存过的那一头）：翻回那天要当成看得见时，用它把摘要补回来
 const brief = (text) => { const s = [...String(text || '')]; return s.length > 24 ? s.slice(0, 24).join('') + '…' : s.join('') }
 
@@ -29,34 +57,34 @@ const quoted = (text) => splitLines(text).map((line, i) => line ? '> ' + (i ? PA
 // 尖括号不怕缩进：「好<h3>2026-12-01</h3>」照样渲染成标题。像标签的，在 < 前面加反斜杠；前面已经有单数个反斜杠的，本来就不算标签
 const noTags = (markdown) => markdown.replace(/(?<!\\)((?:\\\\)*)<(?=[A-Za-z/!?])/g, '$1\\<')
 
-function entry(r) {
+function entry(r, L) {
   const t = r.then
-  const out = ['### ' + (r.day || '没有日期') + (r.kind && r.kind !== '其它' ? ' · ' + r.kind : '') + (r.weight === 'important' ? ' · 重要' : ''), '']
+  const ptr = (x) => x.missing ? L.missing(x.id) : x.sealed ? L.sealedRef : L.ref(x)
+  const out = ['### ' + (r.day || L.noDay) + (r.kind && r.kind !== '其它' ? ' · ' + r.kind : '') + (r.weight === 'important' ? L.important : ''), '']
   if (t.scene) out.push((PLAIN_START.test(t.scene) ? '' : PAD) + '*' + t.scene + '*', '')
-  if (t.quote && t.quote.text) out.push(...quoted(t.quote.text + (t.quote.source ? '（' + t.quote.source + '）' : '')), '')
+  if (t.quote && t.quote.text) out.push(...quoted(t.quote.text + (t.quote.source ? L.src(t.quote.source) : '')), '')
   out.push(...body(t.text), '')
   const meta = []
-  if (Array.isArray(r.refsInfo) && r.refsInfo.length) meta.push('是从这些事想到的：' + r.refsInfo.map(ptr).join('；'))
-  if ((t.feeling || []).length) meta.push('当时的感觉：' + t.feeling.join('、'))
-  if (t.thought) meta.push('当时的想法：' + t.thought)
-  if (t.unfinished) meta.push('还没完的：' + t.unfinished)
+  if (Array.isArray(r.refsInfo) && r.refsInfo.length) meta.push(L.refs + r.refsInfo.map(ptr).join(L.sep))
+  if ((t.feeling || []).length) meta.push(L.feeling + t.feeling.join(L.feelSep))
+  if (t.thought) meta.push(L.thought + t.thought)
+  if (t.unfinished) meta.push(L.unfinished + t.unfinished)
   for (const m of meta) out.push('- ' + m)
   if (meta.length) out.push('')
   const later = r.later || []
   if (later.length) {
-    out.push('**后来**', '')
-    for (const l of later) out.push('- ' + laterDay(l) + '：' + l.thought + (Array.isArray(l.feeling) && l.feeling.length ? '（再想起时：' + l.feeling.join('、') + '）' : ''))
+    out.push(L.later, '')
+    for (const l of later) out.push('- ' + L.laterLine(laterDay(l), l.thought) + (Array.isArray(l.feeling) && l.feeling.length ? L.felt(l.feeling.join(L.feelSep)) : ''))
     out.push('')
   }
   const updated = (Array.isArray(r.refsInfo) ? r.refsInfo : []).filter((p) => p.laterSince)
-  if (updated.length) out.push('- 依据后来有更新：' + updated.map((p) => ptr(p) + '，在这条写下之后又添了 ' + p.laterSince.count + ' 条后记（最近一条 ' + p.laterSince.day + '）').join('；'), '')
+  if (updated.length) out.push(L.updated + updated.map((p) => L.updatedRef(ptr(p), p.laterSince)).join(L.sep), '')
   const st = r.unfinishedState
   if (st && t.unfinished) {
-    const word = { done: '想通了', shelved: '先放下了', reopen: '又接着想' }[st.choice] || st.choice
-    out.push('- 「' + t.unfinished + '」' + word + '（' + st.day + '）', '')
+    out.push(L.state(t.unfinished, L.choice[st.choice] || st.choice, st.day), '')
   }
-  if (Array.isArray(r.links) && r.links.length) out.push('- 后来连在一起的：' + r.links.map((l) => l.sealed ? ptr(l) : ptr(l) + (l.reason ? '——' + l.reason : '')).join('；'), '')
-  if (r.sealed) out.push('- （这件事她' + (r.sealed.afterAsOf ? '后来' : '') + '封存了：' + r.sealed.day + '）', '')
+  if (Array.isArray(r.links) && r.links.length) out.push(L.links + r.links.map((l) => l.sealed ? ptr(l) : ptr(l) + (l.reason ? L.reason(l.reason) : '')).join(L.sep), '')
+  if (r.sealed) out.push(L.sealed(r.sealed), '')
   return out
 }
 
@@ -68,7 +96,8 @@ export function renderBook(dir, opts = {}) {
   return full ? renderBookOnce(dir, opts) : withConsistentRead(dir, () => renderBookOnce(dir, opts))
 }
 
-function renderBookOnce(dir, { asOf = null, includeSealed, reason, title = '她的自传', now = new Date() } = {}) {
+function renderBookOnce(dir, { asOf = null, includeSealed, reason, lang = 'zh', title, now = new Date() } = {}) {
+  const L = TEXT[lang === 'en' ? 'en' : 'zh']
   const until = parseAsOf(asOf)
   const full = wantsFullView({ includeSealed, reason })
   // 封存状态不确定时抛错，不返回空书：导出是显式动作，不能拿空文件覆盖上一次成功的书。
@@ -109,27 +138,27 @@ function renderBookOnce(dir, { asOf = null, includeSealed, reason, title = '她�
   // 分节：章节会嵌套（"那个秋天"里有"拿到钥匙的那周"），每条放进它落入的最具体的那段——开始得最晚的那个；
   // 一件事只印一遍，其余更大的章节在条目里提一句
   const sections = new Map()
-  for (const c of chapters) sections.set(c.id, { key: c.from, heading: c.name, sub: range(c) + (c.names.length > 1 ? '，以前叫' + c.names.slice(0, -1).map((n) => '「' + n + '」').join('、') : ''), items: [] })
+  for (const c of chapters) sections.set(c.id, { key: c.from, heading: c.name, sub: c.from + ' ~ ' + (c.to || L.openEnd) + (c.names.length > 1 ? L.formerly(names(c.names.slice(0, -1), L)) : ''), items: [] })
   const primaryOf = (r) => (r.chapters || [])[(r.chapters || []).length - 1]
   for (const r of visible) {
     const first = primaryOf(r)
     if (first && sections.has(first.id)) { sections.get(first.id).items.push(r); continue }
-    const month = String(r.day || '').slice(0, 7) || '没有日期'
-    if (!sections.has('m:' + month)) sections.set('m:' + month, { key: month + '-01', heading: month, sub: '没有归进章节的日子', items: [] })
+    const month = String(r.day || '').slice(0, 7) || L.noDay
+    if (!sections.has('m:' + month)) sections.set('m:' + month, { key: month + '-01', heading: month, sub: L.outside, items: [] })
     sections.get('m:' + month).items.push(r)
   }
 
-  const lines = ['# ' + oneLine(title), '']
-  lines.push('> ' + (until !== null ? '截至 ' + dayOf(until) + ' 的样子，那之后写下的不在这本里。' : '导出于 ' + now.toLocaleString('zh-CN', { hour12: false }) + '。') + '每一条的正文是那天写下的原样，「后来」按时间接在后面。')
-  lines.push('>', '> 收了 ' + visible.length + ' 件' + (hidden ? '；有 ' + hidden + ' 件她封存了的事没有收进来' : '') + '。', '')
-  if (!visible.length) lines.push('（还没有可以收进来的记录。）', '')
+  const lines = ['# ' + oneLine(title === undefined ? L.title : title), '']
+  lines.push('> ' + (until !== null ? L.asOf(dayOf(until)) : L.exported(now.toLocaleString(L.locale, { hour12: false }))) + L.how)
+  lines.push('>', '> ' + L.count(visible.length, hidden), '')
+  if (!visible.length) lines.push(L.empty, '')
   const ordered = [...sections.values()].filter((s) => s.items.length).sort((a, b) => a.key.localeCompare(b.key))
   for (const s of ordered) {
     lines.push('## ' + oneLine(s.heading), '', '*' + oneLine(s.sub) + '*', '')
     for (const r of s.items) {
-      lines.push(...entry(r))
+      lines.push(...entry(r, L))
       const others = (r.chapters || []).slice(0, -1)
-      if (others.length) lines.push('- 也在这段日子里：' + others.map((c) => '「' + c.name + '」').join('、'), '')
+      if (others.length) lines.push(L.also + names(others.map((c) => c.name), L), '')
     }
   }
   return noTags(joinLines(lines, PAD)).replace(/\n{3,}/g, '\n\n').trimEnd() + '\n'

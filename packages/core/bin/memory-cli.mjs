@@ -65,6 +65,12 @@ function out(obj) {
   if (obj.ok === false) process.exitCode = 1
 }
 
+// 输出里命令行自己写的话跟着 LANG 走；报错和用法一直是「English（中文）」，不在这里换
+const say = (zh, en) => (LANG === 'en' ? en : zh)
+// 设置里自带的那句说明存的是中文，她没改过时英文照这句显示；只管显示，不动存的
+const settingsShown = (s) => LANG === 'en' && s.note === settings.DEFAULTS.note
+  ? { ...s, note: 'These were first set by the developers. She can change them, and each change is written down as one of her experiences.' } : s
+
 // 打包与恢复的实现在核心库 archive.js（备份工具、恢复检查也用同一份）
 function doExport(outArg, memDir = MEM_DIR) { return archive.exportArchive(memDir, outArg) }
 function doImport(fromArg, force, memDir = MEM_DIR, allowRestoringWithdrawnOrSealed = false) {
@@ -76,29 +82,31 @@ function doImport(fromArg, force, memDir = MEM_DIR, allowRestoringWithdrawnOrSea
 function doPurge(yes) {
   const targets = []
   const add = (p, label) => { if (fs.existsSync(p)) targets.push({ path: p, label }) }
-  add(MEM_DIR, '记忆目录')
+  add(MEM_DIR, say('记忆目录', 'Memory directory'))
   const parent = path.dirname(MEM_DIR)
   if (fs.existsSync(parent)) {
     for (const e of fs.readdirSync(parent)) {
-      if (e.startsWith('biomimetic-memory.pre-import-')) add(path.join(parent, e), '导入前备份')
+      if (e.startsWith('biomimetic-memory.pre-import-')) add(path.join(parent, e), say('导入前备份', 'Pre-import backup'))
     }
   }
   const bak = path.join(DATA, 'backups')
   if (fs.existsSync(bak)) {
     for (const e of fs.readdirSync(bak)) {
       if (/^self-experience-pre-(later|recall)-events-.*\.jsonl(\.(events|manifest\.json))?$/.test(e)) {
-        add(path.join(bak, e), '迁移备份')
+        add(path.join(bak, e), say('迁移备份', 'Migration backup'))
       }
     }
   }
   const listed = targets.map((t) => ({ path: t.path, label: t.label }))
   // 搬过家的人：清了这一份，另一个默认位置里那份还在，下次启动会用回它
   const other = otherHomeWithMemories(DATA)
-  const more = other ? '另一个默认位置里还有一份记忆，没有动它。清空以后，下次不写目录启动 MCP 服务就会用它。也不要了，就自己删掉：' + other : ''
-  if (!yes) return { ok: true, dryRun: true, targets: listed, note: '导出目录在数据根之外，不在这里处理，请自行确认。' + more }
+  const more = other ? say('另一个默认位置里还有一份记忆，没有动它。清空以后，下次不写目录启动 MCP 服务就会用它。也不要了，就自己删掉：',
+    ' There is another copy of the memory in the other default location; it was left alone. Once this one is purged, an MCP server started without a directory will use that copy. If it is not wanted either, delete it yourself: ') + other : ''
+  if (!yes) return { ok: true, dryRun: true, targets: listed, note: say('导出目录在数据根之外，不在这里处理，请自行确认。', 'Export directories live outside the data root and are not handled here; please check them yourself.') + more }
   try {
     const linked = removeTargets(targets)
-    const note = linked ? '已清理联接指向的库文件，保留联接和无关文件；导出的备份目录请自行清理。' : '已删除上面这些；导出的备份目录请自行清理。'
+    const note = linked ? say('已清理联接指向的库文件，保留联接和无关文件；导出的备份目录请自行清理。', 'Removed the memory files the link points to; the link and unrelated files were kept. Please clean up exported backup directories yourself.')
+      : say('已删除上面这些；导出的备份目录请自行清理。', 'Removed everything listed above. Please clean up exported backup directories yourself.')
     return { ok: true, removed: targets.length, targets: listed, note: note + more }
   } catch (cause) {
     throw new Error('Purge incomplete. Check the remaining memory files（没有清干净，请检查残留的库文件）', { cause })
@@ -131,6 +139,7 @@ function removeTargets(targets) {
 // 只读真实数据；所有写入都发生在临时目录
 function doDoctor() {
   const checks = []
+  const noData = say('没有数据目录，跳过', 'No data directory; skipped')
   const add = (name, fn) => {
     try {
       const r = fn()
@@ -140,34 +149,35 @@ function doDoctor() {
     }
   }
 
-  add('数据目录', () => {
-    if (!fs.existsSync(MEM_DIR)) return { ok: true, detail: '还没有数据（首次使用正常）：' + MEM_DIR }
+  add(say('数据目录', 'Data directory'), () => {
+    if (!fs.existsSync(MEM_DIR)) return { ok: true, detail: say('还没有数据（首次使用正常）：', 'No data yet (normal on first use): ') + MEM_DIR }
     // 体检报的是库里的总条数（含封存的），走全量视图并写明用途
     const rows = exp.loadAll(MEM_DIR, { includeSealed: true, reason: 'cli:doctor-count' })
-    return { ok: true, detail: MEM_DIR + '，' + rows.length + ' 条经历' }
+    return { ok: true, detail: MEM_DIR + say('，' + rows.length + ' 条经历', ', ' + rows.length + ' experience(s)') }
   })
 
-  add('事件文件可解析', () => {
-    if (!fs.existsSync(MEM_DIR)) return { ok: true, detail: '没有数据目录，跳过' }
+  add(say('事件文件可解析', 'Event files can be parsed'), () => {
+    if (!fs.existsSync(MEM_DIR)) return { ok: true, detail: noData }
     const bad = [laterEvents, recallEvents, unfinishedEvents, sealEvents, linkEvents, chapterEvents, factKey].reduce((n, m) => n + m.readAll(MEM_DIR, { includeSealed: true, reason: 'cli:doctor-bad-lines' }).bad, 0) + unsaid.badLines(MEM_DIR)
-    return { ok: bad === 0, detail: bad === 0 ? '没有坏行' : '有 ' + bad + ' 行解析失败' }
+    return { ok: bad === 0, detail: bad === 0 ? say('没有坏行', 'No bad lines') : say('有 ' + bad + ' 行解析失败', bad + ' line(s) could not be parsed') }
   })
 
   // 想象的抽屉（0.40）单列一项：只有抽屉坏了时，别让人以为是经历或事件文件坏了。只给个数
-  add('想象抽屉可解析', () => {
-    if (!fs.existsSync(MEM_DIR)) return { ok: true, detail: '没有数据目录，跳过' }
+  add(say('想象抽屉可解析', 'Imagined drawer can be parsed'), () => {
+    if (!fs.existsSync(MEM_DIR)) return { ok: true, detail: noData }
     const bad = imagined.badLines(MEM_DIR)
     // 0.41：顺带报文件大小（只看大小，不数条数）；太大只提醒，不判失败
     // （示例插件不带 lib/ops，这里不引 inventory 的 formatBytes，就地换算成 MB）
     const mb = (n) => (n / (1024 * 1024)).toFixed(1) + ' MB'
     const bytes = imagined.drawerBytes(MEM_DIR)
     const big = bytes > imagined.LIMITS.warnBytes
-      ? '；文件已经 ' + mb(bytes) + '，超过 ' + mb(imagined.LIMITS.warnBytes) + '，多半有循环或脚本在往里写（见 docs/pitfalls.md「想象抽屉太大」）'
-      : bytes ? '；文件 ' + mb(bytes) : ''
-    return { ok: bad === 0, detail: (bad === 0 ? '没有认不出的行' : '有 ' + bad + ' 行认不出来（抽屉在修好之前不读也不写）') + big }
+      ? say('；文件已经 ' + mb(bytes) + '，超过 ' + mb(imagined.LIMITS.warnBytes) + '，多半有循环或脚本在往里写（见 docs/pitfalls.md「想象抽屉太大」）',
+        '; the file is ' + mb(bytes) + ', over ' + mb(imagined.LIMITS.warnBytes) + ': most likely a loop or a script keeps writing to it (see "The imagined drawer has grown too large" in docs/en/pitfalls.md)')
+      : bytes ? say('；文件 ' + mb(bytes), '; file size ' + mb(bytes)) : ''
+    return { ok: bad === 0, detail: (bad === 0 ? say('没有认不出的行', 'No unrecognized lines') : say('有 ' + bad + ' 行认不出来（抽屉在修好之前不读也不写）', bad + ' line(s) cannot be recognized (the drawer is neither read nor written until they are fixed)')) + big }
   })
 
-  add('写入→读回（临时目录）', () => {
+  add(say('写入→读回（临时目录）', 'Write → read back (temp directory)'), () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'then-later-doctor-'))
     try {
       const memDir = path.join(tmp, 'mem')
@@ -188,17 +198,18 @@ function doDoctor() {
       const ok = view && view.later.length === 1 && view.later[0].feeling && view.unfinishedState && view.unfinishedState.choice === 'done' &&
         hit.length === 1 && (view.citedBy || []).some((c) => c.id === echo.id) &&
         past && past.later.length === 0 && !past.unfinishedState && sealedGone && sealedKept
-      return { ok: Boolean(ok), detail: ok ? '写入、后记与感觉、结案、出处、翻回那天、封存、召回都通过' : '读回的内容不完整' }
+      return { ok: Boolean(ok), detail: ok ? say('写入、后记与感觉、结案、出处、翻回那天、封存、召回都通过', 'Writing, later notes and feelings, closing, refs, as-of, sealing and recall all pass') : say('读回的内容不完整', 'What was read back is incomplete') }
     } finally { fs.rmSync(tmp, { recursive: true, force: true }) }
   })
 
-  add('出处完整', () => {
-    if (!fs.existsSync(MEM_DIR)) return { ok: true, detail: '没有数据目录，跳过' }
+  add(say('出处完整', 'Refs are complete'), () => {
+    if (!fs.existsSync(MEM_DIR)) return { ok: true, detail: noData }
     const missing = exp.loadAll(MEM_DIR, { includeSealed: true, reason: 'cli:doctor-refs' }).flatMap((r) => (r.refsInfo || []).filter((x) => x.missing).map((x) => r.id + ' → ' + x.id))
-    return { ok: missing.length === 0, detail: missing.length ? '有 ' + missing.length + ' 处出处指向找不到的经历（可能是只恢复了部分文件）：' + missing.slice(0, 5).join('，') : '每条回想引用的经历都在' }
+    return { ok: missing.length === 0, detail: missing.length ? say('有 ' + missing.length + ' 处出处指向找不到的经历（可能是只恢复了部分文件）：' + missing.slice(0, 5).join('，'), missing.length + ' ref(s) point to experiences that cannot be found (perhaps only some of the files were restored): ' + missing.slice(0, 5).join(', '))
+      : say('每条回想引用的经历都在', 'Every experience that is referred to is there') }
   })
 
-  add('导出→导入（临时目录）', () => {
+  add(say('导出→导入（临时目录）', 'Export → import (temp directory)'), () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'then-later-doctor-'))
     try {
       const memDir = path.join(tmp, 'mem')
@@ -209,17 +220,17 @@ function doDoctor() {
       const memDir2 = path.join(tmp, 'mem2')
       doImport(e.dir, false, memDir2)
       const back = exp.currentView(memDir2, row.id)
-      return { ok: Boolean(back && back.then.text === '体检探针：导出导入'), detail: back ? '导出包能完整导回' : '导回后找不到那条经历' }
+      return { ok: Boolean(back && back.then.text === '体检探针：导出导入'), detail: back ? say('导出包能完整导回', 'The exported package imports back in full') : say('导回后找不到那条经历', 'The experience is missing after importing back') }
     } finally { fs.rmSync(tmp, { recursive: true, force: true }) }
   })
 
-  add('醒来白名单', () => {
+  add(say('醒来白名单', 'Waking allowlist'), () => {
     const ok = waking.isPrivateKey('private_100000000') && waking.isPrivateKey('local:owner') && !waking.isPrivateKey('group:100000001')
-    return { ok, detail: ok ? '私聊放行、群聊拦截' : '白名单判断不对' }
+    return { ok, detail: ok ? say('私聊放行、群聊拦截', 'Private chats are let through, group chats are blocked') : say('白名单判断不对', 'The allowlist gives the wrong answer') }
   })
 
   // 没说出口的抽屉：只有私聊里的 list 能看到；召回、醒来、read、书都看不到，群聊拒绝
-  add('抽屉不外露（临时目录）', () => {
+  add(say('抽屉不外露（临时目录）', 'Drawer stays private (temp directory)'), () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'then-later-doctor-'))
     try {
       const root = path.join(tmp, 'data')
@@ -230,12 +241,13 @@ function doDoctor() {
       const seenBy = []
       if (JSON.stringify(exp.recall(memDir, probe, { mode: 'loose', limit: 5 })).includes(probe)) seenBy.push('recall')
       if (JSON.stringify(exp.loadAll(memDir)).includes(probe)) seenBy.push('read')
-      if (waking.buildWakingBlock(root, 'local:owner', { now: new Date(Date.now() + 86400000) }).includes(probe)) seenBy.push('醒来块')
+      if (waking.buildWakingBlock(root, 'local:owner', { now: new Date(Date.now() + 86400000) }).includes(probe)) seenBy.push(say('醒来块', 'waking block'))
       if (book.renderBook(memDir).includes(probe)) seenBy.push('book')
       const group = unsaid.listUnsaid(memDir, { chatKey: 'group:100000001' })
       const mine = unsaid.listUnsaid(memDir, { chatKey: 'local:owner' })
       const ok = left.ok && !seenBy.length && !group.ok && mine.ok && mine.items.some((x) => x.text === probe)
-      return { ok, detail: ok ? '只有私聊里打开抽屉才看得到；召回、read、醒来块、书都看不到；群聊拒绝' : '抽屉外露：' + (seenBy.join('、') || (group.ok ? '群聊也能打开' : '私聊打不开')) }
+      return { ok, detail: ok ? say('只有私聊里打开抽屉才看得到；召回、read、醒来块、书都看不到；群聊拒绝', 'Only seen by opening the drawer in a private chat; not in recall, read, the waking block or the book; group chats are refused')
+        : say('抽屉外露：', 'The drawer is not private: ') + (seenBy.join(say('、', ', ')) || (group.ok ? say('群聊也能打开', 'a group chat can open it') : say('私聊打不开', 'a private chat cannot open it'))) }
     } finally { fs.rmSync(tmp, { recursive: true, force: true }) }
   })
 
@@ -296,7 +308,7 @@ else try {
   if (dataRoot && !fs.existsSync(dataRoot)) {
     throw new Error('Data root not found: ' + DATA + '（数据根目录不存在：' + DATA + '）')
   }
-  // 输出语言（两段式、醒来块的标签）：--lang en|zh；不给就看 THEN_LATER_LANG，再看系统语言
+  // 输出语言（库和命令行自己写的话）：--lang en|zh；不给就看 THEN_LATER_LANG，再看系统语言
   LANG = (arg('lang', '') || readEnv('LANG') || (/^zh/i.test(String(process.env.LC_ALL || process.env.LANG || Intl.DateTimeFormat().resolvedOptions().locale || '')) ? 'zh' : 'en')) === 'zh' ? 'zh' : 'en'
   MEM_DIR = path.join(DATA, 'plugin-data', 'biomimetic-memory')
   if (cmd === 'write') {
@@ -399,11 +411,11 @@ else try {
       }))
     }
     if (sealedHidden) res.sealedHidden = sealedHidden
-    if (only && !rows.length) res.note = asOf ? '截至 ' + asOf + ' 还没有这条经历。' : '找不到这条经历：' + only
+    if (only && !rows.length) res.note = asOf ? say('截至 ' + asOf + ' 还没有这条经历。', 'There is no such experience as of ' + asOf + '.') : say('找不到这条经历：', 'No experience found with this id: ') + only
     // 旧 id 有几条记录共用、认不出归属的事件：原样留着，提醒人来核对
     // 默认视图：涉及看不见的经历的歧义组不报（候选 id 也不露）；--sealed true 才给完整清单
     const pending = exp.pendingLegacyEvents(MEM_DIR, includeSealed ? { includeSealed: true, reason: 'cli:read --sealed' } : {})
-    if (pending.length) res.pending = { note: '这些后记/想起记录挂在几条旧经历共用的旧 id 上，没有自动归给任何一条，请人工核对。', items: pending }
+    if (pending.length) res.pending = { note: say('这些后记/想起记录挂在几条旧经历共用的旧 id 上，没有自动归给任何一条，请人工核对。', 'These later notes or recalls hang on an old id that several old experiences share. They were not assigned to any of them; please check by hand.'), items: pending }
     out(res)
   } else if (cmd === 'changed') {
     // 这一个月里她改过主意的几件事：当时的想法 vs 后来的想法
@@ -447,7 +459,7 @@ else try {
     // 这几天的事实整理，给她写回想用；不调模型、不下结论
     const days = Number(arg('days', '7'))
     const rc = recapLib.recap(MEM_DIR, { days, asOf: arg('as-of', '') || null })
-    out({ ok: true, recap: rc, text: recapLib.renderRecap(rc) })
+    out({ ok: true, recap: rc, text: recapLib.renderRecap(rc, { lang: LANG }) })
   } else if (cmd === 'link') {
     // 事后联想：她发现两件事有关，亲手连起来；必须说为什么
     const res = exp.linkExperiences(MEM_DIR, { from: arg('from', '') || '', to: arg('to', '') || '', reason: arg('reason', '') || '' })
@@ -495,7 +507,7 @@ else try {
   } else if (cmd === 'book') {
     // 她的书：人能读的 Markdown 自传；封存的默认不收；--as-of 导出那时的她
     const bookSealed = String(arg('sealed', 'false')) === 'true'
-    const md = book.renderBook(MEM_DIR, { asOf: arg('as-of', '') || null, includeSealed: bookSealed, ...(bookSealed ? { reason: 'cli:book --sealed' } : {}), title: arg('title', '') || undefined })
+    const md = book.renderBook(MEM_DIR, { asOf: arg('as-of', '') || null, includeSealed: bookSealed, ...(bookSealed ? { reason: 'cli:book --sealed' } : {}), title: arg('title', '') || undefined, lang: LANG })
     const file = arg('out', '') || ''
     if (file) {
       const target = archive.exportFilePath(MEM_DIR, file)
@@ -518,22 +530,24 @@ else try {
     const includeDiary = String(arg('diary', 'false')) === 'true'
     const n = limitArg('limit', 4)
     const rows = n === 0 ? (exp.loadAll(MEM_DIR), []) : mem.recall(MEM_DIR, q, { includeDiary, limit: n })
-    out({ ok: true, block: mem.renderBlock(rows) })
+    out({ ok: true, block: mem.renderBlock(rows, { lang: LANG }) })
   } else if (cmd === 'prompt') {
     const sub = SUB
     if (sub === 'get') out({ ok: true, text: prompt.load(DATA) })
-    else if (sub === 'set') out(prompt.save(DATA, arg('text') || '', arg('reason', '') || ''))
+    else if (sub === 'set') out(prompt.save(DATA, arg('text') || '', arg('reason', '') || '', { lang: LANG }))
     else if (sub === 'history') {
       const n = limitArg('limit', 10)
       out({ ok: true, versions: n === 0 ? [] : prompt.history(DATA, n) })
-    } else if (sub === 'revert') out(prompt.revert(DATA, arg('version') || ''))
+    } else if (sub === 'revert') out(prompt.revert(DATA, arg('version') || '', '', { lang: LANG }))
     else throw new Error('prompt subcommands: get/set/history/revert（prompt 子命令：get/set/history/revert）')
   } else if (cmd === 'settings') {
     const sub = SUB
-    if (sub === 'get') out({ ok: true, settings: settings.load(DATA) })
+    if (sub === 'get') out({ ok: true, settings: settingsShown(settings.load(DATA)) })
     else if (sub === 'set') {
       const patch = JSON.parse(arg('json', '{}') || '{}')
-      out({ ok: true, settings: settings.save(DATA, patch, arg('reason', '') || '') })
+      // 设置存上了、那件经历没写进去：放在 settings 外面说，别混成一项设置
+      const { experienceNotWritten, ...saved } = settings.save(DATA, patch, arg('reason', '') || '', { lang: LANG })
+      out({ ok: true, settings: settingsShown(saved), ...(experienceNotWritten ? { experienceNotWritten } : {}) })
     } else throw new Error('settings subcommands: get/set（settings 子命令：get/set）')
   } else {
     out({ ok: false, usage: usage() })

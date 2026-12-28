@@ -47,7 +47,7 @@ export function save(dataDir, text, reason = '', opts = {}) {
   if (body.length > MAX_CHARS) return { ok: false, error: 'Too long (' + body.length + '/' + MAX_CHARS + ' chars); shorten it and try again.（太长了（' + body.length + '/' + MAX_CHARS + ' 字），删一些再试。）' }
 
   const current = load(dataDir)
-  if (current === body) return { ok: true, noop: true, reason: '和当前版本一样，没有写入。' }
+  if (current === body) return { ok: true, noop: true, reason: opts.lang === 'en' ? 'Same as the current version; nothing was written.' : '和当前版本一样，没有写入。' }
 
   const d = base(dataDir)
   try {
@@ -84,7 +84,7 @@ export function history(dataDir, limit = 10) {
   } catch { return [] }
 }
 
-export function revert(dataDir, version, reason = '') {
+export function revert(dataDir, version, reason = '', { lang = 'zh' } = {}) {
   try {
     const key = String(version)
     // 只接受 history.jsonl 里真实出现过的快照名：不把调用方给的字符串直接拼进路径
@@ -97,7 +97,7 @@ export function revert(dataDir, version, reason = '') {
     if (known.hash && sha1(clean(body)) !== known.hash) {
       return { ok: false, error: 'Snapshot does not match the hash recorded in history; it may have been changed. Refusing to revert.（快照和 history 里记的 hash 对不上，可能被改过；拒绝回退。）' }
     }
-    return save(dataDir, body, reason || ('回退到 ' + version))
+    return save(dataDir, body, reason || ((lang === 'en' ? 'Reverted to ' : '回退到 ') + version), { lang })
   } catch { return { ok: false, error: 'Version not found.（找不到这个版本。）' } }
 }
 

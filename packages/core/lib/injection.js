@@ -22,6 +22,8 @@ import { withConsistentRead } from './consistent-read.js'
 import { assertSealStorage } from './seal-storage.js'
 
 const DAY = 24 * 3600 * 1000
+// 迟疑提醒的英文版（中文那句是 CUE_HINT_LINE）
+const CUE_HINT_EN = '(This may be related, but it might not be the same thing.)'
 
 function alreadyInHistory(original, history) {
   const needle = original.trim()
@@ -54,10 +56,11 @@ function alreadyInHistory(original, history) {
  *   false=不跳过（默认，安全）；'short'=只对短问句（≤ CUE_SHORT_UNITS 个词）跳过；
  *   'any'=一律跳过。实测：跳过会少注一部分该递的（见 docs/reports/cue-table-zh.md 的对照数字），所以不默认开。
  * @param {number} [options.cueMinCover=CUE_HINT_COVER] 覆盖率门槛
+ * @param {'zh'|'en'} [options.lang='zh'] block 里库写的字用中文还是英文；她写下的原样
  * @returns {{block:string, id?:string, reason:string, confirm?:()=>boolean, cue?:object}}
  *   block 为空时 reason 说明原因：vetoed / not-private / no-cue / no-hit / recently-shown
  */
-export function surface(memDir, { chatKey = '', text = '', seen = {}, history, excerptChars, includeSealed, now = Date.now(), mode = 'strict', guard, cueTable = null, cueGate = null, turn = 0, cueHint = true, cuePrefilter = false, cueMinCover = CUE_HINT_COVER } = {}) {
+export function surface(memDir, { chatKey = '', text = '', seen = {}, history, excerptChars, includeSealed, now = Date.now(), mode = 'strict', guard, cueTable = null, cueGate = null, turn = 0, cueHint = true, cuePrefilter = false, cueMinCover = CUE_HINT_COVER, lang = 'zh' } = {}) {
   // 注入是给模型看的上下文，从不读全量视图：includeSealed: true 一律拒绝（S8），非布尔值同样抛 SEALED_FLAG_INVALID
   if (sealedSwitch(includeSealed)) throw new Error('includeSealed is unavailable in context')
   if (typeof guard === 'function' && guard({ chatKey, text }) === false) {
@@ -75,7 +78,7 @@ export function surface(memDir, { chatKey = '', text = '', seen = {}, history, e
   if (!planned.hit) return planned.result
   const { hit, cue, decided } = planned
   if (decided && decided.hint && cueGate) cueGate.note(decided.key, turn)
-  return present(memDir, { hit, cue, decided, text, seen, now, excerptChars })
+  return present(memDir, { hit, cue, decided, text, seen, now, excerptChars, lang })
 }
 
 // 线索 / 召回 / 去重这一段：只读、无副作用，在一致读里可以整段重算
@@ -117,10 +120,10 @@ function planSurface(memDir, { text, seen, history, now, mode, cueTable, cueGate
   return { hit, cue: cue ? cueInfo(cue, decided) : null, decided }
 }
 
-function present(memDir, { hit, cue, decided, text, seen, now, excerptChars }) {
+function present(memDir, { hit, cue, decided, text, seen, now, excerptChars, lang }) {
   let confirmed = false
   return {
-    block: (decided && decided.hint ? CUE_HINT_LINE + '\n' : '') + renderTwoPart(hit, excerptChars === undefined ? undefined : { excerpt: { query: text, maxChars: excerptChars } }),
+    block: (decided && decided.hint ? (lang === 'en' ? CUE_HINT_EN : CUE_HINT_LINE) + '\n' : '') + renderTwoPart(hit, { lang, ...(excerptChars === undefined ? {} : { excerpt: { query: text, maxChars: excerptChars } }) }),
     id: hit.id,
     reason: 'ok',
     ...(cue ? { cue } : {}),

@@ -246,6 +246,18 @@ test('契约 §2.2-1 / §2.2-6 / §2.2-4：id 形状、落盘行符合 schema �
   for (const key of Object.keys(line)) assert.ok(key in schema.properties, '落盘行里出现 schema 外的字段：' + key)
 })
 
+test('契约 §2.2-6：宿主写的会话键 chatKey，库读得出、旧格式也留着，schema 要认', (t) => {
+  const dir = withDir(t)
+  const line = { id: 'exp_keyed', at: '2026-11-15T01:00:00.000Z', day: '2026-11-15', chatKey: 'local:owner', then: { text: '私聊里的一件事' } }
+  const old = { at: '2026-11-14T01:00:00.000Z', chatKey: 'local:owner', text: '旧格式的一件事' }
+  fs.writeFileSync(path.join(dir, 'self-experience.jsonl'), [line, old].map((r) => JSON.stringify(r) + '\n').join(''))
+  for (const row of loadAll(dir)) assert.equal(row.chatKey, 'local:owner')
+  for (const key of Object.keys(line)) assert.ok(key in schema.properties, '落盘行里出现 schema 外的字段：' + key)
+  assert.equal(schema.properties.chatKey.type, 'string')
+  assert.ok(!schema.required.includes('chatKey'), '没有会话键的记录照样合格')
+  assert.equal(schema.additionalProperties, false)
+})
+
 test('契约 §2.2-2：at 是写入时刻（ISO 8601），day 是本地日', (t) => {
   const dir = withDir(t)
   const row = addExperience(dir, { text: '时间语义' })

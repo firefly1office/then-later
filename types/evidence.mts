@@ -6,6 +6,7 @@ const judgement = evidencePolicy.resolveSlot(events, { ...slot, knownAt: at, cov
 if (judgement.status === 'known') judgement.value.toLowerCase()
 else if (judgement.status === 'unknown') judgement.reason.toUpperCase()
 const result = searchMemory('synthetic', 'venue', {
+  limitByOrigin: true,
   allows: r => r.chatKey == null, basisChars: 2000, asOf: at,
   current: { ...slot, events, coverage: 'complete', maxChars: 4000 }
 })

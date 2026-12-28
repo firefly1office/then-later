@@ -5,10 +5,21 @@ import { withConsistentReadAsync } from './consistent-read.js'
 import { joinLines } from './stored-lines.js'
 
 const DAY = 86400000
+// 递出来的那句前面的标签：zh（默认，原样不变）/ en
+const LABELS = {
+  zh: {
+    working: '我先前记下的未完事项：', episodic: '相关经历的原文：', reflective: '我记录过的想法或感受：',
+    then: '我当时记下的想法或感受：', later: '我后来记下的想法或感受：'
+  },
+  en: {
+    working: 'Left unfinished earlier: ', episodic: 'Original text of a related experience: ', reflective: 'A thought or feeling on record: ',
+    then: 'A thought or feeling recorded at the time: ', later: 'A thought or feeling recorded later: '
+  }
+}
 
 // One controller per authenticated conversation. The host supplies the scope
 // and invokes this hook on incoming turns or wake events, before building context.
-export function createActiveMemory(dir, { chatKey, allows, port, embed, now = Date.now }) {
+export function createActiveMemory(dir, { chatKey, allows, port, embed, now = Date.now, lang = 'zh' }) {
   if (typeof allows !== 'function') throw Error('a host visibility predicate is required')
   const seen = new Map()
   let lastWakeId = null
@@ -40,11 +51,8 @@ export function createActiveMemory(dir, { chatKey, allows, port, embed, now = Da
       if (!row?.fields.some(f => f.source === item.passage.source && f.text.includes(item.passage.text))) {
         return { result: quiet('no-longer-open'), seen: visibleSeen, time }
       }
-      const labels = {
-        working: '我先前记下的未完事项', episodic: '相关经历的原文', reflective: '我记录过的想法或感受',
-        then: '我当时记下的想法或感受', later: '我后来记下的想法或感受'
-      }
-      const result = { block: joinLines([labels[item.layer] + '：' + item.passage.text]), id: item.id, source: item.passage.source,
+      const labels = LABELS[lang === 'en' ? 'en' : 'zh']
+      const result = { block: joinLines([labels[item.layer] + item.passage.text]), id: item.id, source: item.passage.source,
         layer: item.layer, reason: item.layer === 'working' ? 'open-item' : 'related-passage' }
       return { result, item, seen: visibleSeen, time }
     }, { retry: trigger === 'wake' })

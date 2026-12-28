@@ -136,6 +136,11 @@ Therefore: **stop the host before export, import or purge**, or accept that the 
 
 Graph expansion lists all contributing hit ids in rank order in `via.seeds`. The array length equals `seedCount`. Hybrid retrieval can return `passage`, `verified` or `semantic` in `hybridMatch`. For automatic recall, `cuePrefilter` defaults to `false` and also accepts `short` or `any`.
 
+Not every entry point searches these two fields. This is on purpose:
+
+- Words written in `scene` are not found by the default `recall` or by automatic recall (`surface`). Use `--ranker hybrid` or `memory_search` and they are.
+- Words written in `unfinished` are not found by `recall` (`hybrid` included), `memory_search` or automatic recall. The waking passage and the recap list a few of these items; to see more, run `memory-layers --layer working --limit 50`, or browse by time with `read` or `memory_read`. If you want to be able to search for one later, put a sentence about it in the text as well.
+
 ## Recall language
 
 - Tokenization and stop words are tuned for Chinese: Chinese is split into adjacent two-character pairs, and common function words do not take part in matching.

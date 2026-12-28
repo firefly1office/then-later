@@ -92,12 +92,28 @@ export function query(facts, { subject, slot = 'default', at = new Date().toISOS
   chain.reverse()
   for (const f of tied) if (!seen.has(f.id)) { chain.push(f); seen.add(f.id) }
 
+  // 更早的、值不同、又没被谁取代的：和 resolveSlot 的 conflict 是同一回事。值照旧给最近的那条，
+  // 但要说清还有不同的，把它们也放进 evidence（按时间，最近的在最后）
+  const other = alive.filter((f) => !seen.has(f.id) && JSON.stringify(f.value) !== JSON.stringify(latest.value))
+  const history = chain.length > 1 ? '有后续记录，旧值被取代' : ''
+  if (other.length) {
+    const kept = new Set([...chain, ...other])
+    return {
+      status: 'known',
+      value: latest.value,
+      fact: latest,
+      evidence: pool.filter((f) => kept.has(f)),
+      reason: (history && history + '；') + '另有 ' + other.length + ' 条值不同的记录，没标谁取代谁，这里给的是最近的一条',
+      conflict: true
+    }
+  }
+
   return {
     status: 'known',
     value: latest.value,
     fact: latest,
     evidence: chain,
-    reason: chain.length > 1 ? '有后续记录，旧值被取代' : '只有一条记录，未发现后续'
+    reason: history || '只有一条记录，未发现后续'
   }
 }
 

@@ -2,6 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import https from 'node:https'
+import { quoteFoundIn } from '../packages/core/lib/fact-judge.js'
 
 const DATA = 'C:/Users/USER/QQAgentData'
 const MSG = path.join(DATA, 'messages')
@@ -64,7 +65,13 @@ for (const [bi, batch] of batches.entries()) {
   const clean = raw.replace(/^```json\s*|```$/g, '').trim()
   let arr = null
   try { arr = JSON.parse(clean) } catch { try { arr = JSON.parse(clean.slice(clean.indexOf('['), clean.lastIndexOf(']') + 1)) } catch {} }
-  if (Array.isArray(arr)) { all.push(...arr); console.log('批', bi + 1, '→', arr.length) }
+  if (Array.isArray(arr)) {
+    // 原话要在这一批里整句找得到才收：找不到的可能是模型编的
+    const found = arr.filter((x) => batch.some((line) => quoteFoundIn(line.t, x?.evidence)))
+    all.push(...found)
+    console.log('批', bi + 1, '→', found.length)
+    if (found.length < arr.length) console.log('  有', arr.length - found.length, '条的原话在来源里找不到，没收')
+  }
   else console.error('批', bi + 1, '空/失败, len', raw.length)
 }
 

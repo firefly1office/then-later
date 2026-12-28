@@ -53,6 +53,12 @@ function includesQuote(text, key) {
   return false;
 }
 
+/** 引文能不能在这段原文里整句找到；空的、只剩标点的都算找不到。别处要核模型给的「原话」，也用这一把尺子 */
+export function quoteFoundIn(text, quote) {
+  const key = quoteKey(quote);
+  return key !== '' && includesQuote(comparable(text), key);
+}
+
 /**
  * @param {object} opts
  * @param {Array<{ref:string, sender:string, text:string, ts:number}>} opts.messages
@@ -93,8 +99,7 @@ export async function judgeFacts({ messages, chatCompletion, maxMessages = 40, l
     const subject = clipText(String(row?.subject || ''), 20);
     const quote = clipText(String(row?.quote || '').trim(), 80);
     // 引文必须整句能在对应消息里找到，否则这条不采信。只核开头几个字的话，后半句可以随便编。
-    const key = quoteKey(row?.quote);
-    const quotedIn = (m) => key !== '' && includesQuote(comparable(m.text), key);
+    const quotedIn = (m) => quoteFoundIn(m.text, row?.quote);
     let source = byRef.get(String(row?.ref || ''));
     if (source) {
       if (quote && !quotedIn(source)) source = null;

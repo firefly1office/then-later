@@ -74,10 +74,11 @@ export function renderChanged(items, { lang = 'zh', includeSealed } = {}) {
   const list = (keep ? (Array.isArray(items) ? items : []) : dropMarked(items)).filter(Boolean)
   if (!list.length) return ''
   if (lang === 'en') {
-    const lines = list.map((x) => `- ${x.daysAgo === 0 ? 'today' : x.daysAgo + ' days ago'}: you thought ${JSON.stringify(x.then)}, later ${JSON.stringify(x.now)}`)
+    const lines = list.map((x) => `- ${x.daysAgo === 0 ? 'today' : x.daysAgo + ' days ago'}: ${x.then ? 'you thought ' + JSON.stringify(x.then) : 'you wrote no thought then'}, later ${JSON.stringify(x.now)}`)
     return joinLines(['【Things you changed your mind about】', ...lines, '（These are your own notes, not something the user said.）'])
   }
   const ago = (n) => (n <= 0 ? '今天' : `${n} 天前`)
-  const lines = list.map((x) => `- ${ago(x.daysAgo)}：你当时想「${x.then}」，后来想「${x.now}」`)
+  // 当时没写想法、后来补了一句的也在列表里：照实说当时没写，不摆一对空引号
+  const lines = list.map((x) => `- ${ago(x.daysAgo)}：${x.then ? '你当时想「' + x.then + '」' : '你当时没写想法'}，后来想「${x.now}」`)
   return joinLines(['【你改过主意的事】', ...lines, '（这是你自己写下的，不是用户说的。）'])
 }

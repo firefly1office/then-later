@@ -110,3 +110,14 @@ test('昨晚改的主意今早看已经隔了一天', () => {
   assert.doesNotMatch(renderChanged(list), /今天/)
   assert.doesNotMatch(renderChanged(list, { lang: 'en' }), /today/)
 })
+
+test('当时没写想法、后来补了一句：照实说当时没写，不列成空引号', () => {
+  const dir = fresh()
+  const row = addExperience(dir, { text: '读完灯塔那一章' })
+  reviseExperience(dir, { id: row.id, thought: '她在给晚归的船留灯' })
+  const list = changedSince(dir)
+  assert.equal(list.length, 1, '补的那句还在列表里')
+  assert.match(renderChanged(list), /\n- 今天：你当时没写想法，后来想「她在给晚归的船留灯」\n/)
+  assert.match(renderChanged(list, { lang: 'en' }), /\n- today: you wrote no thought then, later "她在给晚归的船留灯"\n/)
+  assert.doesNotMatch(renderChanged(list) + renderChanged(list, { lang: 'en' }), /「」|""/)
+})
