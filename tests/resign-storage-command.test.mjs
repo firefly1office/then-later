@@ -297,6 +297,38 @@ sq('整个备份包拷进来当记忆目录用的：先拦下来，照提示把�
   assert.equal(runDoctor(mem).ok, true)
 })
 
+sq('重签清残留：同名的输入目录、备份包不动，删不掉别的副本也照常核对', t => {
+  const { base, dir, old } = moved(t, 'then-later-resign-storage-Abc123')
+  const pkg = archive.exportArchive(old, base, { name: 'whale-restore-check-Abc123' }).dir
+  const locked = path.join(base, 'then-later-resign-storage-Locked')
+  fs.mkdirSync(locked)
+  const past = new Date(Date.now() - 25 * 3600_000)
+  const preload = path.join(base, 'locked.cjs')
+  fs.writeFileSync(preload, `
+    const fs = require('node:fs'), rm = fs.rmSync
+    fs.rmSync = (file, opts) => {
+      if (file === process.env.LOCKED) throw new Error('busy')
+      return rm(file, opts)
+    }
+  `)
+  const opts = { env: { TEMP: base, TMP: base, TMPDIR: base, LOCKED: locked }, node: ['--require', preload] }
+  fs.utimesSync(locked, past, past)
+  for (const input of [dir, pkg]) {
+    for (const name of fs.readdirSync(input)) fs.utimesSync(path.join(input, name), past, past)
+    fs.utimesSync(input, past, past)
+    const before = look(input)
+    const stale = fs.mkdtempSync(path.join(base, 'then-later-restore-check-'))
+    fs.utimesSync(stale, past, past)
+    const r = command(input === dir ? [input] : [input, '--write'], opts)
+    assert.equal(r.status, input === dir ? 0 : 1, r.err)
+    if (input === pkg) assert.match(r.err, /一个字节都没动/)
+    assert.deepEqual(look(input), before)
+    assert.ok(fs.existsSync(locked))
+    assert.ok(!fs.existsSync(stale), '仍应清理其他过期副本')
+    fs.utimesSync(input, new Date(), new Date())
+  }
+})
+
 sq('只核对的、拒签的，目录里一个文件都不多；拷去核对的那份库有全部正文，跑完就删', async (t) => {
   const { base, dir } = moved(t)
   await toWal(dir)

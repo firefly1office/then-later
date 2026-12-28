@@ -12,6 +12,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { parseFlags } from './flags.js'
+import { cleanStaleCopies } from './temp-copies.js'
 import { packageAround } from '../archive.js'
 import { classifyRow } from '../identity.js'
 import { openDatabase, requireSqlite, readRecords, readEvents, readSnapshot, writeSources, sourceVersions, KIND_NAMES, DB_FILE } from '../sqlite-store.js'
@@ -115,6 +116,7 @@ function keptCopy(backup) {
 }
 
 export async function resignStorage(dir, { write = false } = {}) {
+  cleanStaleCopies(dir, path.join(dir, DB_FILE))
   requireSqlite()
   refusePackage(dir)
   withCopy(dir, (db) => compare(db, dir))

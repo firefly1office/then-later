@@ -14,11 +14,10 @@
 // 有几种情况不判「不可恢复」，但会在结论里提醒：这台机器核不了库、库和 JSONL 对不上（要重新迁移）、
 // 原库本来就读不了而备份逐字节原样带上了。
 // 输出只有 id、字段名和数字，不打印任何原文。不改原数据的内容（有库时 SQLite 打开原库读一遍，关库可能合并 -wal），
-// 临时目录用完即删。命令行中断时由主线程收尾，硬杀留下的目录整棵树静置满 24 小时后，下次演练再清。
+// 临时目录用完即删。命令行中断时由主线程收尾，演练和重签都会回收静置满 24 小时的残留。
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
-import { fileURLToPath } from 'node:url'
 import { isMainThread, parentPort, workerData } from 'node:worker_threads'
 import path from 'node:path'
 import * as archive from '../archive.js'
@@ -32,6 +31,7 @@ import { withdrawnIds } from '../withdrawal-plan.js'
 import { eventsWithoutRecords } from './inventory.js'
 import { badFiles, damagedLines, damagedRows, hasHalf, lostExperiences, sumLines, tellDamage, tornInStore, tornTails } from './damage.js'
 import { parseFlags } from './flags.js'
+import { cleanStaleCopies } from './temp-copies.js'
 
 // 库文件和它的旁文件：备份一般用 VACUUM INTO 重新打成一份，字节和原目录里的不同，所以按内容比；
 // 只有两边都有主库、而且按内容比过了，才把它们从逐字节比对里拿掉（只剩一个孤零零的 -wal 之类照样逐字节比）
@@ -172,34 +172,10 @@ function unverifiedRefs(rows, withdrawn) {
   return rows.flatMap((r) => (r.refsInfo || []).filter((x) => x.missing && !withdrawn.has(String(x.id)) && maybeWithdrawn(String(x.id), withdrawn)).map((x) => r.id + '→' + x.id))
 }
 
-const cliWorker = !isMainThread && process.argv[1] === fileURLToPath(import.meta.url) && Array.isArray(workerData?.restoreCheckArgs)
-
-// 写已有文件不会更新上层目录的 mtime。逐层看，链接只看它自己，不走到目标里。
-function idle(file, cutoff, stat = fs.lstatSync(file)) {
-  if (!(stat.mtimeMs <= cutoff)) return false
-  if (!stat.isDirectory() || stat.isSymbolicLink()) return true
-  return fs.readdirSync(file).every(name => idle(path.join(file, name), cutoff))
-}
-
-function cleanStale() {
-  const base = os.tmpdir()
-  const cutoff = Date.now() - 24 * 60 * 60 * 1000
-  let names
-  try { names = fs.readdirSync(base) } catch { return }
-  for (const name of names) {
-    if (!/^(?:then-later-restore-check-|whale-restore-check-)[A-Za-z0-9]{6}$/.test(name)) continue
-    try {
-      const dir = path.join(base, name)
-      const stat = fs.lstatSync(dir)
-      if (stat.isDirectory() && !stat.isSymbolicLink() && idle(dir, cutoff, stat)) {
-        fs.rmSync(dir, { recursive: true, force: true })
-      }
-    } catch { /* 看不全或删不掉，留到下次，别影响这次的结论 */ }
-  }
-}
+const cliWorker = !isMainThread && Array.isArray(workerData?.restoreCheckArgs)
 
 export function restoreCheck({ from, data = '' }) {
-  cleanStale()
+  cleanStaleCopies(from, data)
   if (!from) throw new Error('需要 --from <备份包目录>')
   const report = { ok: false, verdict: '不可恢复', from: path.resolve(from), checks: [] }
   // fatal: false 的检查没通过时不判「不可恢复」，只在结论里提醒

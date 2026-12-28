@@ -69,7 +69,7 @@ test('restoreCheck：新旧前缀只清整棵树都旧的真目录，链接不�
     import assert from 'node:assert/strict'
     import os from 'node:os'
     assert.equal(os.tmpdir(), process.env.TEMP)
-    process.on('newListener', name => assert.ok(!['SIGINT', 'SIGTERM', 'SIGBREAK'].includes(name)))
+    process.on('newListener', name => assert.ok(!['SIGINT', 'SIGTERM', 'SIGBREAK', 'SIGHUP'].includes(name)))
     const { restoreCheck } = await import('./packages/core/lib/ops/restore-check.js')
     assert.ok(restoreCheck({ from: process.argv[1] }).ok)
   `, dir], options)
@@ -77,6 +77,46 @@ test('restoreCheck：新旧前缀只清整棵树都旧的真目录，链接不�
   assert.equal(fs.readFileSync(note, 'utf8'), '保留')
   assert.deepEqual(fs.readdirSync(tmp).sort(), keep.sort())
 })
+
+test('工作线程的 argv[1] 变了也要输出验包结论', t => {
+  const { base, dir, options } = fixture(t)
+  const preload = path.join(base, 'argv.cjs')
+  // Node 启动工作线程时可能在预加载之后才填入脚本路径。
+  fs.writeFileSync(preload, `
+    if (!require('node:worker_threads').isMainThread) {
+      Object.defineProperty(process.argv, 1, { get: () => 'alias.js', set() {} })
+    }
+  `)
+  const r = spawnSync(process.execPath, ['--require', preload, ...cli, '--from', dir], options)
+  assert.equal(r.status, 0, r.stderr)
+  assert.ok(r.stdout, '验包退出 0 却没有输出')
+  assert.equal(JSON.parse(r.stdout).ok, true)
+})
+
+for (const command of ['restore-check', 'resign-storage']) {
+  test(command + '：开始时清理演练和重签的旧副本，保留仍在写的库', t => {
+    const { tmp, base, options } = fixture(t)
+    const resign = 'then-later-resign-storage-'
+    const active = resign + 'Active'
+    const keep = [active, resign + 'short', 'whale-resign-storage-1234567']
+    for (const name of [prefix + 'Tmp123', legacy + 'Tmp123', resign + 'Tmp123', 'whale-resign-storage-Tmp123', ...keep]) {
+      const dir = path.join(tmp, name)
+      fs.mkdirSync(dir)
+      const file = path.join(dir, 'memory.sqlite')
+      fs.writeFileSync(file, '虚构的正文')
+      if (name !== active) age(file)
+      age(dir)
+    }
+    // 即使缺库、缺包或 Node 没有 SQLite，也应先回收残留，原来的错误照报。
+    const missing = path.join(base, 'missing')
+    const args = command === 'restore-check' ? ['--from', missing] : [missing]
+    const r = spawnSync(process.execPath, [cli[0], command, ...args], options)
+    assert.equal(r.status, 1, r.stderr)
+    if (command === 'restore-check') assert.equal(JSON.parse(r.stdout).ok, false)
+    else assert.match(r.stderr, /memory\.sqlite|node:sqlite/)
+    assert.deepEqual(fs.readdirSync(tmp).sort(), keep.sort())
+  })
+}
 
 test('清残留失败不影响本次结论，坏包提前返回也清残留', t => {
   const { tmp, base, dir, options } = fixture(t)
@@ -154,14 +194,14 @@ async function interrupt(t, entry, signal, code, emit = false) {
   }
 }
 
-for (const [signal, code, entry] of [['SIGINT', 130, cli], ['SIGTERM', 143, tool]]) {
+for (const [signal, code, entry] of [['SIGINT', 130, cli], ['SIGTERM', 143, tool], ['SIGHUP', 129, cli]]) {
   test('演练中收到 ' + signal + '，清掉原文再退出 ' + code, {
     skip: windows && 'Windows 的 child.kill 直接终止进程，不投递控制台信号'
   }, t => interrupt(t, entry, signal, code))
 }
 if (windows) {
-  // Node 没有向子进程发送 Ctrl+Break 的接口。这里只模拟事件投递，演练、阻塞和清理都是真的。
-  for (const [signal, code, entry] of [['SIGBREAK', 149, cli], ['SIGINT', 130, tool], ['SIGTERM', 143, cli]]) {
+  // Windows 的 child.kill 不能模拟关掉终端窗口或 Ctrl+Break。只模拟事件投递，演练、阻塞和清理都是真的。
+  for (const [signal, code, entry] of [['SIGBREAK', 149, cli], ['SIGINT', 130, tool], ['SIGTERM', 143, cli], ['SIGHUP', 129, tool]]) {
     test('Windows 子进程模拟 ' + signal + ' 事件，清掉原文再退出 ' + code, t => interrupt(t, entry, signal, code, true))
   }
 }

@@ -17,7 +17,7 @@ export async function runCli(argv) {
       tmp = path.join(os.tmpdir(), name)
     }
   })
-  const signals = ['SIGINT', 'SIGTERM']
+  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP']
   if (process.platform === 'win32') signals.push('SIGBREAK')
   function stop(signal) {
     if (interrupted) return
