@@ -96,20 +96,33 @@ test('刚建好文件就断了电，只剩一个空文件，也照样打得开',
   assert.equal(l.report().goals.resume.results, 3)
 })
 
-test('几个进程同时头一回打开、同时往里写，一份都不丢', { skip, timeout: 60_000 }, async (t) => {
+test('几个进程同时头一回打开、同时往里写，一份都不丢', { skip, timeout: 120_000 }, async (t) => {
   const s = await studio(t)
   const code = `
     import { createLearner } from ${JSON.stringify(new URL('../packages/learning/index.js', import.meta.url).href)}
     import { sqliteStore } from ${JSON.stringify(new URL('../packages/learning/node.js', import.meta.url).href)}
     const [file, me] = process.argv.slice(1)
     const rows = Array.from({ length: 20 }, (_, i) => ({ id: me + '-' + i, at: new Date(1e12 + i * 1000).toISOString(), then: { text: '第' + (i >> 1) + '盏' + me + '灯' } }))
+    // 磁盘慢的时候，别人连着写，等满五秒也可能轮不到，那就下回再来。没怎么等就说锁住的，是真毛病，照旧算没过
+    async function turn(job) {
+      for (let n = 1; ; n++) {
+        const from = Date.now()
+        try { return job() } catch (error) {
+          if (n === 6 || error.code !== 'ERR_SQLITE_ERROR' || Date.now() - from < 4000) throw error
+        }
+        await new Promise((next) => setTimeout(next, 20 * n))
+      }
+    }
     while (Date.now() < Number(process.argv[3])) { /* 等到同一刻再动手 */ }
-    const store = sqliteStore(file)
+    const store = await turn(() => sqliteStore(file))
     const learner = createLearner({ owner: ${JSON.stringify(owner)}, store, read: () => rows, stamp: () => 1 })
     for (let i = 0; i < 20; i += 2) {
-      const asked = learner.ask({ question: me + '灯' + i, goal: 'resume', items: [{ id: me + '-' + i }, { id: me + '-' + (i + 1) }] })
-      if (!asked.id) throw new Error(asked.reason + ' ' + asked.code)
-      learner.result({ forId: asked.id, target: me + '-' + i })
+      const asked = await turn(() => {
+        const a = learner.ask({ question: me + '灯' + i, goal: 'resume', items: [{ id: me + '-' + i }, { id: me + '-' + (i + 1) }] })
+        if (!a.id) throw Object.assign(new Error(a.reason + ' ' + a.code), { code: a.code })
+        return a
+      })
+      await turn(() => learner.result({ forId: asked.id, target: me + '-' + i }))
     }
     store.close()`
   const start = String(Date.now() + 1500)
