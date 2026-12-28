@@ -6,6 +6,109 @@ import { once } from 'node:events'
 import { addExperience, loadAll, setSealed } from '../packages/core/lib/self-experience.js'
 import { openDatabase, sqliteAvailable, writeSources, sourceVersions } from '../packages/core/lib/sqlite-store.js'
 import { arena, waitFor } from './_contend.mjs'
+import { tmpDir, safeRemove } from './_safety.mjs'
+import { checkSealStorage } from '../packages/core/lib/seal-storage.js'
+
+// 让写连接保持打开，避免只读连接自己创建 WAL 也改变版本键。
+function fixture(t) {
+  const dir = tmpDir('seal-check-')
+  let db
+  t.after(() => {
+    db?.close()
+    safeRemove(dir)
+  })
+  const { id } = addExperience(dir, { text: '虚构渡船' })
+  db = openDatabase(dir, { create: true })
+  const log = path.join(dir, 'seal-events.jsonl')
+  const seal = JSON.stringify({ id, action: 'seal' })
+  function close() {
+    db.close()
+    db = null
+  }
+  return { dir, db, log, seal, id, close }
+}
+
+function onSealQuery(t, during) {
+  const { DatabaseSync } = process.getBuiltinModule('node:sqlite')
+  const prepare = DatabaseSync.prototype.prepare
+  let reads = 0
+  t.mock.method(DatabaseSync.prototype, 'prepare', function (sql, ...args) {
+    if (sql.includes("kind = 'seal'")) during(++reads)
+    return prepare.call(this, sql, ...args)
+  })
+  return () => reads
+}
+
+test('封存核对中连变三次，第四次读到最新封存，只缓存稳定结果', { skip: !sqliteAvailable() }, (t) => {
+  const { dir, log, seal } = fixture(t)
+  const reads = onSealQuery(t, (n) => {
+    if (n <= 3) fs.appendFileSync(log, n === 3 ? seal + '\n' : '\n')
+  })
+  assert.deepEqual(loadAll(dir), [])
+  assert.equal(checkSealStorage(dir).jsonl.length, 1)
+  assert.equal(reads(), 4)
+})
+
+test('封存核对中一直变，半秒内报 STORE_BUSY，不缓存未核成的结果', { skip: !sqliteAvailable() }, (t) => {
+  const { dir, log } = fixture(t)
+  let changing = true
+  const reads = onSealQuery(t, () => {
+    if (changing) fs.appendFileSync(log, '\n')
+  })
+  const start = performance.now()
+  assert.throws(() => loadAll(dir), { code: 'STORE_BUSY', message: /记忆库正忙.*请稍后重试/ })
+  assert.ok(performance.now() - start < 500)
+  const attempts = reads()
+  assert.ok(attempts > 3 && attempts <= 8)
+  changing = false
+  assert.equal(loadAll(dir).length, 1)
+  assert.equal(reads(), attempts + 1)
+})
+
+for (const closed of [false, true]) {
+  test(`封存历史真分叉，写连接${closed ? '已关闭' : '仍打开'}，完整重读一次就拒读`, { skip: !sqliteAvailable() }, (t) => {
+    const { dir, db, log, seal, id, close } = fixture(t)
+    db.prepare("INSERT INTO events (kind, json) VALUES ('seal', ?)").run(seal)
+    fs.writeFileSync(log, JSON.stringify({ id, action: 'unseal' }) + '\n')
+    if (closed) close() // 首次只读打开可能创建 WAL，这次也算一次核对。
+    const reads = onSealQuery(t, () => {})
+    assert.throws(() => loadAll(dir), { code: 'STORAGE_SEAL_DIVERGED', relation: 'diverged' })
+    assert.equal(reads(), 2)
+  })
+}
+
+test('封存核对本身耗尽重试时间，不再开下一轮', { skip: !sqliteAvailable() }, (t) => {
+  const { dir, log } = fixture(t)
+  let now = 0
+  t.mock.method(performance, 'now', () => now)
+  const reads = onSealQuery(t, () => {
+    fs.appendFileSync(log, '\n')
+    now += 250
+  })
+  assert.throws(() => checkSealStorage(dir), { code: 'STORE_BUSY' })
+  assert.equal(reads(), 2)
+})
+
+test('库里的封存行损坏，核对期间日志也在变，仍按坏行拒读', { skip: !sqliteAvailable() }, (t) => {
+  const { dir, db, log } = fixture(t)
+  db.exec("INSERT INTO events (kind, json) VALUES ('seal', '{}')")
+  const reads = onSealQuery(t, () => fs.appendFileSync(log, '\n'))
+  assert.throws(() => loadAll(dir), { code: 'STORAGE_SEAL_UNVERIFIABLE', storeBad: 1 })
+  assert.equal(reads(), 2)
+})
+
+test('SQLite 忙或查询失败仍只试两次，不加等待', { skip: !sqliteAvailable() }, (t) => {
+  const { dir } = fixture(t)
+  let errcode = 261 // SQLITE_BUSY_RECOVERY
+  const reads = onSealQuery(t, () => { throw Object.assign(new Error('查询失败'), { errcode }) })
+  const wait = t.mock.method(Atomics, 'wait')
+  assert.throws(() => loadAll(dir), { code: 'STORE_BUSY' })
+  assert.equal(reads(), 2)
+  errcode = 11 // SQLITE_CORRUPT
+  assert.throws(() => loadAll(dir), { code: 'STORAGE_SEAL_UNVERIFIABLE', message: /查询失败/ })
+  assert.equal(reads(), 4)
+  assert.equal(wait.mock.callCount(), 0)
+})
 
 test('另一进程短暂占用 SQLite 时，等到能核对封存历史再读', { skip: !sqliteAvailable() }, async (t) => {
   const { root, start } = arena(t)

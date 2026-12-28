@@ -84,9 +84,9 @@ recall(dir, '海边', { backend: 'sqlite', limit: 3 })
 
 目录里既没有库、也没有任何 JSONL 数据时，如实返回空数组。读路径不会顺手建库。sqlite 的新鲜度核对、读记录、读事件在同一个只读事务里完成。
 
-默认读取 JSONL 时，若目录里有 SQLite，核对封存历史会短暂等待数据库解锁。仍然忙时抛 `STORE_BUSY`，请稍后重试。核对失败时不返回正文。
+默认读取 JSONL 时，若目录里有 SQLite，核对封存历史会短暂等待数据库解锁。核对期间如果库或封存日志有变化，会从头重试。若数据库仍然忙，或者库、封存日志一直在变，就抛 `STORE_BUSY`，请稍后重试。核对失败时不返回正文。
 
-When the JSONL reader checks seal history against SQLite, it waits briefly for a busy database. Retry later on `STORE_BUSY`. Failed checks return no text.
+When the JSONL reader checks seal history against SQLite, it waits briefly for a busy database and retries if the database or seal log changes. A persistent lock or repeated changes to either file cause `STORE_BUSY`. Try again later. Failed checks return no text.
 
 ### 默认展示的一致读
 
