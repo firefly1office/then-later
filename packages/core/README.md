@@ -88,6 +88,8 @@ npx -y then-later restore-check --from /path/to/backups/<备份包>
 npx -y then-later resign-storage /path/to/data/plugin-data/biomimetic-memory   # 搬家、恢复备份后 memory.sqlite 报 STORAGE_STALE 时用；加 --write 才重签
 ```
 
+`restore-check` 把备份导入系统临时目录。命令行收到 Ctrl+C、SIGTERM 或 Windows 的 Ctrl+Break 时，会先尝试清掉本次演练的临时目录再退出。强制结束或断电可能留下原文，等目录和里面的所有文件、子目录都满 24 小时没改动后，下次演练开始时会尝试清理。
+
 常驻进程（比如 Python）可以走本机 HTTP 服务：只听回环、必须带令牌，工具基于 MCP 完整档，不提供导入、导出、删除。令牌文件要放在数据根之外：
 
 ```sh

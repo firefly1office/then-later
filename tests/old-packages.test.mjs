@@ -122,6 +122,7 @@ installed('每个入口、每个名字，从旧包引到的都是 then-later 里
 
 // 新来的人看不到旧名字。两个新包里还写着 whale 的，每一处都在这张单子上，后面是为什么留着
 const STILL_WHALE = [
+  [/whale-restore-check-/g, '旧版恢复演练的临时目录前缀：清理被中断后留下的原文'],
   [/whale-memory-(?:export|import-journal)/g, '备份包、导入记录的格式记号：改了，旧版本就读不了新的备份'],
   [/firefly1office\/whale-memory\/schemas\//g, '记录 schema 的 $id，也是格式记号'],
   [/WHALE_DATA_DIR|WHALE_LANG|'WHALE_'|以前 WHALE_ 开头的/g, '以前的环境变量一直认'],

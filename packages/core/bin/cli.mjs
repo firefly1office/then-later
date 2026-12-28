@@ -116,7 +116,7 @@ export const COMMANDS = Object.freeze({
   },
   selftest: (args) => runMemoryCli(['doctor', ...args]),
   backup: async (args) => { (await import('../lib/ops/backup.js')).main(args) },
-  'restore-check': async (args) => { (await import('../lib/ops/restore-check.js')).main(args) },
+  'restore-check': async (args) => (await import('../lib/ops/restore-check-cli.js')).runCli(args),
   'resign-storage': async (args) => { await (await import('../lib/ops/resign-storage.js')).main(args) },
   mcp: runMcp,
   serve: runServe,

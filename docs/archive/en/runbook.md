@@ -53,6 +53,8 @@ node tools/restore-check.mjs --from "E:\鲸鲸备份\memory-backup-2026-11-16T15
 
 It will: verify the SHA-256 of every file → import into a temporary directory and read it once → compare entry by entry against the current data: `then`, later notes, recall counts, unfinished state, seals, links, chapters, drawer count. **The output contains only ids, field names and numbers, never the original text**; the temporary directory is deleted once it is done, and not one byte of the original data is touched.
 
+On Ctrl+C, SIGTERM or Ctrl+Break on Windows, the command tries to remove its temporary directory before exiting. A forced stop or power loss can leave the original text behind. Once the directory and everything in it have gone 24 hours without modification, the next drill tries to remove it at startup.
+
 | Exit code | `verdict` | Meaning |
 | --- | --- | --- |
 | 0 | restorable, and identical to the current data | good |
