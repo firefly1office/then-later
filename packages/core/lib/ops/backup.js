@@ -6,6 +6,7 @@
 //   - 备份目录不能放在数据根里面（否则备份会被当成她的数据一起导出、一起 purge）
 //   - --keep N：只保留最近 N 份；只会清理本工具自己建的 memory-backup-* 目录，别的东西一律不碰
 //   - --keep 0：一份都不删，全部留着（"万一她哪天想翻翻"）。磁盘会一直涨，自己留意空间
+//     旧备份只按目录名列在 kept 里，不校验。要核对某一份，跑 restore-check --from <备份包目录>
 //   - 轮换只删「新的这份顶得上」的旧备份：旧的里面每一条经历，新的里要么正文相同，要么有撤回记录。
 //     缺了哪条、封存对不上，或者读不出来核不了，那一份就留着，回执带 warning（主文件可能丢过，旧的里面可能有最后一份好的）
 //   - 打完再逐行看一遍：有打包之前就坏了的地方、文件末尾断了半行，照样算打好了，但说出是哪个文件、第几行，这一轮一份旧的都不删
@@ -180,6 +181,7 @@ export function backup({ data, out, keep = 7 }) {
   const ours = fs.readdirSync(outDir, { withFileTypes: true })
     .filter((e) => e.isDirectory() && !e.isSymbolicLink() && OURS.test(e.name) && e.name !== madeName)
     .flatMap((e) => {
+      if (keep === 0) return [e.name]
       try {
         return archive.verifyArchive(path.join(outDir, e.name)).format === archive.FORMAT ? [e.name] : []
       } catch { return [] }
@@ -224,8 +226,11 @@ export function backup({ data, out, keep = 7 }) {
       ? '该轮换掉的旧备份里，有 ' + spared + ' 份没删：里面有这一份没有、也没撤回过的经历，或者读不出来、核不了。经历可能丢过，也可能是你换过记忆目录的内容。先跑一次体检，确认没丢再自己删它们。（' + spared + ' older backup(s) were kept: they hold experiences that are neither in this backup nor withdrawn, or they could not be checked）'
       : ''
   if (places) {
-    warning += ' 这一份里有坏了的地方，打包之前就这样了：' + places + '。这一轮旧备份一份都没删，更早的那几份里可能还是好的，先到那里找。修好以前，旧备份会一直留着。备份里、库里都找不到好的，就停掉写入，把那一行抄出来留着，再从文件里整行删掉（设置、回执这类整个文件坏了的，挪到别处），下一次就接着轮换。tombstones.jsonl、seal-events.jsonl 的坏行别删：删了就忘了撤回过谁、封过谁。'
-      + '（Damaged before this backup was made: ' + places + '. All older backups were kept: look for intact copies there. Rotation resumes once this is repaired. If no backup and no database has a good copy, stop all writers, save that line elsewhere, and delete the whole line from the file; if a whole file such as the settings or the receipt is damaged, move it away. Do not delete bad lines from tombstones.jsonl or seal-events.jsonl: the library would forget what was withdrawn or sealed.）'
+    warning += ' 这一份里有坏了的地方，打包之前就这样了：' + places + '。这一轮旧备份一份都没删，更早的那几份里可能还是好的，先到那里找。' + (keep ? '修好以前，旧备份会一直留着。' : '')
+      + '备份里、库里都找不到好的，就停掉写入，把那一行抄出来留着，再从文件里整行删掉（设置、回执这类整个文件坏了的，挪到别处）' + (keep ? '，下一次就接着轮换' : '')
+      + '。tombstones.jsonl、seal-events.jsonl 的坏行别删：删了就忘了撤回过谁、封过谁。'
+      + '（Damaged before this backup was made: ' + places + '. All older backups were kept: look for intact copies there.' + (keep ? ' Rotation resumes once this is repaired.' : '')
+      + ' If no backup and no database has a good copy, stop all writers, save that line elsewhere, and delete the whole line from the file; if a whole file such as the settings or the receipt is damaged, move it away. Do not delete bad lines from tombstones.jsonl or seal-events.jsonl: the library would forget what was withdrawn or sealed.）'
   }
   if (torn.length) {
     warning += ' ' + torn.join('、') + ' 末尾断了半行，' + (places ? '' : '这一轮旧备份一份都没删。') + '先看更早的备份里这个文件：那里更长，或者有这一行的整行，就是被截短了，从那一份找回来，别删；都没有，才是没存成。怎么处理，跑 then-later restore-check --from <这一份>，看「文件末尾」。'
@@ -245,7 +250,7 @@ export function main(argv) {
   try {
     const args = parseFlags(argv, { values: ['data', 'out', 'keep'], switches: ['json'] })   // 输出本来就是 JSON，写不写 --json 都一样
     if (args.help) {
-      console.log('用法：then-later backup --data <数据根目录> --out <备份目录> [--keep 7]\n每次都会真打一份；超过 --keep 份的旧备份会删掉，--keep 0 一份都不删。')
+      console.log('用法：then-later backup --data <数据根目录> --out <备份目录> [--keep 7]\n每次都会真打一份；超过 --keep 份的旧备份会删掉，--keep 0 一份都不删，旧备份只按名字列，不校验。要核对某一份，跑 restore-check --from <备份包目录>。')
       return 0
     }
     console.log(JSON.stringify(backup({ data: args.data || envDataDir() || '', out: args.out, keep: Number(args.keep ?? 7) }), null, 2))
