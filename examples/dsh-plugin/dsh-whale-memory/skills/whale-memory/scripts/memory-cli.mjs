@@ -145,8 +145,8 @@ function doDoctor() {
       const r = fn()
       checks.push({ name, ok: Boolean(r.ok), detail: String(r.detail || '') })
     } catch (e) {
-      // 库自己抛的只有中文；英文时换成跟别的命令一样的报错「English（中文）」
-      checks.push({ name, ok: false, detail: LANG === 'en' ? writeFailure(e).error : String((e && e.message) || e) })
+      // 数据有坏行时库抛的只有中文，英文时换成跟别的命令一样的「English（中文）」；别的错照原话，里头有路径和原因
+      checks.push({ name, ok: false, detail: LANG === 'en' && Number.isSafeInteger(e?.bad) ? writeFailure(e).error : String((e && e.message) || e) })
     }
   }
 

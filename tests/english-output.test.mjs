@@ -234,6 +234,16 @@ test('命令行：库里有坏行时，英文体检给「English（中文）」�
   }
 })
 
+test('命令行：不是数据坏了的错，英文体检照原话说，路径和原因都在', (t) => {
+  const { data } = library(t)
+  const nowhere = path.join(data, 'nowhere')
+  const r = spawnSync(process.execPath, [cli, 'doctor', '--data', data, '--lang', 'en'], { encoding: 'utf8', env: { ...process.env, TEMP: nowhere, TMP: nowhere, TMPDIR: nowhere } })
+  assert.equal(r.status, 1, r.stdout + r.stderr)
+  const details = JSON.parse(r.stdout).checks.filter((c) => !c.ok).map((c) => c.detail)
+  assert.ok(details.some((d) => /ENOENT.*nowhere/.test(d)), details.join('\n'))
+  for (const detail of details) assert.doesNotMatch(detail, /^Operation failed/)
+})
+
 test('命令行：zh 开头的都当中文，跟 MCP 一样；别的当英文', (t) => {
   const { data } = library(t)
   const recapOf = (args, env = {}) => {
