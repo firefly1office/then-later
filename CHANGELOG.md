@@ -2,7 +2,7 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [0.50.0] - 2026-12-28
+## [0.50.0] - 2026-12-29
 
 主要是修毛病，照常升级，记忆库不用迁移。选了英文的，回顾、书和 MCP 工具的参数说明现在都是英文；没弄完的事攒多了，旧的也会轮到。另加了一个搜索选项，还在试，默认关着；不开，搜索结果跟以前一样。
 
@@ -10,18 +10,20 @@ English: mostly fixes. Upgrade as usual; nothing has to be migrated. With Englis
 
 ### Fixed — 选了英文还拿到中文
 
-- **选了英文，回顾、书、`memory` 和 `selftest` 的结果、自动递给模型的那几句，还有 MCP 工具的标题和参数说明，出来仍是中文。**现在用 `--lang en` 或者 `THEN_LATER_LANG=en`，这些整段都是英文；记下的内容一字不动。没指定过语言的，跟着系统语言走：英文系统升级后，这些会从中文变成英文，想留中文就加 `--lang zh`。
+- **选了英文，回顾、书、`memory` 和 `selftest` 的结果、自动递给模型的那几句，还有 MCP 工具的标题和参数说明，出来仍是中文。**现在用 `--lang en` 或者 `THEN_LATER_LANG=en`，这些整段都是英文；已经记下的一字不动。
+- 没指定过语言的，跟着系统语言走：英文系统升级后，上面这些会从中文变成英文，`settings`、`prompt`、`read`、`purge` 的提示，还有改设置、回退提示词时自动记下的那句也一样。想留中文，加 `--lang zh`，或者设 `THEN_LATER_LANG=zh`。
+- 命令行的 `--lang zh-CN` 以前当成英文，现在跟 MCP 一样当中文。
 - 直接调库的，`renderRecap`、`renderBook`、`surface`、`createActiveMemory`、`selfMemory.renderBlock`、`selfSettings.save`、`selfPrompt.save` 和 `selfPrompt.revert` 都可以传 `lang: 'en'`。不传跟以前一样，还是中文。
 
 ### Changed — 没弄完的事
 
-- **没弄完的事超过两件，醒来只看得到最新两件，旧的再也轮不到。**现在一格给最新的，另一格从更早的里头按日期一天换一件，同一天看几次都一样；后面写明还有几件没列。不到三件的，跟以前一样。
+- **没弄完的事超过两件，醒来只看得到最新两件，旧的再也轮不到。**现在一格给最新的，另一格从更早的里头按日期一天换一件，同一天看几次都一样；后面写明还有几件没列。中间添了新的、或者弄完了几件，可能连着两天是同一件。不到三件的，跟以前一样。
 - 回顾照旧列最新五件，多出来的会写明还有几件没列，数据里是 `stillOpenMore`。
 
 ### Fixed — 说得不对的地方
 
 - 当时没写想法、后来才补了一句的，以前写成「你当时想「」」。现在写「你当时没写想法」。
-- `evidencePolicy.query` 碰到两条值不同、又没标谁取代谁的记录，以前说「只有一条记录，未发现后续」。现在照实说另有几条不同的，把它们一起放进 `evidence`，并带上 `conflict: true`。答案仍取最近的一条。
+- `evidencePolicy.query` 碰到两条值不同、又没标谁取代谁的记录，以前说「只有一条记录，未发现后续」。现在照实说另有几条不同的，把它们一起放进 `evidence`，并带上 `conflict: true`。答案仍取最近的一条。`evidenceFromExperience.ask` 用的是同一个函数，也一样。
 - 设置存上了，这次改动却没能写成一件经历，以前不出声。现在 `settings set` 和 `selfSettings.save` 的结果里会带上 `experienceNotWritten`，写明原因。
 - 记录里带着宿主写的会话键 `chatKey`，库照常读，拿 `schemas/record.v1.json` 校验却不合格。现在 schema 认它，可写可不写。
 - `tools/her-self-facts.mjs` 会把模型编的原话也收进待确认。现在原话在来源里找不到的不收，并说明丢了几条。核原话的函数单独放出来了：`factJudge.quoteFoundIn`。
@@ -38,9 +40,9 @@ English, in short: with `limitByOrigin: true`, `searchMemory` counts sources ins
 
 ### Known limits — 还没解决
 
-- 还没有英文的：三个程序的 `--help` 和启动时那行提示，`then-later doctor` 和 `restore-check` 的结果，`backup` 和 `resign-storage` 的用法说明，本机服务的 `/v1/doctor`。
+- 还没有英文的：三个程序的 `--help` 和启动时那行提示，`then-later doctor` 和 `restore-check` 的结果和用法说明，`backup` 的用法说明，子命令写错时 `then-later` 回的那句，直接调库时 `selfSettings` 返回的 `note`，本机服务的 `/v1/doctor`。
 
-English, in short: `--lang en` now covers the recap, the book, `memory`, `selftest`, the lines handed to the model, and MCP tool titles and parameter descriptions; library callers can pass `lang: 'en'`, and leaving it out still gives Chinese. If you never chose a language, the programs follow the system language, so on an English system these outputs change from Chinese to English after the upgrade; pass `--lang zh` to keep Chinese. With three or more unfinished things, the waking passage shows the latest one plus an older one that changes daily, and says how many are not listed; the recap also says how many it left out. A view you wrote down only later is no longer shown with an empty earlier thought. `evidencePolicy.query` reports undecided differing records with `conflict: true` and includes them in `evidence`; the answer is still the latest. A settings change that could not be recorded as an experience is reported in `experienceNotWritten`. The record schema accepts a host's `chatKey`. Still Chinese only: the three `--help` pages and startup lines, the results of `then-later doctor` and `restore-check`, the usage text of `backup` and `resign-storage`, and `/v1/doctor`.
+English, in short: `--lang en` now covers the recap, the book, `memory`, `selftest`, the lines handed to the model, and MCP tool titles and parameter descriptions; library callers can pass `lang: 'en'`, and leaving it out still gives Chinese. If you never chose a language, the programs follow the system language, so on an English system these outputs change from Chinese to English after the upgrade, along with the messages of `settings`, `prompt`, `read` and `purge` and the sentence stored when a setting is changed or a prompt is reverted; pass `--lang zh` or set `THEN_LATER_LANG=zh` to keep Chinese. On the command line, `--lang zh-CN` now counts as Chinese, as it already did over MCP. With three or more unfinished things, the waking passage shows the latest one plus an older one that changes daily, and says how many are not listed (when things are added or finished in between, the same one may show two days running); the recap also says how many it left out. A view you wrote down only later is no longer shown with an empty earlier thought. `evidencePolicy.query` reports undecided differing records with `conflict: true` and includes them in `evidence`; the answer is still the latest. `evidenceFromExperience.ask` uses the same function and does the same. A settings change that could not be recorded as an experience is reported in `experienceNotWritten`. The record schema accepts a host's `chatKey`. Still Chinese only: the three `--help` pages and startup lines, the results and usage text of `then-later doctor` and `restore-check`, the usage text of `backup`, the reply to an unknown `then-later` subcommand, the `note` that `selfSettings` returns in the library, and `/v1/doctor`.
 
 ## [0.49.1] - 2026-12-27
 

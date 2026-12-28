@@ -213,3 +213,40 @@ test('命令行：--lang en 时，每个命令交回的文字都是英文', (t) 
   assert.equal(run('read').pending.items.length, 1)
   run('purge', '--yes', 'true')
 })
+
+test('命令行：库里有坏行时，英文体检给「English（中文）」，中文体检照旧', (t) => {
+  for (const [file, zh] of [['self-experience.jsonl', /经历文件有 1 行无法解析/], ['seal-events.jsonl', /封存日志有 1 行无法解析/], ['tombstones.jsonl', /墓碑文件有 1 行无法解析/]]) {
+    const data = tmpDir('english-output-'); t.after(() => safeRemove(data))
+    const mem = path.join(data, 'plugin-data', 'biomimetic-memory')
+    exp.addExperience(mem, { text: 'one good line' })
+    fs.appendFileSync(path.join(mem, file), '{broken\n')
+    const failed = (lang) => {
+      const r = spawnSync(process.execPath, [cli, 'doctor', '--data', data, '--lang', lang], { encoding: 'utf8' })
+      assert.equal(r.status, 1, file + r.stdout + r.stderr)
+      return JSON.parse(r.stdout).checks.filter((c) => !c.ok).map((c) => c.detail)
+    }
+    const en = failed('en'), cn = failed('zh')
+    assert.ok(en.length > 0 && en.length === cn.length, file)
+    const both = /^Invalid data rows: 1\. Run then-later doctor\.（.*） [A-Z_]+$/
+    for (const detail of en) assert.ok(both.test(detail) || !CHINESE.test(detail), file + '：' + detail)
+    assert.ok(en.some((detail) => both.test(detail)), file)
+    assert.ok(cn.some((detail) => zh.test(detail)), file)
+  }
+})
+
+test('命令行：zh 开头的都当中文，跟 MCP 一样；别的当英文', (t) => {
+  const { data } = library(t)
+  const recapOf = (args, env = {}) => {
+    const r = spawnSync(process.execPath, [cli, 'recap', '--data', data, ...args], { encoding: 'utf8', env: { ...process.env, THEN_LATER_LANG: '', WHALE_LANG: '', LC_ALL: 'en_US.UTF-8', ...env } })
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    return /这几天/.test(r.stdout) ? 'zh' : 'en'
+  }
+  for (const lang of ['zh', 'zh-CN', 'zh_TW', 'ZH']) {
+    assert.equal(recapOf(['--lang', lang]), 'zh', lang)
+    assert.equal(recapOf([], { THEN_LATER_LANG: lang }), 'zh', lang)
+  }
+  assert.equal(recapOf([], { LC_ALL: 'zh_CN.UTF-8' }), 'zh')
+  assert.equal(recapOf(['--lang', 'en'], { THEN_LATER_LANG: 'zh' }), 'en')
+  assert.equal(recapOf(['--lang', 'fr']), 'en')
+  assert.equal(recapOf([]), 'en')
+})

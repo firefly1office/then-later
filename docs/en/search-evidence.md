@@ -85,6 +85,7 @@ const result = searchMemory(dir, 'where is the rehearsal', { allows, lang: 'en',
 - Records from one source get the same `rank` and take one place together. The places they free go to other sources.
 - **As long as the characters allow, everything that made the list before is still there. That does not mean every repeat comes back.** The library cannot tell a repeat from a correction, so it does not drop any for you. Each source also brings its most recent matching record. More groups than `limit` may come back; `rank` never exceeds `limit`.
 - When characters run short, groups go in by rank: each source first gets its best match and its most recent one, other repeats come last, and whatever does not fit is skipped. Something that used to fit may then be left out, and `rank` may skip numbers.
+- The few entries attached to each group are picked again under the new ranks, so they may differ from what you get with the option off.
 
 What it does not help with: repeats written without `refs` (the library does not guess); a correction that itself cites the original, which counts as the same source and is brought in only when it is that source's best match or its most recent one; and programs that use `refs` to chain a conversation line by line, where the whole chain counts as one source. **It only changes what makes the list, not which record is right.** To work out what holds now, use `current` above. This part is available from the library only, not through MCP.
 

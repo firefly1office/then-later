@@ -145,7 +145,8 @@ function doDoctor() {
       const r = fn()
       checks.push({ name, ok: Boolean(r.ok), detail: String(r.detail || '') })
     } catch (e) {
-      checks.push({ name, ok: false, detail: String((e && e.message) || e) })
+      // 库自己抛的只有中文；英文时换成跟别的命令一样的报错「English（中文）」
+      checks.push({ name, ok: false, detail: LANG === 'en' ? writeFailure(e).error : String((e && e.message) || e) })
     }
   }
 
@@ -309,7 +310,8 @@ else try {
     throw new Error('Data root not found: ' + DATA + '（数据根目录不存在：' + DATA + '）')
   }
   // 输出语言（库和命令行自己写的话）：--lang en|zh；不给就看 THEN_LATER_LANG，再看系统语言
-  LANG = (arg('lang', '') || readEnv('LANG') || (/^zh/i.test(String(process.env.LC_ALL || process.env.LANG || Intl.DateTimeFormat().resolvedOptions().locale || '')) ? 'zh' : 'en')) === 'zh' ? 'zh' : 'en'
+  // zh 开头的都算中文（zh-CN、zh_TW），跟 mcp.mjs 一样
+  LANG = /^zh/i.test(String(arg('lang', '') || readEnv('LANG') || process.env.LC_ALL || process.env.LANG || Intl.DateTimeFormat().resolvedOptions().locale || '')) ? 'zh' : 'en'
   MEM_DIR = path.join(DATA, 'plugin-data', 'biomimetic-memory')
   if (cmd === 'write') {
     const text = arg('text')

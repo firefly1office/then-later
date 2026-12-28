@@ -23,7 +23,7 @@ CLI 把结果以 JSON 打到 stdout，这里解析成 dict。
     mem.seal(made['id'], note='先不提这件事')
 
 环境变量（都可选）：``THEN_LATER_CLI`` 指到 ``memory-cli.mjs``；``THEN_LATER_NODE`` 指到 node 可执行文件；
-``THEN_LATER_LANG`` 给 ``zh`` / ``en``（只影响标签，不改数据）。
+``THEN_LATER_LANG`` 给 ``zh`` / ``en``（管库自己写的字：标签、说明，还有改设置、回退提示词时自动记下的那句；已经记下的不动）。
 
 只依赖 CPython 3.8+ 标准库（subprocess / json / shutil / os / pathlib / typing）。
 """
