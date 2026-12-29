@@ -1,6 +1,6 @@
 {
   "name": "whale-drafts",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "description": "Append-only drafts for an AI companion: immutable revisions, baseRevision conflict check, idempotent replay, as-of reads.",
   "license": "MIT",

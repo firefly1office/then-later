@@ -23,8 +23,14 @@ function fail(code, extra = {}) {
   return { ok: false, code, ...extra }
 }
 
+// 会话号和作品号常常就是数字，当文字收。对象、布尔值和大到写不准的整数转成文字会把不同的东西混成一个，不收。
+function keyText(value) {
+  if (typeof value === 'string') return value.trim()
+  return Number.isSafeInteger(value) || typeof value === 'bigint' ? String(value) : ''
+}
+
 function normalizeId(value) {
-  const id = String(value ?? '').trim()
+  const id = keyText(value)
   if (!id) return ''
   if (id.length > MAX_ID_LENGTH) return ''
   // 换行、控制字符会让"一行一版"的存储结构崩掉；不允许
@@ -50,24 +56,35 @@ function byteLength(text) {
 }
 
 /** 读一份稿子的所有版本；坏行跳过并计数，但整份都读不出来时报 unreadable。 */
-function loadVersions(file) {
+function loadVersions(dir, scope, id) {
+  const file = itemFile(dir, scope, id)
   let raw = ''
   try {
-    raw = fs.readFileSync(file, 'utf8')
+    raw = fs.readFileSync(file)
   } catch (error) {
     if (error && error.code === 'ENOENT') return { ok: true, versions: [], corrupt: 0 }
     return fail('unreadable', { error })
   }
   const versions = []
+  const seen = new Set()
   let corrupt = 0
-  for (const line of raw.split('\n')) {
-    const trimmed = line.trim()
-    if (!trimmed) continue
+  const decoder = new TextDecoder('utf-8', { fatal: true })
+  for (let start = 0; start < raw.length;) {
+    const newline = raw.indexOf(10, start)
+    const end = newline < 0 ? raw.length : newline
+    const line = raw.subarray(start, end)
+    start = end + 1
     try {
+      const trimmed = decoder.decode(line).trim()
+      if (!trimmed) continue
       const row = JSON.parse(trimmed)
       if (!row || typeof row !== 'object') throw new Error('bad row')
-      if (!Number.isInteger(row.revision) || row.revision <= 0) throw new Error('bad revision')
-      if (typeof row.text !== 'string') throw new Error('bad text')
+      if (row.v !== 1 || !Number.isFinite(row.at) || typeof row.operationId !== 'string') throw new Error('bad metadata')
+      if (!Number.isSafeInteger(row.revision) || row.revision <= 0 || row.baseRevision !== row.revision - 1 ||
+          seen.has(row.revision)) throw new Error('bad revision')
+      if (typeof row.text !== 'string' || !row.text.trim() || byteLength(row.text) > MAX_TEXT_BYTES) throw new Error('bad text')
+      if (row.scopeKey !== scope || row.itemId !== id) throw new Error('mismatched draft')
+      seen.add(row.revision)
       versions.push(row)
     } catch {
       corrupt += 1
@@ -125,19 +142,24 @@ export function saveDraft(dir, {
   scopeKey = '', itemId = '', text = '', baseRevision,
   operationId = '', now = Date.now(), lockTimeoutMs = DEFAULT_LOCK_TIMEOUT_MS,
 } = {}) {
-  const scope = String(scopeKey || '').trim()
+  const scope = keyText(scopeKey)
   if (!scope) return fail('invalid_input', { field: 'scopeKey' })
   const id = normalizeId(itemId)
   if (!id) return fail('invalid_input', { field: 'itemId' })
   if (typeof text !== 'string') return fail('invalid_input', { field: 'text' })
   if (!text.trim()) return fail('invalid_input', { field: 'text', reason: 'empty' })
   if (byteLength(text) > MAX_TEXT_BYTES) return fail('text_too_large', { limit: MAX_TEXT_BYTES })
-  const base = Number(baseRevision)
-  if (!Number.isInteger(base) || base < 0) return fail('invalid_input', { field: 'baseRevision' })
+  const at = now === null ? Date.now() : now instanceof Date || (typeof now === 'string' && now.trim()) ? Number(now) : now
+  if (!Number.isFinite(at)) return fail('invalid_input', { field: 'now' })
+  // 模型填的参数里，版本号可能是文字，头一次写可能是 null。null 只当 0，已有版本时照样报冲突。
+  const base = baseRevision === null ? 0
+    : typeof baseRevision === 'string' && /^\d+$/.test(baseRevision.trim()) ? Number(baseRevision) : baseRevision
+  if (!Number.isSafeInteger(base) || base < 0) return fail('invalid_input', { field: 'baseRevision' })
 
   const file = itemFile(dir, scope, id)
   const lockPath = `${file}.lock`
-  const opId = String(operationId || '').trim()
+  const opId = keyText(operationId || '')
+  if (operationId && !opId && typeof operationId !== 'string') return fail('invalid_input', { field: 'operationId' })
 
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true })
@@ -147,7 +169,7 @@ export function saveDraft(dir, {
 
   try {
     return withFileLock(lockPath, () => {
-      const loaded = loadVersions(file)
+      const loaded = loadVersions(dir, scope, id)
       if (!loaded.ok) return loaded
       const { versions } = loaded
       const currentRevision = versions.length ? versions[versions.length - 1].revision : 0
@@ -166,7 +188,6 @@ export function saveDraft(dir, {
       if (base !== currentRevision) return fail('conflict', { itemId: id, currentRevision })
       if (versions.length >= MAX_VERSIONS_PER_ITEM) return fail('version_limit', { limit: MAX_VERSIONS_PER_ITEM })
 
-      const at = Number.isFinite(Number(now)) ? Number(now) : Date.now()
       const row = {
         v: 1, scopeKey: scope, itemId: id,
         revision: currentRevision + 1, baseRevision: base,
@@ -189,15 +210,13 @@ export function saveDraft(dir, {
  * （这是调用方时钟的问题，不在本模块里修正）。
  */
 export function readDraft(dir, { scopeKey = '', itemId = '', revision, asOf } = {}) {
-  const scope = String(scopeKey || '').trim()
+  const scope = keyText(scopeKey)
   if (!scope) return fail('invalid_input', { field: 'scopeKey' })
   const id = normalizeId(itemId)
   if (!id) return fail('invalid_input', { field: 'itemId' })
-  const loaded = loadVersions(itemFile(dir, scope, id))
+  const loaded = loadVersions(dir, scope, id)
   if (!loaded.ok) return loaded
   const { versions, corrupt } = loaded
-  if (!versions.length) return { ok: true, itemId: id, revision: 0, empty: true, corrupt }
-
   if (revision !== undefined && revision !== null) {
     const want = Number(revision)
     // 空稿读出来的就是 revision 0；显式要 0 时按"空"返回，而不是报找不到
@@ -213,6 +232,7 @@ export function readDraft(dir, { scopeKey = '', itemId = '', revision, asOf } = 
     if (!hit) return { ok: true, itemId: id, revision: 0, empty: true, corrupt }
     return { ok: true, itemId: id, revision: hit.revision, text: hit.text, at: hit.at, corrupt }
   }
+  if (!versions.length) return { ok: true, itemId: id, revision: 0, empty: true, corrupt }
   const latest = versions[versions.length - 1]
   return { ok: true, itemId: id, revision: latest.revision, text: latest.text, at: latest.at, corrupt }
 }
@@ -221,11 +241,11 @@ export function readDraft(dir, { scopeKey = '', itemId = '', revision, asOf } = 
  * 翻历史：从新到旧，给 revision 和字数，不给正文（正文要逐版读）。
  */
 export function listHistory(dir, { scopeKey = '', itemId = '', before, limit = 20 } = {}) {
-  const scope = String(scopeKey || '').trim()
+  const scope = keyText(scopeKey)
   if (!scope) return fail('invalid_input', { field: 'scopeKey' })
   const id = normalizeId(itemId)
   if (!id) return fail('invalid_input', { field: 'itemId' })
-  const loaded = loadVersions(itemFile(dir, scope, id))
+  const loaded = loadVersions(dir, scope, id)
   if (!loaded.ok) return loaded
   const max = Math.max(1, Math.min(200, Number(limit) || 20))
   const cursor = before === null ? NaN : Number(before)

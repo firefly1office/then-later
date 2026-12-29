@@ -1,6 +1,9 @@
+/** 会话号、作品号：文字、安全整数或 bigint。存下来、交回来的都是文字。 */
+export type DraftKey = string | number | bigint
+
 export interface SaveDraftInput {
-  scopeKey: string
-  itemId: string
+  scopeKey: DraftKey
+  itemId: DraftKey
   text: string
   baseRevision: number
   operationId?: string
@@ -55,14 +58,14 @@ export const MAX_ID_LENGTH: number
 
 export function saveDraft(dir: string, input: SaveDraftInput): SaveDraftOk | DraftFailure
 export function readDraft(dir: string, input: {
-  scopeKey: string
-  itemId: string
+  scopeKey: DraftKey
+  itemId: DraftKey
   revision?: number | null
   asOf?: number | null
 }): DraftReadOk | DraftFailure
 export function listHistory(dir: string, input: {
-  scopeKey: string
-  itemId: string
+  scopeKey: DraftKey
+  itemId: DraftKey
   before?: number | null
   limit?: number
 }): DraftHistoryOk | DraftFailure
