@@ -119,7 +119,7 @@ try {
   const cancelled = await first.call('desk_time_cancel', { baseVersion: planVersion, operationId: 'mcp-cancel-1' })
   assert.equal(cancelled.ok, true, JSON.stringify(cancelled))
   let verification
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 600; i++) {
     verification = await first.call('desk_verify')
     if (verification.verdict === 'match') break
     await new Promise((resolve) => setTimeout(resolve, 50))

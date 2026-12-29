@@ -249,12 +249,9 @@ deskTest('清空正文后，空稿和旧稿都可读，核验匹配', async (t) 
   assert.equal((await call('desk_workspace_read', { itemId, revision })).text, '旧稿')
   const status = await call('desk_status')
   assert.ok((await call('desk_time_cancel', { baseVersion: status.version, operationId: 'cancel-001' })).ok)
-  let result
-  for (let i = 0; i < 300; i++) {
-    await sleep(100)
-    result = await call('desk_verify')
-    if (!result.reasons.includes('writer_locked')) break
-  }
+  // 照说明来：先等写者退出，再核。写者刚退、时段还没收完尾的那一会儿，核验答的是「还不能下结论」。
+  for (let n = 0; n < 300 && !(await call('desk_status')).writerExited; n++) await sleep(100)
+  const result = await call('desk_verify')
   assert.deepEqual([result.verdict, result.reasons], ['match', []])
 })
 
