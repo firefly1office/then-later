@@ -50,7 +50,9 @@ test('拷走后打印的后续命令不依赖仓库目录', t => {
   fs.copyFileSync(path.join(root, 'examples/first-day/run.mjs'), run)
   fs.writeFileSync(path.join(dir, 'day.mjs'), "import fs from 'node:fs'; fs.mkdirSync(process.argv[3].slice(7) + '/plugin-data/biomimetic-memory', { recursive: true })")
   const r = spawnSync(process.execPath, [run, '--keep', 'true'], { env: { ...process.env, TEMP: dir, TMP: dir, TMPDIR: dir }, encoding: 'utf8' })
-  assert.ok(r.stdout.includes('"' + path.join(fs.realpathSync.native(dir), 'choose.mjs') + '"') && r.stdout.includes('npx --offline then-later read'), r.stdout)
+  // 系统给的临时目录可能是短名或链接，打印哪一种写法都能跑。
+  const printed = [dir, fs.realpathSync.native(dir)].some((d) => r.stdout.includes('"' + path.join(d, 'choose.mjs') + '"'))
+  assert.ok(printed && r.stdout.includes('npx --offline then-later read'), r.stdout)
 })
 test('追加后记或选择状态失败时，示例必须报错退出', t => {
   const dir = tmpDir('day-denied-')

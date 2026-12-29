@@ -23,6 +23,8 @@ const NEW = (t, name = 'whale-gate2-') => {
   return dir
 }
 const lines = (file) => fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : ''
+// 路径在 JSON 里反斜杠是双写的，照原样去找，在 Windows 上永远找不到。
+const inJson = (s) => JSON.stringify(s).slice(1, -1)
 const coded = (fn, code) => {
   try {
     const result = fn()
@@ -163,11 +165,11 @@ test('②-2.2 MCP 失败有 code，存储路径和行号不回显', (t) => {
   const result = reply.result.structuredContent
   assert.equal(result.code, 'SEAL_EVENTS_CORRUPT')
   assert.equal(result.ok, false)
-  assert.equal(JSON.stringify(result).includes(dir), false)
+  assert.equal(JSON.stringify(result).includes(inJson(dir)), false)
   assert.doesNotMatch(result.error, /line \d+|第 \d+ 行/)
 })
 
-test('②-2.2 CLI / HTTP 的错误出口带 code 且不泄露存储路径', (t) => {
+test('②-2.2 CLI / HTTP 的错误出口带 code；CLI 只在体检命令里给出目录，HTTP 不泄露存储路径', (t) => {
   const dir = NEW(t)
   const cli = path.resolve(import.meta.dirname, '../packages/core/bin/memory-cli.mjs')
   const run = spawnSync(process.execPath, [cli, 'recall', '--data', dir, '--query', 'x'], { encoding: 'utf8' })
@@ -179,13 +181,16 @@ test('②-2.2 CLI / HTTP 的错误出口带 code 且不泄露存储路径', (t) 
   assert.equal(failed.status, 1)
   const body = JSON.parse(failed.stdout)
   assert.equal(body.code, 'SEAL_EVENTS_CORRUPT')
-  assert.equal(failed.stdout.includes(dir), false)
+  // 命令行是本机的人在用，报错里有意给出能直接跑的体检命令；除了这一截，别处不带路径。
+  const doctor = inJson('then-later doctor "' + mem + '"')
+  assert.ok(failed.stdout.includes(doctor), failed.stdout)
+  assert.equal(failed.stdout.replaceAll(doctor, '').includes(inJson(dir)), false)
   assert.equal(run.status, 0)
 
   const app = createApp({ data: dir, mem, owner: false, readonly: false, lang: 'zh', token: 'gate2-token-' + 'x'.repeat(32) }, { logError: () => {} })
   const http = app.handle({ method: 'POST', url: '/v1/tools/memory_recall', headers: { host: '127.0.0.1', authorization: 'Bearer gate2-token-' + 'x'.repeat(32), 'content-type': 'application/json' }, body: '{"query":"x"}' })
   assert.equal(http.body.error.detail, 'SEAL_EVENTS_CORRUPT')
-  assert.equal(JSON.stringify(http.body).includes(dir), false)
+  assert.equal(JSON.stringify(http.body).includes(inJson(dir)), false)
 })
 
 

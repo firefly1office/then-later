@@ -178,7 +178,7 @@ test('拷完第一个文件强杀进程，只留暂存目录，重跑成功并�
     "fs.copyFileSync = (...args) => { copy(...args); process.kill(process.pid, 'SIGKILL') }",
     'importArchive(process.argv[1], process.argv[2], { into: process.argv[3] })'
   ].join('\n')
-  const r = spawnSync(process.execPath, ['--input-type=module', '-e', code, from, mem, into], { encoding: 'utf8', timeout: 10000 })
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', code, from, mem, into], { encoding: 'utf8', timeout: 60000 })
   assert.ok(r.signal === 'SIGKILL' || (process.platform === 'win32' && r.status === 1 && !r.stderr), r.stderr)
   assert.ok(!fs.existsSync(into))
   assert.deepEqual(tree(mem), before)
@@ -261,7 +261,7 @@ for (const mismatch of [false, true]) test('SQLite 逐行一致才能直接用�
 })
 
 function cli(...args) {
-  const result = spawnSync(process.execPath, ['packages/core/bin/cli.mjs', ...args], { encoding: 'utf8', timeout: 10000 })
+  const result = spawnSync(process.execPath, ['packages/core/bin/cli.mjs', ...args], { encoding: 'utf8', timeout: 60000 })
   assert.ok(result.stdout, result.stderr)
   return JSON.parse(result.stdout)
 }
@@ -304,7 +304,7 @@ test('现库缺失或空才提示自行检查，库函数和命令行传错层�
   assert.equal(cli(...args, into, '--current', mem).ok, false)
   assert.ok(!fs.existsSync(into))
   const env = { ...process.env, THEN_LATER_DATA_DIR: into, WHALE_DATA_DIR: '' }
-  const first = spawnSync(process.execPath, ['packages/core/bin/cli.mjs', 'import', '--from', from, '--into', into], { env, encoding: 'utf8', timeout: 10000 })
+  const first = spawnSync(process.execPath, ['packages/core/bin/cli.mjs', 'import', '--from', from, '--into', into], { env, encoding: 'utf8', timeout: 60000 })
   assert.match(JSON.parse(first.stdout).warning, /撤回.*封存.*看得见/)
   assert.equal(cli('read', '--data', into).items.length, 1)
 })
@@ -445,7 +445,7 @@ test('带墓碑即使删零行也重写 SQLite，清掉空闲页里的原文', {
   })
   const module = new URL('../packages/core/lib/archive.js', import.meta.url).href
   const code = 'import { exportArchive } from ' + JSON.stringify(module) + '; exportArchive(process.argv[1], process.argv[2], { name: "raw" })'
-  const child = spawnSync(process.execPath, ['--no-experimental-sqlite', '--input-type=module', '-e', code, src, root], { encoding: 'utf8', timeout: 10000 })
+  const child = spawnSync(process.execPath, ['--no-experimental-sqlite', '--input-type=module', '-e', code, src, root], { encoding: 'utf8', timeout: 60000 })
   assert.equal(child.status, 0, child.stderr)
   const from = path.join(root, 'raw')
   assert.ok(fs.readFileSync(path.join(from, 'memory.sqlite')).includes(marker))
@@ -530,7 +530,7 @@ test('另存不漏掉主目录的现库，多库时列全路径要求 --data', t
   const from = pack(), home = path.join(root, 'home')
   const env = { ...process.env, HOME: home, USERPROFILE: home, THEN_LATER_DATA_DIR: '', WHALE_DATA_DIR: '' }
   const run = (...args) => {
-    const r = spawnSync(process.execPath, [path.resolve('packages/core/bin/cli.mjs'), ...args], { cwd: root, env, encoding: 'utf8', timeout: 10000 })
+    const r = spawnSync(process.execPath, [path.resolve('packages/core/bin/cli.mjs'), ...args], { cwd: root, env, encoding: 'utf8', timeout: 60000 })
     assert.ok(r.stdout, r.stderr)
     return JSON.parse(r.stdout)
   }

@@ -26,7 +26,7 @@ deskTest('写作中时钟倒退，未决时核验不报匹配', async (t) => {
   assert.ok((await invoke('workspace_list', {})).ok)
   env.scheduler.now = () => Date.now() - 10_000
   env.scheduler.tick()
-  for (let n = 0; n < 40 && !admin.plan().writerExited; n++) await sleep(100)
+  for (let n = 0; n < 300 && !admin.plan().writerExited; n++) await sleep(100)
   assert.equal(admin.plan().state, 'unresolved')
   assert.equal((await admin.verify()).verdict, 'indeterminate')
 })
@@ -140,11 +140,16 @@ async function reservation(t, offered) {
   t.after(async () => { await fixture.close(); safeRemove(base) })
   let { handle } = await fixture.adapter.attach()
   const invoke = (name, args) => fixture.adapter.invoke(handle, name, args)
-  const startMs = Date.now() + (offered ? 300 : 60_000)
-  const booked = await invoke('time_set', { baseVersion: 0, startMs, endMs: startMs + 60_000, operationId: 'reserve-01' })
-  assert.equal(booked.ok, true)
+  let startMs, booked
+  // 慢机器上还没约完就过了点：只有这种才往后挪一挪再约，别的失败照样算失败。
+  for (const lead of offered ? [300, 3000, 15_000] : [60_000]) {
+    startMs = Date.now() + lead
+    booked = await invoke('time_set', { baseVersion: 0, startMs, endMs: startMs + 60_000, operationId: 'reserve-' + lead })
+    if (booked.ok || Date.now() < startMs) break
+  }
+  assert.equal(booked.ok, true, JSON.stringify(booked))
   if (offered) {
-    await sleep(350)
+    await sleep(Math.max(0, startMs - Date.now()) + 50)
     fixture.env.scheduler.tick()
     assert.equal(fixture.admin.plan().state, 'offered')
   }

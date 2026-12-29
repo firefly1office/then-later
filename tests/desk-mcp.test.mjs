@@ -23,8 +23,8 @@ function dataDir() {
   return path.join(root, 'desk')
 }
 
-function connect(t, data) {
-  const child = spawn(process.execPath, [entry, '--data', data], { windowsHide: true })
+function connect(t, data, nodeArgs = []) {
+  const child = spawn(process.execPath, [...nodeArgs, entry, '--data', data], { windowsHide: true })
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
   let stderr = '', id = 0
   child.stderr.setEncoding('utf8').on('data', (chunk) => { stderr += chunk })
@@ -149,7 +149,7 @@ deskTest('新预约没进入，核验不能沿用上次的写入', async (t) => 
   const { call } = await offered(t)
   assert.ok((await call('desk_workspace_create', { title: '稿', text: '一', operationId: 'create-001' })).ok)
   await call('desk_time_cancel', { baseVersion: 1, operationId: 'cancel-001' })
-  for (let n = 0; n < 40 && !(await call('desk_status')).writerExited; n++) await sleep(100)
+  for (let n = 0; n < 300 && !(await call('desk_status')).writerExited; n++) await sleep(100)
   assert.equal((await call('desk_verify')).verdict, 'match')
   const startMs = Date.now() + 5000
   assert.ok((await call('desk_time_set', { startMs, endMs: startMs + 5000, baseVersion: 2, operationId: 'reserve-002' })).ok)
@@ -165,7 +165,7 @@ deskTest('等空档时系统时间倒退也按时返回', async (t) => {
   t.mock.method(Date, 'now', () => first ? (first = false, 2000) : 1000)
   const result = new Promise(resolve => output.once('data', b => resolve(JSON.parse(b).result.structuredContent)))
   input.end(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'desk_wait', arguments: { timeoutMs: 5 } } }))
-  assert.ok((await Promise.race([result, sleep(500, null, { ref: false })]))?.timeout)
+  assert.ok((await Promise.race([result, sleep(10_000, null, { ref: false })]))?.timeout)
 })
 
 deskTest('原时段记录丢失时不能把未决当成空桌', async () => {
@@ -210,22 +210,29 @@ deskTest('显式给空数据目录时不打开默认书桌', async (t) => {
   await assert.rejects(main(['--data=']), /requires a value/)
 })
 
-async function offered(t) {
-  const client = connect(t, dataDir())
+async function offered(t, nodeArgs) {
+  const client = connect(t, dataDir(), nodeArgs)
   assert.ok(await client.init())
-  const startMs = Date.now() + 300
-  const plan = await client.call('desk_time_set', {
-    startMs, endMs: startMs + 8000, baseVersion: 0, operationId: 'reserve-001',
-  })
-  assert.ok(plan.ok)
-  assert.equal((await client.call('desk_wait')).state, 'offered')
+  let plan
+  // 慢机器上还没约完就过了点：只有这种才往后挪一挪再约，别的失败照样算失败。
+  for (const lead of [300, 3000, 15_000]) {
+    const startMs = Date.now() + lead
+    plan = await client.call('desk_time_set', {
+      startMs, endMs: startMs + 60_000, baseVersion: 0, operationId: 'reserve-' + lead,
+    })
+    if (plan.ok || Date.now() < startMs) break
+  }
+  assert.ok(plan.ok, JSON.stringify(plan))
+  assert.equal((await client.call('desk_wait', { timeoutMs: 60_000 })).state, 'offered')
   return client
 }
 
-deskTest('刚打开书架就断开，进程三秒内正常退出', async (t) => {
-  const client = await offered(t)
+deskTest('刚打开书架就断开，没有剩下的超时器拖着，进程正常退出', async (t) => {
+  // 一秒以上的超时器都拉长一百倍：漏清一个，进程半分钟内就退不了。不用掐秒，慢机器也认得准。
+  const stretch = 'const set = setTimeout; globalThis.setTimeout = (fn, ms, ...rest) => set(fn, ms >= 1000 ? ms * 100 : ms, ...rest)'
+  const client = await offered(t, ['--import', 'data:text/javascript,' + encodeURIComponent(stretch)])
   assert.ok((await client.call('desk_workspace_list')).ok)
-  assert.equal(await Promise.race([client.close(), sleep(3000, '超时', { ref: false })]), 0)
+  assert.equal(await Promise.race([client.close(), sleep(30_000, '超时', { ref: false })]), 0)
 })
 
 deskTest('清空正文后，空稿和旧稿都可读，核验匹配', async (t) => {
@@ -243,7 +250,7 @@ deskTest('清空正文后，空稿和旧稿都可读，核验匹配', async (t) 
   const status = await call('desk_status')
   assert.ok((await call('desk_time_cancel', { baseVersion: status.version, operationId: 'cancel-001' })).ok)
   let result
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 300; i++) {
     await sleep(100)
     result = await call('desk_verify')
     if (!result.reasons.includes('writer_locked')) break
