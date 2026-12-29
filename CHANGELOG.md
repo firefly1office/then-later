@@ -2,7 +2,11 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## 未发布
+## [0.50.1] - 2026-12-29
+
+修了三处毛病，照常升级，记忆库不用迁移。留下所有备份的，备份不再越攒越慢；中途停掉恢复演练，会先清掉恢复到一半的原文；别的进程正在写的时候，读的那边不再误报「封存历史核不出来」。
+
+English: three fixes. Upgrade as usual; nothing has to be migrated. With `--keep 0`, each new backup no longer gets slower as old ones pile up. Stopping a restore check partway now clears the half-restored text first. Reading while another process is writing no longer fails with a false alarm about the seal history.
 
 ### Fixed — 并发读取
 
