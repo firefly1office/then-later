@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-fTwttB4/Yvp3obi+0NEVNE+XcrxD+HVYn2ZmoYe1pis='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-AW2AiarP5sqRsBT3j+DmabySt/CpZX5jJkTfSWRv9kY='; base-uri 'none'; form-action 'none'">
 <title>先翻哪一条 · then-later-learning</title>
 <style>
 *{box-sizing:border-box}
@@ -210,6 +210,8 @@ function observe(question, rows) {
     return hits.length && scores[i] > 0 && Number.isFinite(x.at) ? [{ ...x, met, hits, score: scores[i] }] : []
   })
   const best = Math.max(0, ...kept.map((x) => x.score))
+  // 极小的正分归一化后可能舍入为零，不能再用来判断是否过半。
+  if (kept.some((x) => x.score / best < 2 ** -1022)) return []
   const times = [...new Set(kept.map((x) => x.at))].sort((a, b) => a - b)
   return kept.map((x) => ({
     id: x.id, print: x.print, hits: x.hits,
@@ -394,7 +396,16 @@ function createLearner({ owner, read, stamp, messageId, store = memoryStore(), m
     cards = new Map()
     mark = undefined
     try {
-      entries = new Map(read().filter((e) => e?.then?.text?.trim() && !e.legacy).map((e) => [e.id, e]))
+      // 标着 duplicateOf 的是同一条的副本，略过。没标、又有两条用着同一个编号的，分不清哪条是原件，只把这个编号当作看不见
+      const once = new Map()
+      const twice = new Set()
+      for (const e of read()) {
+        if (!e?.then?.text?.trim() || e.legacy || e.duplicateOf) continue
+        if (once.has(e.id)) twice.add(e.id)
+        once.set(e.id, e)
+      }
+      for (const id of twice) once.delete(id)
+      entries = once
       mark = seen
       unread = false
     } catch { unread = true /* 这回读不出来，就当一条都看不见；没记下记号，下回会再读 */ }
@@ -450,6 +461,8 @@ function createLearner({ owner, read, stamp, messageId, store = memoryStore(), m
       trim(state)
       try {
         store.save(scope, state.revision, { ...state, revision: state.revision + 1 })
+        // 后来已有六十问报过结果，这次补报的旧问题可能刚被清掉。
+        if (out.status === 'observed' && !state.asks.some((x) => x.id === out.forId)) return unknown('too-late')
         return out
       } catch (error) {
         if (error?.code !== 'WRITE_CONFLICT' || !left) throw error
@@ -462,8 +475,10 @@ function createLearner({ owner, read, stamp, messageId, store = memoryStore(), m
     const out = []
     const seen = new Set()
     for (const ask of state.asks.filter((x) => x.goal === goal && x.target).reverse()) {
-      if (seen.has(ask.key) || seen.has(ask.target) || !live(ask)) continue
+      if (!live(ask)) continue
+      const repeated = seen.has(ask.key) || seen.has(ask.target)
       seen.add(ask.key).add(ask.target)
+      if (repeated) continue
       out.unshift(ask)
       if (out.length === RECENT) break
     }
@@ -505,6 +520,7 @@ function createLearner({ owner, read, stamp, messageId, store = memoryStore(), m
         const scores = items.map((x) => x.score)
         return change((state) => {
           const at = time()
+          check(Number.isSafeInteger(at + Math.floor(within)), 'BAD_WINDOW')
           if (unread) return same('unavailable', { code: 'READ_FAILED' })
           if (!ids.every((id) => card(id) && !state.forgotten.includes(hash('forgotten', scope, id)))) return same('not-visible')
           const slate = observe(question, ids.map((id, i) => ({ ...card(id), score: scores[i] })))
@@ -522,7 +538,9 @@ function createLearner({ owner, read, stamp, messageId, store = memoryStore(), m
           return { id: ask.id, items: [items[ids.indexOf(best)], ...items.filter((x, i) => ids[i] !== best)], changed: true, reason: 'learned', basis }
         })
       } catch (error) {
-        return same('unavailable', { code: error?.code ?? 'INTERNAL' })
+        let code
+        try { code = error?.code } catch { /* 错误对象也可能读不了 */ }
+        return same('unavailable', { code: typeof code === 'string' ? code : 'INTERNAL' })
       }
     },
 
@@ -535,6 +553,7 @@ function createLearner({ owner, read, stamp, messageId, store = memoryStore(), m
       // 及时报过、后来撤回来重报的，不再看时间
       if (!ask.receipts.length && time() > ask.until) return unknown('too-late')
       if (!live(ask)) return unknown('not-visible')
+      if (!idOk(target)) return unknown('no-match')
       if (ask.items.some((x) => x.id === target)) return settle(ask, target)
       ask.state = 'no-match'
       return unknown('no-match')
@@ -561,7 +580,7 @@ function createLearner({ owner, read, stamp, messageId, store = memoryStore(), m
         const print = hash('message', scope, own)
         if (state.asks.some((x) => x.seen.includes(print))) return unknown('repeated-message')
         const ask = state.asks.find((x) => x.goal === 'quote' && x.state === 'waiting' && ts > x.at && ts <= x.until)
-        if (!ask || !live(ask)) return unknown('no-question-waiting')
+        if (!ask || !messageId || !live(ask)) return unknown('no-question-waiting')
         ask.seen.push(print)
         const hits = ask.items.filter((x) => messageKey(messageId?.(entries.get(x.id))) === target)
         if (hits.length === 1) return settle(ask, hits[0].id)
@@ -611,7 +630,7 @@ function createLearner({ owner, read, stamp, messageId, store = memoryStore(), m
           return { id: x.id, goal: x.goal, at: x.at, until: x.until, mode: x.mode, first: x.items[0].id,
             lead: solid ? x.lead : null, basis: solid ? x.basis : [], basisGone: !solid,
             items: x.items.map(({ id, lexical, open, recent, quoted }) => ({ id, lexical, open, recent, quoted })),
-            state: x.state === 'waiting' && at > x.until ? 'expired' : x.state, target: x.target ?? null, receipt: x.target ? x.receipts.at(-1) : null }
+            state: x.state === 'waiting' && !x.receipts.length && at > x.until ? 'expired' : x.state, target: x.target ?? null, receipt: x.target ? x.receipts.at(-1) : null }
         })
       }
     }

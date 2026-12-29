@@ -33,6 +33,8 @@ export interface Experience {
   id: string
   at: string
   legacy?: boolean
+  /** A copy of another entry, as marked by then-later. Skipped. 同一条的副本，then-later 会标出来，这里略过 */
+  duplicateOf?: string
   then: { text: string; thought?: string | null; unfinished?: string | null; quote?: { text?: string } | null }
   unfinishedState?: { choice?: string } | null
 }
@@ -70,13 +72,14 @@ export type AskReason =
   | 'nothing-learned'
   /** Fewer than two items, or repeated or missing ids. Not recorded. 不到两条、编号重了或缺了。不记 */
   | 'no-choice'
-  /** One of them is sealed, erased or forgotten. Not recorded. 有一条封存、擦掉或忘掉了。不记 */
+  /** One of them is sealed, erased or forgotten, or two entries share its id. Not recorded.
+   *  有一条封存、擦掉或忘掉了，或者有两条经历用着它的编号。不记 */
   | 'not-visible'
-  /** The first item, or every other one, shares no word with the question. Not recorded.
-   *  第一条、或者别的每一条，跟问句一个词都没碰上。不记 */
+  /** Cannot compare the first item with a rival (e.g. zero score, invalid date or no keyword match).
+   *  第一条没有可比的对手，如零分、日期无效或没匹配到关键词。不记 */
   | 'not-comparable'
-  /** Something went wrong; see `code`. READ_FAILED: `read` threw or did not return a list.
-   *  出了错，看 code。READ_FAILED 是 read 抛了错，或者交回来的不是一列 */
+  /** Something went wrong; see `code`. READ_FAILED means the memories could not be read. BAD_WINDOW includes unsafe deadlines.
+   *  出了错，看 code。READ_FAILED 是经历没读出来。BAD_WINDOW 包括截止时间超出安全整数范围 */
   | 'unavailable'
 
 export interface Asked<T extends Candidate> {
@@ -109,8 +112,8 @@ export interface Unknown { id: null; status: 'unknown'; reason: UnknownReason }
 export interface Observed { id: string; status: 'observed'; forId: string; target: string }
 
 export interface ChatMessage {
-  account: string
-  chatKey: string
+  account: string | number
+  chatKey: string | number
   senderId: string | number
   mid: string | number
   replyMid?: string | number | null
@@ -128,7 +131,7 @@ export interface Learner {
   /** Which item the person ended up with, on their own. For `resume` and `select`. Throws if the ledger cannot be read or saved.
    *  对方自己落在了哪条上。账读不了、存不了时会抛错，下面几个也一样 */
   result(input: { forId: string | null; target: string }): Observed | Unknown
-  /** The person has seen one of the items, so this question no longer counts. 给对方看过了，这一问不再算数 */
+  /** Call before reporting a result. Ignored after settlement. 展示后要在报结果前调用，已报的要撤回 */
   showed(input: { forId: string | null }): { status: 'noted' | 'ignored' }
   /** Hand over every message you receive, before asking about it; it recognises quotes itself. For `quote`.
    *  收到的消息都递进来，它自己认。要先递进来，再拿这句话去问 */
@@ -151,8 +154,8 @@ export interface GoalReport {
   /** All zero until something is learned. 没学到时全是零 */
   weights: Record<Axis, number>
   basis: string[]
-  /** Times it put, or would have put, another item first and the outcome is known. Latest 60 results only.
-   *  换了（旁观时是「会换」）第一条、后来也知道结果的次数。只数最近六十次有结果的 */
+  /** Times it put, or would have put, another item first and the outcome is known. Last 60 answered questions in question order, including withdrawals.
+   *  换了（旁观时是「会换」）第一条、后来也知道结果的次数。按提问顺序取最近六十问报过结果的，撤回也占名额 */
   tried: number
   /** …and the new first item was the right one. 其中换对了的 */
   gain: number
@@ -168,7 +171,7 @@ export interface AskReport {
   mode: Mode
   /** The search's own first item. 搜索自己的第一条 */
   first: string
-  /** What learning put first, or would have; null if it agreed with the search. 学到的会放在最前的；跟搜索一样就是 null */
+  /** What learning put first, or would have; null on agreement or if basisGone is true. 跟搜索一样或依据失效时为 null */
   lead: string | null
   basis: string[]
   /** Something it relied on has since been taken back, sealed or erased. 当时凭的结果里，有的后来撤回、封存或擦掉了 */

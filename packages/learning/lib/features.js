@@ -24,6 +24,8 @@ export function observe(question, rows) {
     return hits.length && scores[i] > 0 && Number.isFinite(x.at) ? [{ ...x, met, hits, score: scores[i] }] : []
   })
   const best = Math.max(0, ...kept.map((x) => x.score))
+  // 极小的正分归一化后可能舍入为零，不能再用来判断是否过半。
+  if (kept.some((x) => x.score / best < 2 ** -1022)) return []
   const times = [...new Set(kept.map((x) => x.at))].sort((a, b) => a - b)
   return kept.map((x) => ({
     id: x.id, print: x.print, hits: x.hits,

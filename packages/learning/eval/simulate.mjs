@@ -84,9 +84,9 @@ const after = [30, 35, 40, 45, 50]
 table(en ? 'Went for unfinished things, then changed to finished ones after 30' : '原来偏没弄完的，第 30 次以后改成偏收好的', after,
   searches.map((s) => live((k) => (k < 30 ? [1, 3, 0] : [1, -3, 0]), s, after)))
 
-// 同样有偏好的八种人，搜索的第一条本来就越来越准：好处还剩多少
+// 同样有偏好的八种人，搜索不变，人越来越听它排的先后，头一条也就越来越多半是对的：好处还剩多少
 const trusting = [0, 0.3, 0.6, 1, 1.5, 2].map((trust) => picky.map((p) => live(() => [...p, trust], {}, [20])))
-console.log(en ? 'Same preferences, better and better search (after 20 results)' : '同样的偏好，搜索越来越准（有过 20 次结果以后）')
+console.log(en ? "Same preferences, following the search's order more and more (after 20 results)" : '同样的偏好，越来越听搜索排的先后（有过 20 次结果以后）')
 console.log((en ? '  search was right' : '  本来就对的％　') + trusting.map((runs) => mean(runs.map((r) => r.plainly[0])).toFixed(0).padStart(6)).join(''))
 console.log((en ? '  average         ' : '  平均　　　　　') + trusting.map((runs) => show(mean(runs.map((r) => r.extra[0])))).join(''))
 if (AXES.length !== 3) throw new Error('AXES')

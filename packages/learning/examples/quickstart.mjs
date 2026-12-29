@@ -18,7 +18,7 @@ const memories = things.flatMap((name, i) => {
 })
 
 const learner = createLearner({
-  owner: { account: 'demo-bot', chatKey: 'app:violet', person: 'violet' },
+  owner: { account: 'demo-bot', chatKey: 'app:demo', person: 'user-1' },
   read: () => memories,
   mode: 'recommend' // 平时先别开：默认只旁观，不动先后
 })
