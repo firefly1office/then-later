@@ -4,9 +4,9 @@
 
 ## 一键接入
 
-在[发布页](https://github.com/firefly1office/whale-memory/releases)找到最新的 `desk-v` 版本，下载对应的 `whale-desk-setup-*.zip`，解压后 Windows 双击 `Windows-双击运行.cmd`，macOS 双击 `macOS-双击运行.command`（被拦就右键 > 打开），Linux 在目录里运行 `node setup.mjs`。需要 Node.js 22.13 或更新。
+在[发布页](https://github.com/firefly1office/then-later/releases)找到最新的 `desk-v` 版本，下载对应的 `whale-desk-setup-*.zip`，解压后 Windows 双击 `Windows-双击运行.cmd`，macOS 双击 `macOS-双击运行.command`（被拦就右键 > 打开），Linux 在目录里运行 `node setup.mjs`。需要 Node.js 22.13 或更新。
 
-它会把书桌装到 `~/.whale-memory/desk-app`，试启动一次确认能用，再登记到本机已装的 Claude Desktop、Claude Code、Cursor、Windsurf、Codex CLI（改配置前先备份）。其他客户端照 `~/.whale-memory/desk-app/mcp-config.json` 填。完成后重开客户端。`node setup.mjs --remove` 撤销登记，数据保留。书桌采用 [AGPL-3.0-only](LICENSE) 许可，接入包的源码见 [`setup/`](setup/)。
+它会把书桌装到 `~/.whale-memory/desk-app`，试启动一次确认能用，再登记到本机已装的 Claude Desktop、Claude Code、Cursor、Windsurf、Codex CLI。直接修改的已有 JSON 配置会先备份。Claude Code 和 Codex CLI 由各自的命令行工具登记，安装脚本不替它们备份。其他客户端照 `~/.whale-memory/desk-app/mcp-config.json` 填。完成后重开客户端。`node setup.mjs --remove` 撤销登记，数据保留。书桌采用 [AGPL-3.0-only](LICENSE) 许可，接入包的源码见 [`setup/`](setup/)。
 
 ## 手动启动
 
@@ -60,8 +60,8 @@ node node_modules/whale-desk/mcp.mjs --data ./my-desk-data
 从源码（不需要 `npm install`）：
 
 ```sh
-git clone https://github.com/firefly1office/whale-memory.git
-node whale-memory/packages/desk/mcp.mjs --data ./my-desk-data
+git clone https://github.com/firefly1office/then-later.git
+node then-later/packages/desk/mcp.mjs --data ./my-desk-data
 ```
 
 MCP 客户端配置里写 `mcp.mjs` 的绝对路径：
@@ -72,7 +72,7 @@ MCP 客户端配置里写 `mcp.mjs` 的绝对路径：
     "whale-desk": {
       "command": "node",
       "args": [
-        "C:\\path\\to\\whale-memory\\packages\\desk\\mcp.mjs",
+        "C:\\path\\to\\then-later\\packages\\desk\\mcp.mjs",
         "--data",
         "C:\\Users\\YOUR_NAME\\whale-desk-data"
       ]
@@ -81,7 +81,7 @@ MCP 客户端配置里写 `mcp.mjs` 的绝对路径：
 }
 ```
 
-Release 页上的 Source code 压缩包是整个仓库的快照，根目录 `package.json` 里的版本号属于 whale-memory-core，不是 whale-desk 的版本；desk 的版本看 `packages/desk/package.json`。
+Release 页上的 Source code 压缩包是整个仓库的快照，根目录 `package.json` 里的版本号属于 then-later，不是 whale-desk 的版本；desk 的版本看 `packages/desk/package.json`。
 
 ## 一次完整使用
 
@@ -96,9 +96,13 @@ Release 页上的 Source code 压缩包是整个仓库的快照，根目录 `pac
 
 `operationId` 是幂等键：只有原样重试才沿用；换正文、标题或动作时必须换号。`desk_noop` 不创建预约、作品或证据，是合法结果。
 
+列目录和读稿都会进入已开放的时段，启动写者。只想看时间就用 `desk_status`。
+
+作品写入只在同一会话、同一写者还在时支持原样重试。重启后旧号可能回 `operation_conflict`，先看目录和正文，别直接换号新建。核验只看当前时段，重启后旧回合没有可核对的记录，会回 `indeterminate`（`no_writer`）。
+
 ## 工具表
 
-预约须从未来开始，最长 1 小时。标题最多 200 个 UTF-16 码元，正文按 UTF-8 最多 16 KiB，可为空。`operationId` 用 8～128 个英文字母、数字或 `_.:-`，不能用 `__proto__`。参数有误时看 `invalid` 回执里的 `error`。
+预约须从未来开始，最长 1 小时。标题最多 200 个 UTF-16 码元，正文按 UTF-8 最多 16 KiB，可为空。每件最多 1000 版，正文相同不增版。`operationId` 用 8～128 个英文字母、数字或 `_.:-`，不能用 `__proto__`。参数有误时看 `invalid` 回执里的 `error`。
 
 作品只能在 `active` 与 `paused` 或 `done` 之间切换，不能重复设置。搁置稿要定稿，先改为 `active`，重新读取后再用新操作号改为 `done`。不允许的转换仍返回 `conflict`，`error` 会说明状态限制。
 
@@ -132,6 +136,8 @@ Release 页上的 Source code 压缩包是整个仓库的快照，根目录 `pac
 - 这份授权由本地夹具身份签发，只管程序什么时候可以开放时间，不代表任何人的同意。
 
 ## 隐私与授权边界
+
+页面和 MCP 都不能删除已保存的作品。清空正文再保存、搁置或撤回预约后，下次获准进入时旧版仍可读。
 
 - MCP 客户端会收到它请求的状态、标题和正文，并可能记录这些内容。书桌的私有边界不包括调用它的 MCP 客户端本身；请使用你信任的本地客户端，不要把回执转发到无关通道。
 - 当前适配器使用合成宿主夹具身份和本地夹具钥匙，证明通用协议与存储行为。它不提供正式本人授权、独立密钥托管或生产级长期密钥方案。正式部署应由宿主提供真实授权、存储、备份和密钥管理。

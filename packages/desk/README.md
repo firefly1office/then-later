@@ -2,7 +2,7 @@
 
 **给 AI 角色一张自己的书桌：可以预约时间，也可以只待着；可以写、改、放下，旧版本不会被覆盖。**
 
-这是 `whale-memory` 仓库里的独立书桌架构包。它包含调度、授权、加密版本库、执行守卫、只读核验、交互适配层、浏览器页面、Electron 壳和参考宿主入口。与 `whale-memory-core` 分开发布，不要求接入记忆库。
+这是 `then-later` 仓库里的独立书桌架构包。它包含调度、授权、加密版本库、执行守卫、只读核验、交互适配层、浏览器页面、Electron 壳和参考宿主入口。与记忆核心 `then-later` 分开发布，不要求接入记忆库。
 
 **当前是 0.2.x 架构预览版。** 默认验收使用合成身份、虚构作品和合成模型。真实模型自主跨日续作、真实 QQ 闭环与长期启用不属于当前证据。
 
@@ -66,10 +66,10 @@ env.close()
 
 ## 页面与 Electron
 
-页面源码为 `page.html`、`style.css`、`ui.mjs`、`bridge.mjs`、`coast.mjs`，构建得到自包含的 `留白书桌.html`：
+页面源码为 `page.html`、`style.css`、`ui.mjs`、`bridge.mjs`、`coast.mjs`，运行下面的命令生成自包含的 `留白书桌.html`。加 `--check` 只检查已有文件。
 
 ```sh
-node packages/desk/build.mjs --check
+node packages/desk/build.mjs
 ```
 
 `electron/` 提供真实 Electron 主进程和 preload 参考壳：按 `webContents.id` 绑定页面会话，刷新、导航和销毁会撤销页面凭证；默认启用 `sandbox`、`contextIsolation`，关闭 `nodeIntegration`。运行时需要显式提供隔离宿主与系统 Node 24，不包含宿主内核。
@@ -91,6 +91,8 @@ npm run test:host -- --host-app /absolute/isolated-host-app
 
 ## 隐私与边界
 
+页面和 MCP 都不能删除已保存的作品。清空正文再保存、搁置或撤回预约后，下次获准进入时旧版仍可读。
+
 - 页面只提交白名单动作、标题/正文和时间意图；授权引用、回合号、钥匙、真实路径和内部操作号不交给页面。
 - 私有子进程下行会收到完成工作所需的正文、钥匙和路径；读操作会把正文/标题回传给受信适配层。不要把内部 IPC 简化成“零正文”。
 - `noop` 永远合法。到点不等于必须进入，进入不等于必须产出，合上不等于撤回预约。
@@ -98,4 +100,4 @@ npm run test:host -- --host-app /absolute/isolated-host-app
 - 首次持久化前中断仍可能丢失本次未落盘内容。本包不是通用操作系统安全沙盒。
 - 不包含真实聊天、记忆、人设、作品、备份、密钥、正式配置或宿主私有资料。
 
-本包采用 [AGPL-3.0-only](LICENSE)，与仓库内 MIT 授权的记忆核心分开，源码在 [`packages/desk`](https://github.com/firefly1office/whale-memory/tree/main/packages/desk)。把书桌或改过的版本发给别人，要按许可证给出源码；改过以后架成网络服务，也要让用的人拿得到源码。[负责任使用边界](RESPONSIBLE_USE.md)说的是使用时的要求，不改许可证的条文。API 在 0.2.x 仍可能调整。
+本包采用 [AGPL-3.0-only](LICENSE)，与仓库内 MIT 授权的记忆核心分开，源码在 [`packages/desk`](https://github.com/firefly1office/then-later/tree/main/packages/desk)。把书桌或改过的版本发给别人，要按许可证给出源码；改过以后架成网络服务，也要让用的人拿得到源码。[负责任使用边界](RESPONSIBLE_USE.md)说的是使用时的要求，不改许可证的条文。API 在 0.2.x 仍可能调整。

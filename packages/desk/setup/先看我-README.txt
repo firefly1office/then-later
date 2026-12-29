@@ -12,7 +12,8 @@ Linux：在本目录运行  node setup.mjs
   1. 把书桌装到  ~/.whale-memory/desk-app（不用管理员权限）
   2. 用临时目录试启动一次，确认能用（不碰你的书桌数据）
   3. 登记到本机已装的 Claude Desktop、Claude Code、Cursor、Windsurf、Codex CLI
-     改配置前先备份成 .bak-whale-desk-时间；已有的 whale-desk 只要不是指向这次安装的位置，
+     直接修改已有 JSON 文件前先备份成 .bak-whale-desk-时间。用命令行登记的两项不另备份。
+     已有的 whale-desk 只要不是指向这次安装的位置，
      就不会被替换（确实要替换，运行 node setup.mjs --force）
   4. 其他客户端（Cherry Studio、LM Studio 等）：把 ~/.whale-memory/desk-app/mcp-config.json
      里的内容填进它的 MCP 设置；VS Code 的配置用 "servers" 而不是 "mcpServers"
@@ -28,7 +29,7 @@ Windows 用户目录路径里含 % 的，自动登记 Claude Code / Codex 可能
 MCP 客户端能看到它请求的标题和正文，请用你信任的客户端。
 
 许可：AGPL-3.0-only。全文在旁边的 LICENSE 里，版权说明在 NOTICE 里，都能用记事本打开。
-源码：https://github.com/firefly1office/whale-memory/tree/main/packages/desk
+源码：https://github.com/firefly1office/then-later/tree/main/packages/desk
 
 
 whale-desk MCP · one-click setup
@@ -39,7 +40,8 @@ Windows: double-click "Windows-双击运行.cmd". macOS: double-click "macOS-双
 
 It installs whale-desk into ~/.whale-memory/desk-app, test-starts it against a temporary folder,
 and registers it with Claude Desktop, Claude Code, Cursor, Windsurf and Codex CLI when found.
-Configs are backed up first; a "whale-desk" entry that does not point to this install is kept (--force replaces it).
+Setup backs up existing JSON files it edits directly. It makes no backup for CLI registrations.
+A "whale-desk" entry that does not point to this install is kept (--force replaces it).
 For other clients, copy the entry from ~/.whale-memory/desk-app/mcp-config.json
 (VS Code uses "servers" instead of "mcpServers"). Restart your client afterwards.
 If two clients first open the same directory together, only one desk is created.
@@ -48,4 +50,4 @@ Rerun after upgrading or removing a Node.js version.
 Undo: node setup.mjs --remove (only the entry pointing to this install; keeps data and program).
 
 License: AGPL-3.0-only. The full text is in LICENSE and the copyright notice is in NOTICE, next to this file.
-Source: https://github.com/firefly1office/whale-memory/tree/main/packages/desk
+Source: https://github.com/firefly1office/then-later/tree/main/packages/desk

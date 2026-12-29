@@ -19,12 +19,17 @@ function readEvents(dir) {
   catch (e) { if (e.code === 'ENOENT') return []; throw e }
   const rows = []
   const ids = new Map()
+  const turns = new Set()
   for (const line of text.split('\n').filter(s => s.trim())) {
     const r = JSON.parse(line) // Never silently skip a damaged correction.
     if (r.version !== 1 || ids.has(r.id)) throw Error('Invalid emotion journal')
+    if (r.settlementPolicy !== undefined && !['legacy-high', 'boundary-v2'].includes(r.settlementPolicy)) throw Error('Unknown settlement policy')
     phrase(r.id, 100); timestamp(r.at)
     for (const field of ['characterId', 'scope', 'personId']) phrase(r.context?.[field], 100)
     if (r.context.turn?.at !== r.at || hash(r.context) !== r.inputHash) throw Error('Invalid emotion context')
+    const turn = JSON.stringify([scopeKey(r.context), phrase(r.context.turn.id, 100)])
+    if (turns.has(turn)) throw Error('Duplicate turn in emotion journal')
+    turns.add(turn)
     validateAppraisal(r.appraisal, r.context.sources)
     const previous = r.supersedes ? ids.get(r.supersedes) : null
     if (r.supersedes && (!previous || scopeKey(previous.context) !== scopeKey(r.context) || previous.rootId !== r.rootId || r.at < previous.at)) throw Error('Invalid correction chain')
@@ -47,13 +52,13 @@ function activeRows(rows) {
 export function projectEmotion(dir, scope, { now = Date.now(), baseline = { trust: 0.5, closeness: 0.5, tension: 0 }, halfLifeMs = 7200000 } = {}) {
   timestamp(now)
   if (!Number.isFinite(halfLifeMs) || halfLifeMs <= 0) throw Error('Invalid half life')
-  for (const field of ['characterId', 'scope', 'personId']) phrase(scope[field], 100)
+  const key = scopeKey({ characterId: phrase(scope.characterId, 100), scope: phrase(scope.scope, 100), personId: phrase(scope.personId, 100) })
   const relationship = {}
   for (const key of ['trust', 'closeness', 'tension']) {
     if (!Number.isFinite(baseline[key]) || baseline[key] < 0 || baseline[key] > 1) throw Error('Invalid baseline')
     relationship[key] = baseline[key]
   }
-  const rows = readEvents(dir).filter(r => scopeKey(r.context) === scopeKey(scope) && r.at <= now)
+  const rows = readEvents(dir).filter(r => scopeKey(r.context) === key && r.at <= now)
   const feelings = []
   for (const row of activeRows(rows)) {
     const applied = settle(row.appraisal, { policy: row.settlementPolicy || 'legacy-high', sources: row.context.sources })
@@ -71,6 +76,7 @@ export async function evaluateEmotion({ enabled = false, dir, input, generate, s
   if (enabled !== true) return { status: 'off' }
   if (typeof generate !== 'function') throw Error('A model generate callback is required')
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 120000) throw Error('Invalid timeout')
+  if (supersedes !== null) phrase(supersedes, 100)
   const context = prepareContext(input)
   const key = scopeKey(context)
   const before = readEvents(dir).filter(r => scopeKey(r.context) === key)

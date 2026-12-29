@@ -30,7 +30,7 @@
       "sha256": "2f414484a7f987e3f02b70fa1dbf3a5701f129a31c2021568dddd59dc795f672"
     },
     "backend/evidence.mjs": {
-      "sha256": "bf478c7fab630cc273827117bb190b47637287080d2631ddd4e589737bff6fee"
+      "sha256": "e7238cc7bf2366efc87611627dd0dfb129c75ddad6ae5dc666bd74877f1caf4b"
     },
     "backend/execution-guard.mjs": {
       "sha256": "d2e163e823537380f7d83738bc39a3f82419b0fbebd6db14d7eec6f7aca60a55"
@@ -42,7 +42,7 @@
       "sha256": "23f388c6c05f709a40d2fd5bab38e30c884824aaeff56995993525c719d3706f"
     },
     "backend/harness.mjs": {
-      "sha256": "20c13cb0923820183c07fc07deee55618f226920f2b2136ac6f4fc2148ca6124"
+      "sha256": "9be769585c157c7c3dc52bdd34d02b68081a13c250dc8088d0527951b10c8c07"
     },
     "backend/host-environment.mjs": {
       "sha256": "2f58dd35a54d4883439d6d6fc58303d5c60b0e1029a9731ff3b84c0e541a6cb1"
@@ -72,7 +72,7 @@
       "sha256": "8c02a6198d11d18e5fe94e4e1a5a144df950902c6fde5c665c738c082fbb88a2"
     },
     "backend/verifier.mjs": {
-      "sha256": "d3a8d7e151fdd0a8288b57eb947fe8f7d8a8bb7dbecf0afbc06fca1294bd6b17"
+      "sha256": "fdd0da38ea4bebecf95b5c22873ab969a3ff738a349430f8bc472a53c1e0d0f9"
     }
   }
 }

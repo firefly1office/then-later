@@ -21,6 +21,7 @@ const INSTRUCTIONS = [
 ].join('\n')
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
 const WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+const ENTER = { ...WRITE, idempotentHint: false }
 const S = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false })
 const str = (description) => ({ type: 'string', description })
 const int = (description) => ({ type: 'integer', description })
@@ -48,6 +49,7 @@ function parseArgs(argv) {
     }
   }
   const inline = argv.find((arg) => arg.startsWith('--data='))
+  if (inline === '--data=') throw Error('--data requires a value')
   const dataText = inline ? inline.slice('--data='.length) : get('data')
   return {
     data: path.resolve(dataText || process.env.WHALE_DESK_DATA || path.join(os.homedir(), '.whale-memory', 'desk')),
@@ -82,20 +84,20 @@ function tools() {
       [runOperation]: 'time_cancel',
     },
     {
-      name: 'desk_workspace_list', title: 'List works', annotations: READ,
+      name: 'desk_workspace_list', title: 'List works', annotations: ENTER,
       description: 'List work item IDs, titles, and statuses. Requires an offered opportunity and starts a private writer only when the list is requested. Read a work to obtain its revision/version.',
       inputSchema: S({}),
       [runOperation]: 'workspace_list',
     },
     {
-      name: 'desk_workspace_read', title: 'Read a work', annotations: READ,
-      description: 'Read a work and return its title/text, status, revision, and version. Text is returned to this MCP client. An optional revision reads history and does not grant a save base.',
+      name: 'desk_workspace_read', title: 'Read a work', annotations: ENTER,
+      description: 'This can enter an offered slot and start the writer. Read a work and return its title/text, status, revision, and version. Text is returned to this MCP client. An optional revision reads history and does not grant a save base.',
       inputSchema: S({ itemId, revision: int('Optional historical revision, starting at 1.') }, ['itemId']),
       [runOperation]: 'workspace_read',
     },
     {
       name: 'desk_workspace_create', title: 'Create a work', annotations: WRITE,
-      description: 'Create a work during an offered opportunity. The same operationId and same content replay the original receipt; different content is rejected.',
+      description: 'Create a work during an offered opportunity. With the same session and live writer, an identical retry replays the original receipt. After reconnecting, check the list before creating again.',
       inputSchema: S({ title: str('Work title; blank is allowed.'), text, operationId }, ['title', 'text', 'operationId']),
       [runOperation]: 'workspace_create',
     },
@@ -142,14 +144,16 @@ function otherDesksNote(names) {
 }
 
 async function waitForOffer(fixture, timeoutMs) {
-  const started = Date.now()
-  while (Date.now() - started <= timeoutMs) {
+  const started = performance.now()
+  while (performance.now() - started <= timeoutMs) {
     const plan = publicPlan(fixture)
     if (plan.state !== 'scheduled') return plan
     await new Promise((resolve) => setTimeout(resolve, 50))
   }
   return { ...publicPlan(fixture), waited: true, timeout: true }
 }
+
+class ArgumentError extends Error {}
 
 function createServer(session) {
   const byName = new Map(tools().map((tool) => [tool.name, tool]))
@@ -177,25 +181,25 @@ function createServer(session) {
     if (method !== 'tools/call') return err(id, -32601, 'Unsupported method: ' + method)
     const tool = byName.get(params?.name)
     if (!tool) return err(id, -32602, 'No such tool: ' + params?.name)
-    const args = params.arguments && typeof params.arguments === 'object' && !Array.isArray(params.arguments) ? params.arguments : {}
+    const { arguments: args = {} } = params
     let result
     try {
+      if (!args || typeof args !== 'object' || Array.isArray(args)) throw new ArgumentError('参数须为对象。 / Expected an object.')
+      if (Object.keys(args).some(key => !Object.hasOwn(tool.inputSchema.properties, key))) throw new ArgumentError('含多余参数。 / Unexpected argument.')
       if (tool.name === 'desk_status') result = publicStatus(session)
       else if (tool.name === 'desk_noop') result = { ok: true, code: 'noop', changed: false }
       else if (tool.name === 'desk_verify') result = await session.fixture.admin.verify()
       else if (tool.name === 'desk_wait') {
-        const timeoutMs = args.timeoutMs ?? 10_000
-        if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 60_000) throw Error('timeoutMs must be an integer from 1 to 60000')
+        const { timeoutMs = 10_000 } = args
+        if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 60_000) throw new ArgumentError('timeoutMs must be an integer from 1 to 60000')
         result = await waitForOffer(session.fixture, timeoutMs)
-      } else if (tool.name === 'desk_workspace_list' || tool.name === 'desk_workspace_read') {
-        result = await session.invoke(tool[runOperation], args)
       } else {
-        const allowed = Object.keys(tool.inputSchema.properties)
-        if (Object.keys(args).some((key) => !allowed.includes(key))) throw Error('Unexpected argument')
         result = await session.invoke(tool[runOperation], args)
       }
     } catch (error) {
-      result = { ok: false, code: 'invalid', error: String(error?.message ?? error) }
+      if (error instanceof ArgumentError) result = { ok: false, code: 'invalid', error: error.message }
+      else if (tool.name === 'desk_verify') result = { verdict: 'indeterminate', reasons: ['unreadable'] }
+      else result = { ok: false, code: 'storage_error' }
     }
     return ok(id, {
       // JSON.stringify leaves U+0085, U+2028 and U+2029 as they are, and a title containing one would start a new line
@@ -219,7 +223,7 @@ export function serve(session, input = process.stdin, output = process.stdout) {
     Promise.resolve(handle(msg)).then((reply) => {
       if (reply) output.write(JSON.stringify(reply) + '\n')
     }, (error) => {
-      output.write(JSON.stringify({ jsonrpc: '2.0', id: msg?.id ?? null, error: { code: -32603, message: String(error?.message ?? error) } }) + '\n')
+      output.write(JSON.stringify({ jsonrpc: '2.0', id: msg?.id ?? null, error: { code: -32603, message: 'Internal error' } }) + '\n')
     })
   })
   rl.on('close', () => { void session.close() })
@@ -233,10 +237,10 @@ async function lockDataRoot(root) {
   if (!fs.existsSync(path.join(root, 'writer.sqlite'))) {
     try { provisionLease(root) } catch (error) { if (error?.code !== 'EEXIST') throw error }
   }
-  const giveUpAt = Date.now() + 10_000
+  const giveUpAt = performance.now() + 10_000
   for (;;) {
     try { return acquire(root) } catch (error) {
-      if (Date.now() >= giveUpAt) throw error
+      if (performance.now() >= giveUpAt) throw error
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
   }
@@ -244,8 +248,13 @@ async function lockDataRoot(root) {
 
 function writePointer(pointer, value) {
   const temp = pointer + '.' + randomUUID() + '.tmp'
-  fs.writeFileSync(temp, JSON.stringify(value, null, 2), { mode: 0o600 })
-  fs.renameSync(temp, pointer)
+  try {
+    fs.writeFileSync(temp, JSON.stringify(value, null, 2), { mode: 0o600 })
+    fs.renameSync(temp, pointer)
+  } catch (error) {
+    try { fs.unlinkSync(temp) } catch {}
+    throw error
+  }
 }
 
 export async function createMcpSession(dataRoot) {
@@ -265,22 +274,26 @@ export async function createMcpSession(dataRoot) {
     },
   }
   const lock = await lockDataRoot(root)
-  let fixture, otherDesks
+  let fixture, otherDesks, handle
   try {
     let restoreBase
     if (fs.existsSync(pointer)) {
       const saved = JSON.parse(fs.readFileSync(pointer, 'utf8'))
-      if (saved?.version === 1 && typeof saved.base === 'string') restoreBase = saved.base
+      if (saved?.version !== 1 || typeof saved.base !== 'string' || !saved.base) throw Error('Invalid desk pointer')
+      restoreBase = saved.base
     }
     fixture = openFrontFixture({ context, restoreBase, options: { renewGrant: true } })
     if (!restoreBase) writePointer(pointer, { version: 1, base: fixture.base })
     otherDesks = fs.readdirSync(root, { withFileTypes: true })
       .filter((item) => item.isDirectory() && FIXTURE_DIR.test(item.name) && item.name !== path.basename(fixture.base))
       .map((item) => item.name).sort()
+    const attached = await fixture.adapter.attach()
+    if (!attached.ok) throw Error('Unable to attach desk session')
+    handle = attached.handle
+  } catch (error) {
+    await fixture?.close()
+    throw error
   } finally { lock.release() }
-  const attached = await fixture.adapter.attach()
-  if (!attached.ok) throw Error('Unable to attach desk session')
-  const handle = attached.handle
   let closed = false
   return {
     fixture, otherDesks,

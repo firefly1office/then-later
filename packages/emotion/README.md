@@ -39,7 +39,7 @@ const state = projectEmotion('./emotion-data', scope)
 
 `generate` 是真正理解文字的模型入口，本模块没有用新词表冒充语义理解。结构见 `context.js` 中的 `FORMAT`。`interpretations` 最多三个，`selected: null` 可保留不确定；`selfFeelings` 可以为空或有相反方向的多项；`relationship` 独立提出具体事件。
 
-`history` 每项为 `{characterId, scope, personId, id, role, at, text}`，role 只接受 user/assistant。`memories` 每项为 `{characterId, scope, personId, id, kind, at, text, visible:true}`，kind 是 concern/relationship/boundary/experience。三个范围字段必须与本轮一致。宿主应先核实可见性，再传入选中的记录；最多取当前时点前最近 12 条历史、8 条记忆，正文总预算 16000 字符。超预算报错，不截断后把残句当原文。
+`history` 每项为 `{characterId, scope, personId, id, role, at, text}`，role 只接受 user/assistant。`memories` 每项为 `{characterId, scope, personId, id, kind, at, text, visible:true}`，kind 是 concern/relationship/boundary/experience。三个范围字段去掉首尾空白后必须与本轮一致。角色、会话、人物和来源 id 各最多 100 个 UTF-16 码元。每段正文最多 2000 个码元，校验单段长度后去掉首尾空白。宿主应先核实可见性，再传入选中的记录；最多取当前时点前最近 12 条历史、8 条记忆，含本轮在内的正文总预算为 16000 个 UTF-16 码元。超预算报错，不截断后把残句当原文。
 
 可以把 then-later `selfExperience.currentView` 读出的、当前仍可见的经历或后记作为材料。`at` 必须使用这段材料实际写下的时间（后记不能冒用原经历的日期），`id` 应能追溯具体版本。`concern` 必须是角色已经表达过的关切，不能仅因为模型想生成感受就编一个愿望。封存、授权和材料失效检查由宿主负责；本接口不自动读取任何真实聊天或记忆目录。
 
@@ -51,7 +51,7 @@ const state = projectEmotion('./emotion-data', scope)
 - 新事件记录 `settlementPolicy: boundary-v2`；没有此字段的历史日志继续按 legacy-high 回放，升级不追溯改变旧关系。离线政策重算明确另列，不冒充当时发生的结算。
 - 直接调用 `settle(appraisal)` 或 `admits(appraisal)` 默认使用 `legacy-high`，保持旧调用行为。要使用边界例外，显式传入 `{policy:'boundary-v2', sources}`；参数应先经过 `validateAppraisal`。`evaluateEmotion` 内部显式选择 boundary-v2，新事件与澄清通过同一 `admits` 判断。
 - 难过、愉悦与关系增减独立。普通对话不自动加分，心情差不扣信任，离线时间不扣好感。关系系数是保守的工程初值，不是生物学结论或已验证参数，见 `appraisal.js`。
-- 感受保留各自原因，以两小时半衰期回落；没有随机心情。`mood` 是有效感受的加权摘要，基线为零。半衰期可配置，关系基线可配置，默认信任 0.5、亲近 0.5、张力 0。投影时应始终使用同一套基线与参数，不能把上次投影作为新基线。
+- 感受保留各自原因，默认以两小时半衰期回落，强度低于 0.01 后不再计入投影。`mood` 是有效感受的加权摘要，基线为零。半衰期可配置，关系基线可配置，默认信任 0.5、亲近 0.5、张力 0。投影时应始终使用同一套基线与参数，不能把上次投影作为新基线。
 - 不自动创建自传，不修改 `then`/`later`。这里记录的是模型提出的判断，不等同于角色亲笔自述或已核实的人类心理事实。
 
 ## 修正误会与隔天恢复
@@ -60,9 +60,9 @@ const state = projectEmotion('./emotion-data', scope)
 
 澄清的 medium 边界例外只用于补记或确认伤害：按旧事件自己的政策计算原关系增量，再比较新提案，要求信任/亲近增量不增加、张力增量不减少。撤销或减轻任一维度的既有伤害仍须 high；普通玩笑解释、未选定解释等仍返回 unresolved。替换后从基线回放，不额外扣第二次。
 
-传入新的澄清消息，并指定 `supersedes: result.eventId`。修正必须属于同一角色、会话和人物，并指向当前有效版本。新事件追加到 `emotion-events.jsonl`，旧事件保持原样。当前关系按修正版替换旧事件后从基线重算，而非增加补偿好感；后续事件仍保留。`projectEmotion(..., {now: oldTimestamp})` 可查看当时尚未修正的状态。对新解释仍拿不准时返回 `unresolved`，保留原事件，不因一句“开玩笑”强行撤销已有伤害。
+传入新的澄清消息，并指定 `supersedes: result.eventId`。修正必须属于同一角色、会话和人物，并指向当前有效版本。新事件追加到 `emotion-events.jsonl`，旧事件保持原样。当前关系按修正版替换旧事件后从基线重算，而非增加补偿好感；后续事件仍保留。`projectEmotion(..., {now: oldTimestamp})` 可查看当时尚未修正的状态。投影包含指定时刻，同一毫秒内发生的原事件和澄清无法按时间分开。对新解释仍拿不准时返回 `unresolved`，保留原事件，不因一句“开玩笑”强行撤销已有伤害。
 
-同一消息 id 重复调用不重复结算；同 id 内容不同会报错。模型调用过程中同一范围发生了新写入则返回 `stale`，宿主需要读取最新上下文后再决定是否重试。未完成、取消、无效引用和提供方失败不追加记录。文件损坏直接报错，不跳过损坏的修正记录。并发追加复用 core 的文件锁；因此目前是仓库内模块，不应单独复制此文件夹作为独立 npm 包。
+同一消息 id 重复调用不重复结算；同 id 内容不同会报错。模型调用过程中同一范围发生了新写入则返回 `stale`，宿主需要读取最新上下文后再决定是否重试。宿主回调要检查模型是否完整返回，不完整时抛错或返回 `null`。跳过、取消、无效引用和提供方报错都不追加记录。日志无法解析、上下文校验失败或修正链断裂时会报错。同一文件中一条坏行会影响所有会话。并发追加复用 core 的文件锁；因此目前是仓库内模块，不应单独复制此文件夹作为独立 npm 包。
 
 日志包含传入的有限上下文和解释，是明文且可能包含私人信息。本模块不提供访问控制，scope 元数据由受信宿主提供，不是认证。日志备份、保留、删除由宿主负责，示例把日志放在记忆目录之外，核心库的整目录备份不会带上它。投影目前整文件读取，未做大规模性能验收。不同聊天的状态完全隔离，尚无跨会话合并关系功能。
 

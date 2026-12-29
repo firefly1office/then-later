@@ -102,7 +102,11 @@ export declare const workspace: {
 type Scheduled = Failure | { ok: true; slotRef: string }
 type Decision = Failure | { ok: true; result: string; reason?: string }
 type Entry = { ok: true; result: 'accepted'; runId: string; leaseSeed: DeskRecord } | { ok: true; result: 'denied'; reason: string }
-export declare const Scheduler: new (options: DeskRecord) => DeskRecord & {
+type SchedulerOptions = DeskRecord & {
+  dir: string; grants: Pick<DeskEnvironment['registry'], 'get' | 'revoke' | 'quiesce'>
+  authority: Pick<DeskEnvironment['authority'], 'verify' | 'hasNonce' | 'consumeNonce'>
+}
+export declare const Scheduler: new (options: SchedulerOptions) => DeskRecord & {
   schedule(grantRef: string, window: DeskWindow, requestKey: string): Scheduled
   revise(slotRef: string, seq: number, window: DeskWindow, requestKey: string): Scheduled
   stop(target: string, reason: string, requestKey: string): Decision
@@ -120,7 +124,10 @@ export declare const Scheduler: new (options: DeskRecord) => DeskRecord & {
   tick(): void
   close(): void
 }
-export declare function privateDesk(options: VaultConfig & DeskRecord): {
+export declare function privateDesk(options: VaultConfig & DeskRecord & {
+  authorize: (ticket: unknown) => boolean | Promise<boolean>
+  epoch?: string
+}): {
   opportunity(ticket: unknown): DeskRecord & {
     prepare(name: string, args?: DeskRecord): { operationId?: string; run(): Promise<DeskRecord> }
     invoke(name: string, args?: DeskRecord): Promise<DeskRecord>
@@ -201,7 +208,7 @@ export declare function createEvidence(file: string): {
   sync(): void
   close(): void
 }
-export declare function createScheduler(options: DeskRecord): InstanceType<typeof Scheduler>
+export declare function createScheduler(options: SchedulerOptions): InstanceType<typeof Scheduler>
 export declare function createOrdinaryEntry(scheduler: InstanceType<typeof Scheduler>): {
   requestSchedule(grantRef: string, window: DeskWindow, requestKey: string): { accepted: boolean }
   requestRevise(slotRef: string, expectedSeq: number, window: DeskWindow, requestKey: string): { accepted: boolean }

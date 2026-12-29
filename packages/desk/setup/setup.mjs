@@ -99,7 +99,10 @@ const samePath = (a, b) => {
 // An entry is ours only when its first argument is exactly the entry point this script installs.
 const isOurs = (srv) => !!srv && typeof srv === 'object' && Array.isArray(srv.args) && samePath(srv.args[0], entry)
 const dataOf = (srv) => {
-  const i = Array.isArray(srv?.args) ? srv.args.indexOf('--data') : -1
+  if (!Array.isArray(srv?.args)) return null
+  const inline = srv.args.find(arg => typeof arg === 'string' && arg.startsWith('--data='))
+  if (inline) return inline.slice('--data='.length)
+  const i = srv.args.indexOf('--data')
   return i >= 0 && typeof srv.args[i + 1] === 'string' ? srv.args[i + 1] : null
 }
 // What we want registered, given what is there now: keep a --data dir the user chose for our entry.
@@ -452,7 +455,8 @@ await confirm([
   `  登记到 / register with:  ${found.length ? found.join(', ') : '（没找到已装的客户端 / no known client found）'}`,
   '',
   quitHint,
-  '  改配置前会先备份；不是指向本安装的 whale-desk 不会被替换。 / Configs are backed up; other "whale-desk" entries are kept.',
+  FORCE ? '  会替换同名登记。 / Replaces entries with the same name.' : '  指向其他安装的登记会保留。 / Other installations keep their entries.',
+  '  直接修改的已有 JSON 配置会先备份，命令行登记不另备份。 / Setup backs up existing JSON files it edits directly. No backup for CLI registrations.',
 ])
 
 say('\n[1/3] 安装 / Installing ' + PKG + '@' + PKG_VERSION)
@@ -467,7 +471,7 @@ if (smoke.note) warn('试启动结束时有异常 / test run ended oddly: ' + sm
 
 say('\n[3/3] 登记到客户端 / Registering with clients')
 const snippetFile = path.join(appDir, 'mcp-config.json')
-fs.writeFileSync(snippetFile, JSON.stringify({ mcpServers: { [NAME]: desired(null) } }, null, 2) + '\n')
+const snippetReady = editJson({ label: 'MCP', file: snippetFile }, addToJson)
 const registered = []
 for (const c of jsons) if (editJson(c, addToJson)) registered.push(c.label)
 for (const c of clis) if (cliAdd(c)) registered.push(c.label)
@@ -478,7 +482,7 @@ if (registered.length) {
   say(`  完全退出并重新打开 ${names.join('、')}，就能用书桌的工具了。可以对它说「看看书桌现在的状态」。`,
     `Quit and reopen ${names.join(', ')}, then ask it to "check the desk status".`)
 }
-say(`  其他客户端（Cherry Studio、LM Studio 等）：把 ${snippetFile} 里的内容填进它的 MCP 设置；VS Code 的配置用 "servers" 而不是 "mcpServers"。`,
+if (snippetReady) say(`  其他客户端（Cherry Studio、LM Studio 等）可从 ${snippetFile} 复制 whale-desk 一项。VS Code 用 "servers" 代替 "mcpServers"。`,
   `Other clients: copy the entry from ${snippetFile}. VS Code uses "servers" instead of "mcpServers".`)
 say('  升级或删掉旧版 Node.js 后，重新运行一次本脚本。 / Rerun this after upgrading or removing a Node.js version.')
 process.exitCode = failures ? 1 : 0

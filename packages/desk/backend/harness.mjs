@@ -434,6 +434,9 @@ export function classify(script, effects, before, end) {
   const deliveredRead = (decisionId) => {
     const i = decisionIndex.get(decisionId)
     if (i === undefined) return false
+    // 脚本可能还没跑完就截止。wire 不计 WAIT，只有读完后确实又发出一轮才算交付。
+    const read = end?.wire?.findIndex(row => row?.action === 'workspace_read' && row.id === decisionId && row.ok)
+    if (!(read >= 0 && end.modelCalls > read + 1)) return false
     for (let j = i + 1; j < scriptItems.length; j++) {
       const p = scriptItems[j].parsed
       if (p.kind === 'wait') continue

@@ -2,9 +2,9 @@
 
 ## One-click setup
 
-On the [releases page](https://github.com/firefly1office/whale-memory/releases), find the newest `desk-v` release. Download its `whale-desk-setup-*.zip` archive, unzip it, and double-click `Windows-双击运行.cmd` (Windows) or `macOS-双击运行.command` (macOS; if blocked, right-click > Open). On Linux run `node setup.mjs` in the folder. Node.js 22.13+ is required.
+On the [releases page](https://github.com/firefly1office/then-later/releases), find the newest `desk-v` release. Download its `whale-desk-setup-*.zip` archive, unzip it, and double-click `Windows-双击运行.cmd` (Windows) or `macOS-双击运行.command` (macOS; if blocked, right-click > Open). On Linux run `node setup.mjs` in the folder. Node.js 22.13+ is required.
 
-It installs whale-desk into `~/.whale-memory/desk-app`, starts it once to check that it works, and registers it with Claude Desktop, Claude Code, Cursor, Windsurf and Codex CLI when they are installed. Client configs are backed up first. For other clients, copy the entry from `~/.whale-memory/desk-app/mcp-config.json`. Restart the client afterwards. `node setup.mjs --remove` unregisters it and keeps your data. The desk is licensed under [AGPL-3.0-only](LICENSE), and the setup source is in [`setup/`](setup/).
+It installs whale-desk into `~/.whale-memory/desk-app`, starts it once to check that it works, and registers it with Claude Desktop, Claude Code, Cursor, Windsurf and Codex CLI when they are installed. Setup backs up existing JSON files it edits directly. It uses the Claude Code and Codex CLIs without making its own backup of their configs. For other clients, copy the entry from `~/.whale-memory/desk-app/mcp-config.json`. Restart the client afterwards. `node setup.mjs --remove` unregisters it and keeps your data. The desk is licensed under [AGPL-3.0-only](LICENSE), and the setup source is in [`setup/`](setup/).
 
 ## Manual start
 
@@ -49,8 +49,8 @@ node node_modules/whale-desk/mcp.mjs --data ./my-desk-data
 From source (no `npm install` needed):
 
 ```sh
-git clone https://github.com/firefly1office/whale-memory.git
-node whale-memory/packages/desk/mcp.mjs --data ./my-desk-data
+git clone https://github.com/firefly1office/then-later.git
+node then-later/packages/desk/mcp.mjs --data ./my-desk-data
 ```
 
 In a client configuration, use the absolute path to `mcp.mjs`:
@@ -60,13 +60,13 @@ In a client configuration, use the absolute path to `mcp.mjs`:
   "mcpServers": {
     "whale-desk": {
       "command": "node",
-      "args": ["/path/to/whale-memory/packages/desk/mcp.mjs", "--data", "/home/YOUR_NAME/whale-desk-data"]
+      "args": ["/path/to/then-later/packages/desk/mcp.mjs", "--data", "/home/YOUR_NAME/whale-desk-data"]
     }
   }
 }
 ```
 
-The Source code archives on a Release page are snapshots of the whole repository. The version in the root `package.json` belongs to whale-memory-core, not whale-desk; the desk version is in `packages/desk/package.json`.
+The Source code archives on a Release page are snapshots of the whole repository. The version in the root `package.json` belongs to then-later, not whale-desk; the desk version is in `packages/desk/package.json`.
 
 ## Typical flow
 
@@ -81,11 +81,17 @@ The Source code archives on a Release page are snapshots of the whole repository
 
 Use an `operationId` only for an identical retry. Different content requires a new ID. `desk_noop` is valid and has no side effects.
 
-Reservations must start in the future and last at most one hour. Titles can contain up to 200 UTF-16 code units. Text may be empty and is limited to 16 KiB in UTF-8. Use 8–128 ASCII letters, digits or `_.:-` for `operationId`, excluding `__proto__`. Check the `error` field on an `invalid` response.
+Reservations must start in the future and last at most one hour. Titles can contain up to 200 UTF-16 code units. Text may be empty and is limited to 16 KiB in UTF-8. Each work holds up to 1000 revisions. Saving identical text does not add one. Use 8–128 ASCII letters, digits or `_.:-` for `operationId`, excluding `__proto__`. Check the `error` field on an `invalid` response.
 
 Status changes must go from or to `active`. Repeating the current status is invalid. To finish a paused work, switch to `active`, read it again, then set `done` with a new operation ID. Invalid transitions still return `conflict` with an explanation in `error`.
 
+Listing or reading works enters an offered slot and starts the writer. To check the time only, use `desk_status`.
+
+Retry a write unchanged while the same session and writer are active. After a restart the same ID may return `operation_conflict`. Check the list and text before creating another work. Verification covers only the current slot. After a restart, verifying a previous run returns `indeterminate` (`no_writer`).
+
 ## Data directory
+
+Keep data outside the installation directory. The works survive restarts. Closing the client does not cancel a future reservation.
 
 Only one client can open a desk at a time. If it is in use, close the other client and retry. Windows drive letter case does not matter. The grant binds the desk to its original path. If you moved or renamed the directory, restore it to its original location with `current.json` intact.
 
@@ -101,6 +107,8 @@ Every reservation needs a valid grant. The MCP server issues its own: 7 days and
 - The grant is issued by the local fixture identity. It only controls when the program may open time and does not stand for anyone's consent.
 
 ## Boundaries
+
+The page and MCP offer no way to delete a saved work. After clearing the text and saving, pausing a work or withdrawing a reservation, earlier versions remain readable on the next authorized visit.
 
 The MCP client receives requested titles and text and may log them. The desk's privacy boundary does not exclude the calling client itself.
 

@@ -11,10 +11,14 @@ export function createEvidence(file) {
     record(entry, { sync = false } = {}) {
       if (closed) throw Error('evidence closed')
       const line = JSON.stringify(entry) + '\n'
-      fs.writeSync(fd, line, null, 'utf8')
+      fs.writeFileSync(fd, line, 'utf8')
       if (sync) fs.fsyncSync(fd)
     },
     sync() { if (!closed) fs.fsyncSync(fd) },
-    close() { if (!closed) { closed = true; fs.fsyncSync(fd); fs.closeSync(fd) } },
+    close() {
+      if (closed) return
+      closed = true
+      try { fs.fsyncSync(fd) } finally { fs.closeSync(fd) }
+    },
   }
 }

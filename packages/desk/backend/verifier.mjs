@@ -5,7 +5,6 @@ import { argsHash, cleanTitle, cleanText, cleanItemId } from './core/util.js'
 import { readClosedVault, snapshotRelevantFiles, vaultFiles } from './read-only.mjs'
 
 const clone = (x) => JSON.parse(JSON.stringify(x))
-const initialState = () => ({ items: {}, receipts: {}, nextSeq: 1 })
 const head = (item) => item.versions[item.versions.length - 1]
 const norm = (state) => {
   const receipts = Object.fromEntries(Object.keys(state.receipts ?? {}).sort().map((k) => [k, state.receipts[k]]))
@@ -118,6 +117,8 @@ export function verifySealed({ paths, keyBase64, scope, before, operations }) {
   if (value) {
     if (epoch !== '') {
       reasons.push('epoch_open')
+    } else if (!before) {
+      reasons.push('missing_before')
     } else {
       const actual = value
       const pending = actual.pending ?? {}
@@ -132,7 +133,7 @@ export function verifySealed({ paths, keyBase64, scope, before, operations }) {
                 : 'absent'
         )
       }
-      const expected = { state: norm(before ? clone(before) : initialState()) }
+      const expected = { state: norm(before) }
       let applyError = null
       if (!Array.isArray(operations)) applyError = 'missing_operations'
       for (const op of expectedOps) {
@@ -162,7 +163,7 @@ export function verifySealed({ paths, keyBase64, scope, before, operations }) {
   if (!filesStable) reasons.push('files_changed_after')
   const uncertain = new Set([
     'unreadable', 'missing_file', 'hot_journal', 'epoch_open', 'files_changed',
-    'files_changed_after', 'pending_present', 'missing_operations',
+    'files_changed_after', 'pending_present', 'missing_operations', 'missing_before',
   ])
   const unique = [...new Set(reasons)]
   let verdict

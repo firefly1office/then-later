@@ -11,6 +11,7 @@ const oneOf = (value, allowed) => {
 }
 const list = (value, limit) => {
   if (!Array.isArray(value) || value.length > limit) throw Error('Invalid appraisal list')
+  for (let i = 0; i < value.length; i++) if (!Object.hasOwn(value, i)) throw Error('Invalid appraisal list')
   return value
 }
 const number = (n, min, max) => {

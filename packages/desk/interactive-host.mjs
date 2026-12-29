@@ -11,6 +11,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { createHostEnvironment } from './backend/host-environment.mjs'
 import { acquire } from './backend/lease.mjs'
 import { vault } from './backend/core/vault.mjs'
+import { MAX_VERSIONS } from './backend/core/util.js'
 import { readClosedVault } from './backend/read-only.mjs'
 import {
   issueProof, verify, snapshotValue,
@@ -127,7 +128,7 @@ function openAdapterDb(file) {
   return db
 }
 
-export function createInteractiveFixture({ env, options = {} }) {
+export function createInteractiveFixture({ env, options = {}, restoring = false }) {
   if (!env || !env.base) throw TypeError('host environment required')
   const dir = path.join(env.base, 'front-desk')
   fs.mkdirSync(dir, { recursive: true })
@@ -172,6 +173,14 @@ export function createInteractiveFixture({ env, options = {} }) {
   }
 
   let plan = getPlan()
+  if (plan?.slot_ref && !env.scheduler.get(plan.slot_ref)) {
+    db.close()
+    throw Error('Missing scheduled slot')
+  }
+  if (!plan && restoring) {
+    db.close()
+    throw Error('Missing desk plan')
+  }
   if (!plan) {
     const now = env.now()
     const windowMs = isInt(options.grantWindowMs) && options.grantWindowMs > 0
@@ -767,7 +776,10 @@ export function createInteractiveFixture({ env, options = {} }) {
       slot = env.scheduler.get(slot.id)
       let before
       try { before = snapshotValue(env).state } catch { before = null }
-      if (!before) return { ok: false, code: 'storage_error' }
+      if (!before) {
+        env.scheduler.finish(entered.runId, 'closed', 'not_opened')
+        return { ok: false, code: 'storage_error' }
+      }
       let api
       try {
         api = startWriter(slot, entered.runId, before, {
@@ -807,7 +819,10 @@ export function createInteractiveFixture({ env, options = {} }) {
           clearReads()
           await waitForWriter(api)
           return { ok: true, writer: api }
-        } catch { return { ok: false, code: 'storage_error' } }
+        } catch {
+          if (!env.activeChildren.has(slot.id)) env.scheduler.finish(slot.run_id, 'closed', 'not_opened')
+          return { ok: false, code: 'storage_error' }
+        }
       }
       return { ok: false, code: 'closing' }
     }
@@ -927,6 +942,8 @@ export function createInteractiveFixture({ env, options = {} }) {
       if (r.code === 'commit_unknown' || r.code === 'storage_error' || r.timeout || r.dead)
         return { ok: false, code: 'storage_error' }
       // 有操作号才说明已通过句柄检查，到达了后端的状态转换校验。
+      if (name === 'workspace_save' && r.code === 'invalid' && meta.effect?.operationId && args.baseRevision >= MAX_VERSIONS)
+        return { ok: false, code: 'capacity_exceeded', error: `作品最多保存 ${MAX_VERSIONS} 版。 / A work can have up to ${MAX_VERSIONS} revisions.` }
       if (name === 'workspace_set_status' && r.code === 'invalid' && meta.effect?.operationId)
         return { ok: false, code: 'conflict', error: '状态不能重复设置，paused 和 done 之间须先恢复为 active。 / Choose a different status. Switch to active before moving between paused and done.' }
       return mapGatewayError(r)
@@ -1034,10 +1051,16 @@ export function createInteractiveFixture({ env, options = {} }) {
     timeKey: (token) => ({ ok: true, key: requestKeyFor(String(token)) }),
     // 核验要拿写者锁。和页面动作排同一条队，免得写者起来时锁正被核验占着。
     verify() {
-      return enqueue(() => {
+      return enqueue(async () => {
         const w = currentWriter ?? lastWriter
-        if (!w || !w.before) return { verdict: 'indeterminate', reasons: ['no_writer'], operations: 0 }
-        return verify(env, { before: w.before, operations: w.operations })
+        if (!w?.before || w.slotRef !== getPlan().slot_ref) {
+          return { verdict: 'indeterminate', reasons: ['no_writer'], operations: 0 }
+        }
+        const result = await verify(env, { before: w.before, operations: w.operations })
+        if (result.verdict === 'match' && (closed || env.scheduler.get(w.slotRef)?.state !== 'closed')) {
+          return { ...result, verdict: 'indeterminate', reasons: ['slot_not_closed'] }
+        }
+        return result
       })
     },
     snapshot() {
@@ -1196,13 +1219,16 @@ export function openFrontFixture({ context, restoreBase, options = {} }) {
         !fs.lstatSync(base).isDirectory() || fs.lstatSync(base).isSymbolicLink()) {
       throw Error('invalid fixture restore root')
     }
+    for (const file of ['sched/slots.sqlite', 'front-desk/adapter.sqlite']) {
+      if (!fs.statSync(path.join(base, file)).size) throw Error('Empty fixture database: ' + file)
+    }
   } else {
     base = fs.mkdtempSync(path.join(baseRoot, 'front-fixture-'))
   }
   const env = createHostEnvironment({ base })
   let fixture
   try {
-    fixture = createInteractiveFixture({ env, options })
+    fixture = createInteractiveFixture({ env, options, restoring: restoreBase !== undefined })
   } catch (error) {
     try { env.close() } catch {}
     throw error

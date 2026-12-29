@@ -10,9 +10,28 @@
       "types": "./index.d.ts",
       "default": "./api.mjs"
     },
+    "./backend/*.mjs": {
+      "types": "./backend/*.d.mts",
+      "default": "./backend/*.mjs"
+    },
+    "./backend/core/*.js": {
+      "types": "./backend/core/*.d.ts",
+      "default": "./backend/core/*.js"
+    },
     "./backend/*": "./backend/*",
-    "./interactive-host": "./interactive-host.mjs",
+    "./interactive-host": {
+      "types": "./interactive-host.d.mts",
+      "default": "./interactive-host.mjs"
+    },
     "./electron/*": "./electron/*",
+    "./local-entry/index.js": {
+      "types": "./local-entry/index.d.ts",
+      "default": "./local-entry/index.js"
+    },
+    "./local-entry/window.mjs": {
+      "types": "./local-entry/window.d.mts",
+      "default": "./local-entry/window.mjs"
+    },
     "./local-entry/*": "./local-entry/*",
     "./package.json": "./package.json"
   },
@@ -30,6 +49,7 @@
     "index.d.ts",
     "backend/",
     "interactive-host.mjs",
+    "interactive-host.d.mts",
     "interactive-child.mjs",
     "host-runner.mjs",
     "install-candidate.mjs",

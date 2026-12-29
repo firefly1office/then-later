@@ -16,7 +16,8 @@ export function prepareContext(input) {
   const turn = { id: phrase(input.turn.id, 100), text: phrase(input.turn.text, 2000), at: timestamp(input.turn.at) }
   const sources = [{ id: 'current', kind: 'message', role: 'user', text: turn.text }]
   const seen = new Set([turn.id])
-  const sameScope = r => r.scope === scope && r.personId === personId && r.characterId === characterId
+  const sameScope = r => ['scope', 'personId', 'characterId'].every(key =>
+    typeof r?.[key] === 'string' && r[key].length <= 100 && r[key].trim() === input[key].trim())
   const history = (input.history || []).filter(r => sameScope(r) && Number.isSafeInteger(r.at) && r.at <= turn.at)
     .sort((a, b) => a.at - b.at).slice(-12)
   for (const r of history) {
