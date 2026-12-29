@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { selfExperience } from '../../packages/core/index.js'
+import { selfExperience } from 'then-later'
 import { reflectOnExperience, format, evidenceRules } from './appraisal.mjs'
 import { requestCompletion } from './deepseek.mjs'
 
@@ -72,4 +72,5 @@ try {
     const err = batch.find(x => x.status === 'rejected')
     if (err) throw err.reason
   }
+  if (report.results.every(result => result.error)) throw Error('All requests failed. Check the provider and the report.')
 } finally { fs.rmSync(dir,{recursive:true,force:true}) }

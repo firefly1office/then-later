@@ -2,8 +2,7 @@
 // 用法：node examples/first-day/choose.mjs --data <数据根目录> --state done|shelved|reopen
 import fs from 'node:fs'
 import path from 'node:path'
-import * as exp from '../../packages/core/lib/self-experience.js'
-import { buildWakingBlock } from '../../packages/core/lib/waking.js'
+import { selfExperience as exp, waking } from 'then-later'
 
 const arg = (name, fallback = '') => {
   const eq = process.argv.find((a) => a.startsWith('--' + name + '='))
@@ -24,8 +23,9 @@ if (!row) {
   process.exit(1)
 }
 const res = exp.setUnfinishedState(mem, { id: row.id, choice: state })
+if (!res.ok) throw Error(res.error)
 console.log('[选择] ' + state + ' → ' + JSON.stringify(res))
 console.log('\n[次日醒来块]')
-console.log(buildWakingBlock(dataDir, 'local:owner', { now: new Date(Date.now() + 24 * 3600e3) }))
+console.log(waking.buildWakingBlock(dataDir, 'local:owner', { now: new Date(Date.now() + 24 * 3600e3) }))
 console.log('\n[翻读这条]')
 console.log(exp.renderTwoPart(exp.currentView(mem, row.id)))

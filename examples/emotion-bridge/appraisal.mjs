@@ -1,4 +1,4 @@
-import { selfExperience } from '../../packages/core/index.js'
+import { selfExperience } from 'then-later'
 
 // A host chooses a single-owner store and supplies a model callback. Only the
 // selected event and its visible notes can leave this adapter.

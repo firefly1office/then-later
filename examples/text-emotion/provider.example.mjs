@@ -1,11 +1,11 @@
 // Optional adapter for the chat-completions JSON protocol. No implicit endpoint.
 const url = process.env.EMOTION_API_URL
 const model = process.env.EMOTION_MODEL
+if (!url || !model || !process.env.EMOTION_API_KEY) throw Error('Configure EMOTION_API_URL, EMOTION_MODEL and EMOTION_API_KEY')
 export const metadata = { model, temperature: 0.2, max_tokens: 2500 }
 export let lastResponse = null
 export async function generate(messages, { signal }) {
   lastResponse = null
-  if (!url || !model || !process.env.EMOTION_API_KEY) throw Error('Configure EMOTION_API_URL, EMOTION_MODEL and EMOTION_API_KEY')
   const endpoint = new URL(url)
   if (endpoint.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname)) throw Error('Use HTTPS for a remote provider')
   const response = await fetch(endpoint, {

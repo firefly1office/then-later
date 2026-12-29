@@ -60,5 +60,6 @@ if (!providerPath) {
         console.log(item.id, arm, row.status)
       }
     }
+    if (report.results.every(row => row.status === 'error')) throw Error('All requests failed. Check the provider configuration and the report.')
   } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 }

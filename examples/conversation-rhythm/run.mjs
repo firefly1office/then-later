@@ -51,4 +51,5 @@ if (!args.includes('--provider')) {
   }))
   save()
   console.log(JSON.stringify(report.summary))
+  if (report.results.every(row => row.status === 'error')) throw Error('All requests failed. Check the provider and report.json.')
 }

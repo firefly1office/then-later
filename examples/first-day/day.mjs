@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import * as exp from '../../packages/core/lib/self-experience.js'
+import { selfExperience as exp } from 'then-later'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const args = process.argv.slice(2)
@@ -58,11 +58,12 @@ console.log('【递回来的昨天】')
 console.log(exp.renderTwoPart(yesterday))
 
 // 角色可以略过，也可以改主意。这里演示改主意：只追加，不改原文
-exp.reviseExperience(mem, {
+const revision = exp.reviseExperience(mem, {
   id: yesterday.id,
   thought: '现在觉得她不是怕黑，是怕那条船回来的时候没人看见灯',
   reason: '第二天又读了一遍'
 })
+if (!revision.ok) throw Error(revision.error)
 console.log('[第 2 天] 她改了主意；原文没有被覆盖：')
 const view = exp.currentView(mem, yesterday.id)
 console.log('  当时：' + view.then.thought)

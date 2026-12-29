@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import { isMainModule } from '../../tools/lib/is-main.mjs'
+import { fileURLToPath } from 'node:url'
 export function scoreReviews(key, reviews) {
   const map = new Map(key.map(r => [r.id, r]))
   if (map.size !== key.length) throw Error('Duplicate key')
@@ -22,7 +22,10 @@ export function scoreReviews(key, reviews) {
   return { reviewers: reviews.length, groups: key.length, expectedRatingsPerQuestion: key.length * reviews.length, totals,
     note: 'aiLike counts votes for the MORE AI-like response; fit counts votes for the MORE appropriate response. No calibrated accuracy or population claim.' }
 }
-if (isMainModule(import.meta.url)) {
+function isMainOnOlderNode() {
+  try { return fs.realpathSync.native(process.argv[1]) === fs.realpathSync.native(fileURLToPath(import.meta.url)) } catch { return false }
+}
+if (import.meta.main ?? isMainOnOlderNode()) {
   const [keyFile, ...files] = process.argv.slice(2)
   if (!keyFile || !files.length) throw Error('Usage: node score.mjs key.json review1.json [review2.json]')
   console.log(JSON.stringify(scoreReviews(JSON.parse(fs.readFileSync(keyFile)), files.map(f => JSON.parse(fs.readFileSync(f)))), null, 2))

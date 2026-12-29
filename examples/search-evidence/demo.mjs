@@ -4,9 +4,9 @@ import os from 'node:os'
 import path from 'node:path'
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
-import { searchMemory, selfExperience } from '../../packages/core/index.js'
+import { searchMemory, selfExperience } from 'then-later'
 
-const parent = fs.realpathSync(os.tmpdir())
+const parent = fs.realpathSync.native(os.tmpdir())
 const dir = fs.mkdtempSync(path.join(parent, 'then-later-evidence-'))
 try {
   const first = selfExperience.addExperience(dir, { text: '九榆合唱团第六次排练的集合地是杏桥。' })

@@ -20,23 +20,32 @@ The separate [replay sample](replay/) pairs a fictional listening session with c
 node tools/nightly-consolidate.mjs examples/samples/replay --json
 ```
 
-## 守灯人与折纸
+## 守灯人与折纸 / The lighthouse keeper and the origami
 
 `sample-experiences.jsonl` 是三条**虚构**经历，用来演示格式，不含任何真人对话或隐私。
 
 ```sh
-# 复制到自己的数据目录看一眼
-mkdir -p /tmp/then-later-demo/plugin-data/biomimetic-memory
+# 用新的临时数据根，避免覆盖已有记录
+DEMO=$(mktemp -d) || exit 1
+mkdir -p "$DEMO/plugin-data/biomimetic-memory"
 cp examples/samples/sample-experiences.jsonl \
-   /tmp/then-later-demo/plugin-data/biomimetic-memory/self-experience.jsonl
+   "$DEMO/plugin-data/biomimetic-memory/self-experience.jsonl"
 
-THEN_LATER_DATA_DIR=/tmp/then-later-demo node adapters/cli/memory-cli.mjs recall --query "灯塔" --limit 2
+THEN_LATER_DATA_DIR="$DEMO" node adapters/cli/memory-cli.mjs recall --query "灯塔" --limit 2
 ```
 
 三条记录分别演示：
 
 - 带原文锚、有「还没完的事」的重要经历
 - 后来改过主意的经历（`later` 有一条）
-- 只有一句话的次要经历（`weight: minor`）
+- 带场景、感受和想法的次要经历（`weight: minor`）
 
 想换成英文内容，直接改 `text` / `thought` 即可，字段不用动。
+
+`sample-experiences.jsonl` holds three fictional entries that show the format. No real conversations, nobody's private life. The commands above copy them into a new temporary directory, so nothing you already have is overwritten, and search for 灯塔 (lighthouse). The three entries show:
+
+- an important one with a quote and something left unfinished
+- one she later changed her mind about (`later` has one note)
+- a minor one with a scene, a feeling and a thought (`weight: minor`)
+
+To use English content, change `text` and `thought`. The fields stay the same.

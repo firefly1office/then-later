@@ -2,6 +2,7 @@
 // 参考宿主：80 行，把「她的记忆」接到任何聊天循环里。
 //   node examples/reference-host/host.mjs --data ./xiaozhou
 // 它不做对话，只演示三件宿主必须做的事：何时递、递了记、以及让她看见自己变过。
+// 一个 --data 就是她的全部记忆：两个私聊指向同一个目录，互相翻得到。几个人用就一人一个目录，要共用看 examples/meet-again。
 import readline from 'node:readline'
 import { parseArgs } from 'node:util'
 import { addExperience, loadAll } from '../../packages/core/lib/self-experience.js'
@@ -41,6 +42,10 @@ async function handle(line) {
     return prompt()
   }
   if (text.startsWith('/write ')) {
+    if (!isPrivateKey(chatKey)) {
+      console.log('  只在私聊里写入记忆。')
+      return prompt()
+    }
     const body = text.slice(7)
     const row = addExperience(dir, { text: body, thought: '记下了' })
     console.log(`  已写下 ${row.id}（${row.day}）\n`)
@@ -91,5 +96,5 @@ try {
 } finally {
   rl.close()
 }
-if (attention) console.log('\n结束。')
+if (attention || !isPrivateKey(chatKey)) console.log('\n结束。')
 else console.log(`\n结束。这份记忆里有 ${loadAll(dir).length} 条经历。`)

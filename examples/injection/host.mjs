@@ -3,11 +3,11 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { addExperience, currentView } from '../../packages/core/lib/self-experience.js'
+import { selfExperience } from 'then-later'
 import { surface } from './inject.mjs'
 
 const mem = fs.mkdtempSync(path.join(os.tmpdir(), 'then-later-inject-'))
-const row = addExperience(mem, {
+const row = selfExperience.addExperience(mem, {
   text: '夜里翻完灯塔那一章，守灯人整晚没睡',
   thought: '她是在等人',
   quote: { text: '潮汐终会归来', source: '《灯塔》' }
@@ -21,7 +21,7 @@ console.log('[没命中]', JSON.stringify(surface(mem, { chatKey: 'private_10000
 const first = surface(mem, { chatKey: 'private_100000000', text: '守灯人', seen, now })
 console.log('[第一次] reason=' + first.reason)
 console.log(first.block)
-console.log('[confirm]', first.confirm(), '| recalls=' + (currentView(mem, row.id).recalls || 0))
+console.log('[confirm]', first.confirm(), '| recalls=' + (selfExperience.currentView(mem, row.id).recalls || 0))
 
 const again = surface(mem, { chatKey: 'private_100000000', text: '守灯人', seen, now: now + 60_000 })
 console.log('[一分钟后再问]', JSON.stringify(again))

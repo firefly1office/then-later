@@ -2,7 +2,7 @@
 
 中文 · [English](#english)
 
-在终端里聊天。你说的话，它记在自己旁边的 `data` 文件夹里；关掉再打开，它还记得。你改了主意，就在那件事后面添一句；说错了，就把那句收起来。先用自带的假模型，不联网，不用账号。
+在终端里聊天。默认把你说的话记在自己旁边的 `data` 文件夹里；关掉再打开，它还记得。你改了主意，就在那件事后面添一句；说错了，就把那句收起来。没设 `MY_AI_URL` 时用自带的假模型，不联网，不用账号。`THEN_LATER_DATA_DIR` 或旧变量 `WHALE_DATA_DIR` 会改存储位置。
 
 打 `/收起` 只收起刚说的这一条。以前的回答要是复述过它，那几条还在，仍可能发给模型。用 `/收起 关键词` 再查，比如 `/收起 石头`。每次会收起一条。重复打，直到看到「没有这样一句」。打 `/放回` 能放回最后收起的那条。
 
@@ -24,7 +24,7 @@ node my-ai.mjs
 
 ## 换成你自己的模型
 
-- 兼容 OpenAI 接口的（比如 Ollama），设三个环境变量就行：`MY_AI_URL`（地址，写到 `/v1` 为止）、`MY_AI_MODEL`（名字）、`MY_AI_KEY`（钥匙，模型在自己电脑上就不用填）。
+- 兼容 OpenAI 接口的（比如 Ollama），设三个环境变量就行：`MY_AI_URL`（地址，写到 `/v1` 为止）、`MY_AI_MODEL`（名字）、`MY_AI_KEY`（钥匙，服务不要求时可省略）。
 - 别的接口，把 `think(messages)` 整个重写：它收到一串消息，交回一句话。别的地方不用动。
 
 比如你的模型是一个 Python 程序，就把 `think` 换成这样：
@@ -38,7 +38,7 @@ async function think(messages) {
 }
 ```
 
-旁边放一个 `my_model.py`，它打印出来的就是回答：
+在程序旁边放一个 `my_model.py`，从这个文件夹启动，Python 打印出来的就是回答：
 
 ```python
 import json, sys
@@ -57,14 +57,15 @@ import { selfExperience as memory, searchMemory, waking } from 'then-later'
 const root = './xiaozhou'                                   // 数据根目录
 const dir = './xiaozhou/plugin-data/biomimetic-memory'      // 记忆目录
 const { id } = memory.addExperience(dir, { text: '今天读了灯塔那一章', thought: '一个人住会不会冷' })
-memory.reviseExperience(dir, { id, thought: '后来才知道，他怕的是船看不见光' })
+const revision = memory.reviseExperience(dir, { id, thought: '后来才知道，他怕的是船看不见光' })
+if (!revision.ok) throw new Error(revision.error)
 const found = searchMemory(dir, '灯塔那一章讲了什么？', { allows: () => true }) // found.text 原样交给模型
 const morning = waking.buildWakingBlock(root, 'local:owner') // 每天第一次开口前给它看的一小段：昨天写的、还没弄完的事
 ```
 
 接的时候守住三条：
 
-1. **分清是谁的会话**：一对一和群聊用不同的会话键，`allows` 里判断哪些能给。醒来那一段只给一对一。
+1. **分清是谁的会话**：上例只适合独占的库。私聊和群聊分库存。`addExperience` 不写顶层 `chatKey`。要在同一库里分会话，可写 `state: { session: "private" }`，用 `allows: row => row.state?.session === "private"` 逐条判断。醒来那一段只给一对一。
 2. **群聊里少给它写入的工具**：别人可能哄它乱记。
 3. **没找到就说不记得**：写进提示词，别让模型编。
 
@@ -74,7 +75,7 @@ const morning = waking.buildWakingBlock(root, 'local:owner') // 每天第一次�
 
 ## English
 
-A chat program that remembers yesterday, in one file. You chat in the terminal. It writes down what you say in the `data` folder next to it and still remembers after you close it. When you change your mind, you add a later thought under the old one; when you say something wrong, you hide that line. It starts with a pretend model, so there is no network and no account.
+A chat program that remembers yesterday, in one file. You chat in the terminal. By default it writes down what you say in the `data` folder next to it and still remembers after you close it. When you change your mind, you add a later thought under the old one; when you say something wrong, you hide that line. Leave `MY_AI_URL` unset for the offline pretend model. `THEN_LATER_DATA_DIR` or its old name `WHALE_DATA_DIR` overrides the data location.
 
 Type `/hide` to hide only the last line. Earlier replies that repeated it are still there. They may still be sent to the model. Try `/hide keyword` with a word from that line, like `/hide stone`. Each try hides one match. Repeat until you see `No line like that`. Type `/unhide` to bring back the last line you hid.
 
@@ -90,7 +91,7 @@ The program is installed together with the memory library. Its source is in [pac
 
 To use your own model:
 
-- If it offers the OpenAI-compatible API (Ollama does), set three environment variables: `MY_AI_URL` (the address, up to `/v1`), `MY_AI_MODEL` (the name) and `MY_AI_KEY` (not needed for a model on your own computer).
+- If it offers the OpenAI-compatible API (Ollama does), set three environment variables: `MY_AI_URL` (the address, up to `/v1`), `MY_AI_MODEL` (the name) and `MY_AI_KEY` (optional if the server needs no key).
 - For anything else, rewrite `think(messages)`. A list of messages goes in and one reply comes out. Leave the rest as it is.
 
 Say your model is a Python program. Replace `think` with this:
@@ -104,7 +105,7 @@ async function think(messages) {
 }
 ```
 
-Put a file called `my_model.py` next to it. Whatever it prints is the reply:
+Put a file called `my_model.py` next to it. Start the chat program from that folder. Whatever Python prints is the reply:
 
 ```python
 import json, sys
@@ -123,14 +124,15 @@ import { selfExperience as memory, searchMemory, waking } from 'then-later'
 const root = './xiaozhou'                                   // data root
 const dir = './xiaozhou/plugin-data/biomimetic-memory'      // memory directory
 const { id } = memory.addExperience(dir, { text: 'Read the lighthouse chapter today', thought: 'Is it cold, living there alone?' })
-memory.reviseExperience(dir, { id, thought: 'Now I know: he was afraid the ships could not see the light' })
+const revision = memory.reviseExperience(dir, { id, thought: 'Now I know: he was afraid the ships could not see the light' })
+if (!revision.ok) throw new Error(revision.error)
 const found = searchMemory(dir, 'What was in the lighthouse chapter?', { allows: () => true, lang: 'en' }) // give found.text to the model as it is
 const morning = waking.buildWakingBlock(root, 'local:owner', { lang: 'en' }) // a short block for the first conversation of the day: yesterday's entries, what is unfinished
 ```
 
 Hold to three rules:
 
-1. **Know whose conversation it is.** Use different session keys for one-to-one conversations and group chats, and decide in `allows` what may be read. The waking block is for one-to-one conversations only.
+1. **Know whose conversation it is.** The example assumes a private store. Keep private and group chats in separate stores. `addExperience` does not write a top-level `chatKey`. To distinguish sessions within a store, set e.g. `state: { session: "private" }` and check each record with `allows: row => row.state?.session === "private"`. The waking block is for one-to-one conversations only.
 2. **Give it fewer writing tools in group chats.** Other people may talk it into writing things down.
 3. **If nothing is found, it says it does not remember.** Put that in the prompt; do not let the model make things up.
 

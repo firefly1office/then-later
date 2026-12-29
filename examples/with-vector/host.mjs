@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import * as exp from '../../packages/core/lib/self-experience.js'
+import { selfExperience as exp } from 'then-later'
 import { createStore } from './vector-store.mjs'
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'then-later-vector-'))
@@ -41,11 +41,15 @@ for (const row of picks) {
 }
 
 // 5) 她改主意：结构保证原文不被覆盖
-exp.reviseExperience(dataDir, {
+const revision = exp.reviseExperience(dataDir, {
   id: lighthouse.id,
   thought: '现在觉得她不是怕黑，是怕船回来时没人看见灯',
   reason: '又读了一遍'
 })
+if (!revision.ok) {
+  fs.rmSync(dataDir, { recursive: true, force: true })
+  throw Error(revision.error)
+}
 console.log('\n[角色] 她改了主意，重新渲染同一条：')
 console.log(exp.renderTwoPart(exp.currentView(dataDir, lighthouse.id)))
 

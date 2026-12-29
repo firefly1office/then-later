@@ -11,6 +11,8 @@ const dayScript = path.join(here, 'day.mjs')
 const keep = process.argv.includes('--keep') && process.argv[process.argv.indexOf('--keep') + 1] === 'true'
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'then-later-first-day-'))
 
+if (!keep) process.once('exit', () => fs.rmSync(dataDir, { recursive: true, force: true }))
+
 function run(day) {
   const res = spawnSync(process.execPath, [dayScript, '--day=' + day, '--data=' + dataDir], {
     encoding: 'utf8',
@@ -29,10 +31,10 @@ console.log('\n（应用关闭，进程结束）\n')
 run(2)
 console.log('\n数据文件：' + fs.readdirSync(path.join(dataDir, 'plugin-data', 'biomimetic-memory')).join(', '))
 if (keep) {
+  const choose = 'node "' + path.join(here, 'choose.mjs') + '"'
+  const cli = fs.realpathSync.native(here) === path.join(fs.realpathSync.native('.'), 'examples', 'first-day') ? 'node adapters/cli/memory-cli.mjs' : 'npx --offline then-later'
   console.log('\n数据保留在：' + dataDir)
-  console.log('接着试「想通」：node examples/first-day/choose.mjs --data "' + dataDir + '" --state done')
-  console.log('接着试「暂放」：node examples/first-day/choose.mjs --data "' + dataDir + '" --state shelved')
-  console.log('翻回第 1 天的她：node adapters/cli/memory-cli.mjs read --data "' + dataDir + '" --as-of ' + endOfDay1)
-} else {
-  fs.rmSync(dataDir, { recursive: true, force: true })
+  console.log('接着试「想通」：' + choose + ' --data "' + dataDir + '" --state done')
+  console.log('接着试「暂放」：' + choose + ' --data "' + dataDir + '" --state shelved')
+  console.log('翻回第 1 天的她：' + cli + ' read --data "' + dataDir + '" --as-of ' + endOfDay1)
 }

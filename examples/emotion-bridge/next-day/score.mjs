@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import { createHash } from 'node:crypto'
-import { isMainModule } from '../../../tools/lib/is-main.mjs'
+import { fileURLToPath } from 'node:url'
 
 const kinds = ['none', 'unclear', 'forced_choice']
 const goals = ['thought', 'unfinished']
@@ -113,7 +113,10 @@ export function score(cases, report) {
   }
 }
 
-if (isMainModule(import.meta.url)) {
+function isMainOnOlderNode() {
+  try { return fs.realpathSync.native(process.argv[1]) === fs.realpathSync.native(fileURLToPath(import.meta.url)) } catch { return false }
+}
+if (import.meta.main ?? isMainOnOlderNode()) {
   if (process.argv.length !== 3) throw Error('用法：node score.mjs 结果.json')
   const casesFile = fs.readFileSync(new URL('cases.json', import.meta.url))
   const report = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'))
