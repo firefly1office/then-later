@@ -84,7 +84,7 @@ node tools/nightly-consolidate.mjs examples/samples/replay --json
 
 The [quote check](../../tools/nightly-consolidate.mjs) looks at the words inside quotation marks. The negation and the phrase “in a dream” sit outside the quoted request in the sample. This command reads the sample directory. It never consults the imagination drawer.
 
-We ran into one more thing while writing this page. The composer's later note contains no quotation marks, so the quote check skips it. Back then, the `merge-later` suggestion's `summary` cut the note off at 我到… (“I still…”). **Keeping only that summary would have erased her uncertainty.** We've since fixed the tool. An excerpt now keeps every word when it fits. When it doesn't, it breaks only between sentences, keeps the last one and says how many characters were left out. Run the command above and the `summary` shows the whole sentence.
+We ran into one more thing while writing this page. The composer's later note contains no quotation marks, so the quote check skips it. Back then, the `merge-later` suggestion's `summary` cut the note off at 我到… (“I still…”). **Keeping only that summary would have erased her uncertainty.** We've since fixed the tool. An excerpt now keeps every word when it fits. When it doesn't, it keeps the last sentence and gives the omitted character count if both fit. Otherwise it gives only the total character count. If there are too many notes, it drops the earliest ones first. Run the command above and the `summary` shows the whole sentence.
 
 ## Over to you
 

@@ -29,7 +29,7 @@
 
 - [音乐会没有开，乐谱却改了](continuity-zh.md) · 用虚构排练看夜间整理能核对什么，以及怎样参与持续学习研究
 - [再放一遍](reappraisal-zh.md) · 联想、白日梦与认知重评。引文一字没变，故事怎么就反了？
-- [从经历里学先拿哪一条](../packages/learning/README.md) · 单独的实验包。只学对方自己做出来的选择，撤一份就变回去
+- [从经历里学先拿哪一条](../packages/learning/README.md) · 单独的实验包。从对方自己的选择里学，撤回结果后按剩下的重算
 - [作品稿本](drafts-zh.md)：她写下的那一页，隔天还读得回来
 - [自主行动日志](self-actions-zh.md)：她做过什么，谁发起的
 - [发起来源判据](action-source-zh.md)：这条动作是别人要她做的，还是她自己做的
@@ -46,7 +46,7 @@
 - [存储后端：JSONL 与 SQLite](storage-backend-zh.md)
 - [擦除与审计](erase-audit-zh.md)
 - [夜间整理](nightly-consolidate-zh.md)
-- [本地只读管理页](admin-zh.md)
+- [本地管理页](admin-zh.md)：看库里有什么，导出一页 HTML，撤回一条
 - [外发预检](preflight-zh.md)：发出去之前先扫一遍隐私
 
 ## 原则

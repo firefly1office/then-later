@@ -1,5 +1,7 @@
 # 真向量接入（`ranker: 'embed'`）
 
+[English](en/embed.md) · 中文（本页）
+
 让召回按语义相似度排序，而不只是按字面。向量由你提供：一个 `文本 → Float64Array` 的**同步**函数。仓库里带了一个本地 Ollama 适配器，把「异步取向量」和「同步查询」拆开，方便接上。
 
 **默认关闭。** 不传 `ranker`，召回就是字面检索，不联网，不用任何向量。
@@ -13,55 +15,57 @@
 
 ## 怎么用
 
-`recall` 是同步 API，而取向量要走 HTTP（异步）。所以分两步：先**预热**，把文本的向量存进缓存文件；再用只查缓存的同步函数召回。
+`recall` 是同步 API。用这个适配器时，先通过 HTTP **预热**，把文本的向量存进缓存文件；再用只查缓存的同步函数召回。在可丢弃的目录里试下面的例子，需要本机已有 Ollama 和模型。
 
 ```js
 import { selfExperience } from 'then-later'
-// 适配器在仓库的 tools/ 下，不随 npm 包发布；复制过去或按相对路径引用
+// 适配器不随 npm 包发布；用相对路径指向仓库里的文件
 import { probe, warmEmbedCache, makeCachedEmbedder } from './tools/ollama-embed.mjs'
 
 const dir = './memory'
 const cache = './embed-cache.jsonl'
 
 // 0. 本机先 ollama pull bge-m3；这里确认能拿到向量
-const info = await probe()           // { available, model, dim, hasModel, reason? }
+const info = await probe()
 if (!info.available) throw new Error('向量模型不可用：' + info.reason)
 
 // 1. 预热：每条经历的「正文」以及要查的问句
+selfExperience.addExperience(dir, { text: '读到一本写守灯人的书' })
 const rowText = (r) => [r.then.text, r.then.quote?.text, (r.later || []).map((l) => l.thought).filter(Boolean).join(' ')]
   .filter(Boolean).join(' ')
 const query = '那本写守灯人的书'
 await warmEmbedCache({
   texts: [...selfExperience.loadAll(dir).map(rowText), query],
   file: cache,
+  model: info.model,
   dim: info.dim
 })
 
 // 2. 召回：同步函数，只查缓存
-const emb = makeCachedEmbedder({ file: cache, dim: info.dim })
+const emb = makeCachedEmbedder({ file: cache, model: info.model, dim: info.dim })
 const hits = selfExperience.recall(dir, query, { ranker: 'embed', embed: emb.embed, embedKind: emb.kind })
-// hits[0].embedKind === 'ollama:bge-m3'
+console.log(hits[0]?.embedKind) // 用默认模型时输出 ollama:bge-m3
 ```
 
 要点：
 
-- `embed` 和 `embedKind` 要一起给。`embedKind` 是模型名标签；不给的话，命中里会带桩的标签（见下）。
-- 预热的文本必须和召回时要向量的文本**一致**：每条经历的向量文本是 `then.text`、`then.quote.text`、各条后记的 `thought`，用空格拼起来；查询用问句本身。如果你传了 `context`（上一轮问句），而这一轮问句里只有一个内容词，则向量文本是 `context + ' ' + query`，这个组合也要预热。
+- 注入真向量时，把 `embed` 和实际的 `embedKind` 一起给。省略标签时会显示桩的标签；只传标签也能改掉桩的标签，因此它是调用方提供的信息。
+- 预热的文本必须和召回时要向量的文本**一致**：每条经历取 `then.text`、`then.quote.text`、各条后记的 `thought`，跳过空项并用空格拼接。查询通常用问句本身。如果 `context`（上一轮问句）非空，而本轮问句只有零个或一个内容单元，则预热 `context + ' ' + query`。传数组时，`recall` 先去掉空项，再用空格拼成上下文。覆盖率对英文字母按整词算，对汉字按字算，并考虑相邻字。
 - 缓存里没有的文本，`embed` 抛 `EMBED_CACHE_MISS`。**不会悄悄退回桩**。新写入的经历、新的问句，都要先预热再召回。
-- 召回前的**覆盖率门槛仍然是字面的**：`embed` 排序先要求问句与记录有足够的字面覆盖，通过门槛的才用向量排序。也就是说，向量决定谁排前面，不能让一条字面上完全对不上的记录进来。
+- 召回前的**覆盖率门槛仍然是字面的**：`embed` 排序先要求问句与记录有足够的字面覆盖，通过门槛的才用向量排序。另开 `graphExpand` 时，关联记录可在向量排序之后补入，见[图扩展召回](graph-expand-zh.md)。
 
 ## 桩和真向量
 
-不注入 `embed` 时，`ranker: 'embed'` 用一个确定性的字符 n-gram 哈希桩，不联网。它**不是语义效果**，只是换了一种相似度，用来在没有模型时跑通流程。命中里的 `embedKind` 告诉你用的是哪个：
+不注入 `embed` 时，`ranker: 'embed'` 用一个确定性的字符 n-gram 哈希桩，不联网。它**不是语义效果**，只是换了一种相似度，用来在没有模型时跑通流程。默认标签和适配器给的标签如下：
 
 | 字段 | 桩 | 真向量 |
 | --- | --- | --- |
 | 命中的 `embedKind` | `stub:char-ngram-hash` | `ollama:bge-m3`（`'ollama:' + 模型名`） |
 | 命中的 `embedScore` / `embedCover` | 有 | 有 |
 
-在你的界面或日志里把 `embedKind` 带出来，就不会把桩当成语义效果。
+在界面或日志里显示实际使用的 `embedKind`，方便区分桩和真向量。
 
-另外，`ranker: 'hybrid'` 也能接收 `embed`：字面与原文核对都查空时，才用向量做一次语义补查；不注入就没有这一步。
+另外，`ranker: 'hybrid'` 也能接收 `embed`：字面与原文核对都查空时，才用向量做一次语义补查；不注入就没有这一步。这条路径取的是各段原文和后记的向量，带上下文时还会取 `context + '，' + query` 的向量。上面的整条记录缓存配方不能直接复用。
 
 ## 适配器 `tools/ollama-embed.mjs`
 
@@ -72,39 +76,42 @@ const hits = selfExperience.recall(dir, query, { ranker: 'embed', embed: emb.emb
 ```bash
 node tools/ollama-embed.mjs probe                                            # Ollama 在不在、模型有没有、维度多少
 node tools/ollama-embed.mjs warm --texts=texts.json --cache=embed-cache.jsonl  # texts.json 是字符串数组
-# 可选参数：--model=bge-m3  --url=http://127.0.0.1:11434  --dim=1024
+# 两条命令都认 --model=bge-m3 和 --url=http://127.0.0.1:11434
+# warm 可再传 --dim=<probe 量出的维度>
 ```
+
+`probe` 拿到向量退出 0，拿不到退出 1。`warm` 成功退出 0，失败退出 2。适配器的说明行目前没有英语切换。
 
 函数：
 
 | 函数 | 作用 |
 | --- | --- |
-| `probe({ url, model })` | 探活并真的取一条向量量出维度。返回 `{ available, model, dim, hasModel, models, reason? }`；拿不到就是 `available: false`、`dim: null` 加 `reason`，不抛错、不编维度 |
-| `warmEmbedCache({ texts, file, url, model, dim })` | 批量预热，向量落进缓存文件。同文本只请求一次。返回 `{ requested, cached, written, total, model, dim }` |
+| `probe({ url, model })` | 探活并真的取一条向量量出维度。返回 `{ available, model, dim, url, hasModel, models, reason? }`；服务未能给出向量时，返回 `available: false`、`dim: null` 和 `reason` |
+| `warmEmbedCache({ texts, file, url, model, dim })` | 批量预热，`file` 必填。同一次预热里相同的未缓存文本只请求一次。返回 `{ requested, cached, written, total, model, dim }` |
 | `embed(texts, { file, url, model, dim })` | 带内容哈希缓存的批量取向量（`warmEmbedCache` 的底层） |
-| `makeCachedEmbedder({ file, model, dim })` | 返回 `{ embed, kind, model, dim, size, missing(text) }`；`embed` 是同步的，只查缓存 |
+| `makeCachedEmbedder({ file, model, dim })` | `file` 必填。返回 `{ embed, kind, model, dim, size, bad, missing(text) }`；`embed` 是同步的，只查构造时加载的缓存 |
 | `readCache(file)` / `writeCache(file, entries, opts)` | 直接读写缓存文件 |
 
 `probe` 之后传 `dim`，之后预热回来的向量维度对不上会直接失败。
 
 ## 缓存与失败口径
 
-- 缓存键是 `sha256(模型名 + '\n' + 文本)` 的前 32 位（内容哈希）：同一个文本、同一个模型永远同一个键，文本变了不会错配。值是向量（保留 6 位小数）。文件是 JSONL，每行一条，原子替换。
-- **维度校验，失败即停。** 回来的向量长度对不上、同一批长短不一、缓存里维度混杂，都抛 `EMBED_DIM_MISMATCH`，并且一个字节都不写缓存。
-- **向量必须有效。** NaN、Infinity、零向量抛 `EMBED_BAD_VECTOR`；出去的向量一律是单位长度（旧缓存里没归一化的，读取时归一化）。
-- **取不到模型。** `probe` 返回 `available: false`；`warmEmbedCache` 抛 `EMBED_UNAVAILABLE`，不建缓存文件。
+- 缓存键是 `sha256(模型名 + '\n' + 文本)` 的前 32 个十六进制字符（内容哈希）。值是向量（写入时四舍五入到 6 位小数）。文件是 JSONL，每行一条，原子替换。换模型时用另一份缓存文件。
+- **维度校验，失败即停。** 预热时，本次用到的向量长短不一致或不符合指定的 `dim`，抛 `EMBED_DIM_MISMATCH`，不写缓存。`makeCachedEmbedder` 构造时校验所有读到的好行。
+- **向量校验。** `embed` 和同步缓存查询会检查 NaN、Infinity 和零向量，校验失败抛 `EMBED_BAD_VECTOR`。通过后先按最大的分量缩放，再归一化。范数与 1 相差不超过 `1e-6` 的向量原样返回。
+- **取不到向量。** `probe` 返回 `available: false`；`warmEmbedCache` 遇到服务不可用或取向量时返回 HTTP 错误，抛 `EMBED_UNAVAILABLE`；接口返回的 JSON 里没有非空向量数组时抛 `EMBED_BAD_RESPONSE`。如果需要的向量都在缓存中，服务探活成功后，预热无需再次请求模型。
 - **缓存文件坏了。** 坏行计数、好行照用（缓存不是真相来源，重新预热即可）。JSON 坏、`dim` 与向量长度不符、向量含 NaN，都算坏行。
 - 这样设计的原因：cosine 遇到长短不一的向量会静默返回 0，把候选排到后面。宁可报错，也不让错维度的向量悄悄进排序。
 
 ## 隐私
 
-缓存是**明文**的，和记忆正文放在一起：向量能反推出一些语义方向。不要放在别人能读的位置。
+缓存是**明文**的。向量可能透露记忆正文的部分语义；按保护记忆正文的方式保护缓存。
 
 ## 局限
 
-- 向量是你自己的责任：模型选什么、中文效果怎样，要用你自己的数据评估。仓库里没有 bge-m3 用在 `recall` 上的效果结论，也不提供。
+- 向量是你自己的责任：模型选什么、在你的语言里效果怎样，要用你自己的数据评估。这里链接的评测没有 bge-m3 用在 `recall` 上的效果结论。
 - 适配器没有并发写保护：多个进程同时预热，可能互相覆盖，最后写入的赢。
-- 向量没有接进写路径：每次召回都要对所有候选的文本查一次缓存；记录正文变了要重新预热。
+- 向量没有接进写路径：查询和通过字面门槛的候选各要查缓存；拼接后的文本变了要重新预热，并重新构造同步查询函数来加载新缓存。
 - 没有向量存储或索引：几万条时，把所有向量放内存里不划算。
 - 上面说的都是 `recall`。`searchMemory` 另有一套自己存、自己清的向量，用法见 [README 的「查过去的对话」](../README.md#查过去的对话)，两边的文件不通用。
 - 适配器只用了 Ollama 的老接口 `/api/embeddings`，没有适配新的 `/api/embed`。

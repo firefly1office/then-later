@@ -1,5 +1,7 @@
 # 四本账与信任六档（ledger + trust）
 
+中文 · English: [English](en/ledger.md)
+
 > 实验层入口（见包里的 `api-tiers.json`）：`/ledger`、`/trust` 可能在小版本里改名或改参数，用的话请锁定版本。
 
 给「关系里的欠账」和「信任的积累」各一套纯数据模型：承诺、边界、拒绝、和解四本账，加上陌路到交心的六档信任。
@@ -40,7 +42,7 @@ snap.repair.get('r1')    // { level: 'partial', attempts: 1, ... }
 
 ledger.overduePromises(snap, { now: Date.parse('2026-12-06T00:00:00Z') })
 // [{ id: 'p1', daysLate: 5, overdueCount: 2, weight: 2, totalWeight: 3, ... }]
-ledger.summarize(snap)   // 四本账各自的计数；summarize().promise.weight 只算没了结的承诺
+ledger.summarize(snap)   // 四本账各自的计数；summarize(snap).promise.weight 是未了结承诺的 totalWeight 之和
 ```
 
 `record` 返回新数组，旧数组和旧事件都不动。`at` 不传就取当下时间。
@@ -69,7 +71,7 @@ trust.foldTrust([40, 40, 40, 10]).state          // { level: 1, upStreak: 0, mil
 
 | 账 | 记什么 | 怎么算 |
 | --- | --- | --- |
-| 承诺 | 答应了却没做到 | 拖得越久欠得越重：每逾期一次权重翻倍，封顶 |
+| 承诺 | 答应了却没做到 | 首次记 `overdue` 权重为 1，之后每记一次翻倍，直到封顶。单靠时间推移不会加重 |
 | 边界 | 说好了不越的线被越了 | 记次数，不记情绪 |
 | 拒绝 | 拒绝过什么，后来立场变没变 | 拒绝不是错误，改口也不是背叛 |
 | 和解 | 为上面某一处欠账做过的弥补 | 补到哪一步了 |
@@ -82,26 +84,26 @@ trust.foldTrust([40, 40, 40, 10]).state          // { level: 1, upStreak: 0, mil
 | --- | --- | --- |
 | `book` | 是 | `promise` / `boundary` / `refusal` / `repair` |
 | `action` | 是 | 见下表；不认识的 book / action 直接报错 |
-| `id` | 是 | 这条账的 id，不透明，库不解析它的格式 |
+| `id` | 是 | 这条账的 id，不透明，库不解析它的格式；必须是非空且不全为空白的字符串，最多 200 个 UTF-16 代码单元 |
 | `at` | 是 | ISO 8601；用 `record` / `ledgerEvent` 构造时不传就取当下 |
 
 各本账的动作与额外字段：
 
 | 账 | action | 额外字段 | 意思 |
 | --- | --- | --- | --- |
-| 承诺 | `made` | `text`（必填，最多 500 字）、`dueAt?`（ISO 或 null） | 许下一件事；没定什么时候还就不填 `dueAt`，不算逾期 |
-| 承诺 | `kept` | `note?`（最多 200 字） | 做到了 |
+| 承诺 | `made` | `text`（必填，最多 500 个 UTF-16 代码单元）、`dueAt?`（ISO 或 null） | 许下一件事；没定什么时候还就不填 `dueAt`，`overduePromises` 会跳过它，但仍可手动记 `overdue` |
+| 承诺 | `kept` | `note?`（最多 200 个 UTF-16 代码单元） | 做到了 |
 | 承诺 | `overdue` | `note?` | 又逾期了一次 |
 | 承诺 | `released` | `reason?` | 这个承诺算了、撤了（不是失信） |
-| 边界 | `set` | `text`（必填） | 立一条边界，或重新立起来 |
+| 边界 | `set` | `text`（必填）、`reason?` | 立一条边界，或重新立起来 |
 | 边界 | `crossed` | `note?` | 这条线被越了一次 |
 | 边界 | `lifted` | `reason?` | 这条边界撤了 |
 | 拒绝 | `declined` | `text`（必填）、`reason?` | 拒了一件事 |
 | 拒绝 | `repeated` | `note?` | 同一件事又拒了一次，立场没变 |
 | 拒绝 | `withdrew` | `reason?` | 改口了 |
-| 和解 | `attempted` | `target`（必填：`{ book, id }`，只能指向前三本账）、`scope`（`partial` / `full`）、`note?` | 为某一处欠账做了一次弥补 |
+| 和解 | `attempted` | `target`（必填：`{ book, id }`，只能指向前三本账）、`scope`（`partial` / `full`）、`note?`（最多 200 个 UTF-16 代码单元） | 为某一处欠账做了一次弥补 |
 
-字段原样保留，不裁剪、不改写。超长、空 id、认不出的取值、缺必填字段，在构造时就抛 `LEDGER_EVENT_INVALID`，不会把坏事件留到折叠那一步。多出来的未知字段不报错，但不会带出去。
+已知字符串字段原样保留，不裁剪、不改写。`text` 必须是非空且不全为空白的字符串，最多 500、`note` / `reason` 最多 200 个 UTF-16 代码单元。构造时，字段不合格（如 id 超长、`scope` 无效）会抛 `LEDGER_EVENT_INVALID`。不认识的 `book` / `action` 或类型不对的 `fields`（如数组） 会抛不带错误码的异常。多出来的未知字段不报错，但不会带出去。
 
 ## 折叠后的状态
 
@@ -109,18 +111,18 @@ trust.foldTrust([40, 40, 40, 10]).state          // { level: 1, upStreak: 0, mil
 
 | 账 | 状态字段 |
 | --- | --- |
-| `promise` | `text`、`dueAt`、`status`（`open` / `kept` / `overdue` / `released`）、`overdueCount`、`weight`、`totalWeight`、`lastAt` |
-| `boundary` | `text`、`status`（`active` / `lifted`）、`crossings`、`firstCrossedAt`、`lastCrossedAt`、`lastAt` |
-| `refusal` | `text`、`reason`、`status`（`held` / `withdrew`）、`repeats`、`lastAt` |
-| `repair` | `target`、`level`（`open` / `partial` / `repaired`）、`attempts`、`lastAt` |
+| `promise` | `book`、`id`、`text`、`dueAt`、`status`（`open` / `kept` / `overdue` / `released`）、`overdueCount`、`weight`、`totalWeight`、`lastAt` |
+| `boundary` | `book`、`id`、`text`、`status`（`active` / `lifted`）、`crossings`、`firstCrossedAt`、`lastCrossedAt`、`lastAt` |
+| `refusal` | `book`、`id`、`text`、`reason`、`status`（`held` / `withdrew`）、`repeats`、`lastAt` |
+| `repair` | `book`、`id`、`target`、`level`（`open` / `partial` / `repaired`）、`attempts`、`lastAt` |
 
 几条口径：
 
 - 只追加，没有「删掉一条」的事件。`lifted` / `withdrew` / `released` 也只是新事件。
-- 同一 id 再记一次 `made`，只更新文案与期限，不清历史欠账（`overdueCount` 留着）。
+- 同一 id 再记一次 `made`，状态改回 `open`，更新文案与期限（省略 `dueAt` 会清除期限），不清历史欠账（`overdueCount` 留着）。
 - 边界撤了，越界次数照样留着：撤了不等于没越过。
-- 遇到坏事件，`foldLedger` 直接抛错（带第几条和错误码），不会返回一个「看起来正常」的快照。
-- 一条和解记录只能对着一处欠账；同一 id 的 `target` 前后不一致就报错。
+- 遇到坏事件，`foldLedger` 直接抛错（带从 0 开始的下标和 `LEDGER_EVENT_INVALID`），不会返回一个「看起来正常」的快照。
+- 一条和解记录只能对着一处欠账；同一 id 的 `target` 前后不一致时，折叠会报错，不带下标和错误码。
 
 ### 逾期权重
 
@@ -132,15 +134,15 @@ trust.foldTrust([40, 40, 40, 10]).state          // { level: 1, upStreak: 0, mil
 | 累计 `totalWeight` | 1 | 3 | 7 | 15 | 23 | 31 |
 
 - `weight` 是最近一次逾期的权重（当前档位），适合写进提示词说「这次多重」；`totalWeight` 是历次之和，适合管理页看总账。
-- `overduePromises(snapshot, { now })` 只列到期且没了结（`open` / `overdue`）的承诺，按累计权重降序、逾期天数降序、id 排序，同样的数据永远同样的输出。
-- 补上（`kept`）或撤掉（`released`）的承诺不再计入 `summarize().promise.weight`，但它的逾期历史仍留在状态里。
+- `overduePromises(snapshot, { now })` 只列 `dueAt` 早于 `now`（毫秒时间戳）且没了结（`open` / `overdue`）的承诺，按累计权重降序、逾期天数降序、id 排序，要复现结果请固定 `now`，默认取 `Date.now()`。
+- 补上（`kept`）或撤掉（`released`）的承诺不再计入 `summarize(snapshot).promise.weight`，但它的逾期历史仍留在状态里。
 
 ### 和解三档
 
 | 档 | 名字 | 什么时候到这一档 |
 | --- | --- | --- |
 | `open` | 未和解 | 一次尝试都没有 |
-| `partial` | 部分和解 | 有一次 `scope: 'partial'` 的尝试 |
+| `partial` | 部分和解 | 有过 `scope: 'partial'` 的尝试且没有 `full` 尝试 |
 | `repaired` | 已和解 | 有一次 `scope: 'full'` 的尝试 |
 
 只升不降：`repaired` 之后再记一次 `partial`，仍是 `repaired`。想「反悔」，就追加一条新的欠账（比如新的 `overdue`），而不是把旧的和解改成没发生过。
@@ -151,7 +153,7 @@ trust.foldTrust([40, 40, 40, 10]).state          // { level: 1, upStreak: 0, mil
 
 ## 信任六档
 
-分数 0 到 100，每档有一个最低分（`enter`）：
+分数会限幅到 0 到 100；非有限数字会报错。每档有一个最低分（`enter`）：
 
 | 档 | key | 名字 | 进这一档的最低分 |
 | --- | --- | --- | --- |

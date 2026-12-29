@@ -4,9 +4,11 @@
 
 只需日常记忆工具时，你可以在启动参数里加 `--profile compact`。精简档提供查询细节、召回、翻读、写入和补记；配合 `--readonly true` 时只提供前三项。省略档位或指定 `--profile full` 使用完整工具集。
 
-完整档中的 `memory_seal` 支持 `dryRun: true`。你可以先预览封存或解封；`sealed` 是目标状态，`noop` 表示按当前状态执行是否会省略追加。命令行可用 `then-later seal --id <id> --dry-run true`，解封时把 `seal` 换成 `unseal`。正式执行会再次核对当前状态。
+完整档中的 `memory_seal` 需要 `id` 和布尔值 `sealed`，支持 `dryRun: true`。你可以先预览封存或解封；`sealed` 是目标状态，`noop` 表示按当前状态执行是否会省略追加。命令行可用 `then-later seal --id <id> --dry-run true`，解封时把 `seal` 换成 `unseal`。正式执行会再次核对当前状态。
 
-使用 MCP 2025-03-26 时，stdio 在协商该版本后接受批量请求。无状态 HTTP 要在每个批量请求里带上 `MCP-Protocol-Version: 2025-03-26`。通知没有回复。
+stdio 支持 MCP 2024-11-05、2025-03-26 和 2025-06-18。Streamable HTTP 支持后两版，只接收 POST，不提供旧版 HTTP+SSE。
+只有 2025-03-26 接受批量请求。stdio 以握手版本为准，HTTP 省略 `MCP-Protocol-Version` 时按 2025-03-26 处理。通知没有回复。
+HTTP 握手后会给一个 `Mcp-Session-Id`。请带回来，醒来、提醒、回合和连续失败次数按它分开记。服务重启过，或者一天没用，原来的会话号照样能用，只是这几样从头算。不带会话号也能调用，没带的共用一份。
 
 ## 用 stdio 连接
 
@@ -47,7 +49,7 @@
 
 Windows 客户端如果启动不了 `npx`，可以把启动命令改为 `cmd`，参数依次填 `/c`、`npx`、`-y`、`then-later-mcp`，每行一个。连接后打开客户端的工具列表，找到 `memory_read` 就可以试着翻读记忆了。
 
-工具参数按工具表里写的类型核对。类型不对或字段名拼错时，调用会报错并说出认得的名字，不会当成别的意思去做。MCP 的 `memory_read` 把 `null` 和 `{"limit":null}` 都当没给。本机 HTTP 的同名接口两种都回 400。MCP 的 `memory_search` 传 `{"query":"甲","limit":null}` 仍报 `SEARCH_ARG_INVALID`。
+工具参数按工具表里写的类型核对。字段名拼错或类型不符通常会报错，错误不一定列出可用字段。MCP 也接受字符串形式的 `feeling` 和 `refs`。MCP 的 `memory_read` 把 `null` 和 `{"limit":null}` 都当没给。本机 HTTP 的同名接口两种都回 400。MCP 的 `memory_search` 传 `{"query":"甲","limit":null}` 仍报 `SEARCH_ARG_INVALID`。
 
 同一工具用相同参数连续失败时，从第三次起，回执中的 `repeatFailures` 会给出连续失败次数。你可以按错误信息调整参数，或停止重试。
 
@@ -70,11 +72,13 @@ D:\apps\then-later\packages\core\bin\mcp.mjs
 | Windows | `%USERPROFILE%\.then-later\data` |
 | macOS / Linux | `~/.then-later/data` |
 
-服务会自动创建目录，并把实际使用的完整路径写到启动日志（stderr）。如果服务的工作目录下已经有 `data/plugin-data/`，它会继续使用那里的 `data`，旧记忆仍然能读到。改名以前就在用默认目录的，也接着用原来那个。
+服务会自动创建目录，并把实际使用的完整路径写到启动日志（stderr）。如果服务的工作目录下已经有 `data/plugin-data/`，它会继续使用那里的 `data`，旧记忆仍然能读到。否则先看主目录下的 `~/.then-later/data` 和 `~/.whale-memory/data`，优先用有记忆的那个。两边都有时用新目录，不合并。
 
-你可以在启动参数末尾追加 `--data`，下一行填数据根目录的完整路径，例如 `D:\ThenLaterData`。数据根目录就是包含 `plugin-data` 的那一层。也可以在客户端的环境变量中设置 `THEN_LATER_DATA_DIR`。同时配置时优先用 `--data`。想搬走已有记忆时，先停止服务，把整个数据根目录复制到新位置，再改配置并重新连接。
+你可以在启动参数末尾追加 `--data`，下一行填数据根目录的完整路径，例如 `D:\ThenLaterData`。数据根目录就是包含 `plugin-data` 的那一层。也可以在客户端的环境变量中设置 `THEN_LATER_DATA_DIR`。优先用 `--data`。不传它时，`THEN_LATER_DATA_DIR` 和旧名 `WHALE_DATA_DIR` 指向不同目录会报错。想搬走已有记忆时，先停止服务，把整个数据根目录复制到新位置，再改配置并重新连接。
 
 ## 用 HTTP 地址连接
+
+> Python 的 `ThenLaterHTTP` 请连接[本机 JSON 服务](../adapters/http/README.md)，默认地址为 `http://127.0.0.1:7411`。接到下面的 `/mcp` 地址会收到 404。
 
 在客户端所在的电脑打开终端，运行下面的命令，连接期间保持终端开启。
 
@@ -84,7 +88,7 @@ npx -y then-later-mcp --http 7777
 
 在客户端选择 **Streamable HTTP**（有些表单写作 **HTTP**）。地址填 `http://127.0.0.1:7777/mcp`。添加一个名为 `Authorization` 的请求头，值填启动日志中 `Bearer` 开头的整段内容，保留中间的空格。你可以用 `--http 127.0.0.1:7777` 显式指定本机回环地址。
 
-首次启动会在数据目录的上一级生成 `mcp-token`，以后启动会复用它。使用默认目录时，Windows 上的文件是 `%USERPROFILE%\.then-later\mcp-token`，macOS / Linux 上是 `~/.then-later/mcp-token`。你也可以用 `--token-file <文件路径>` 指定令牌文件，或者设置 `THEN_LATER_MCP_TOKEN`。服务先用指定文件，再用环境变量，最后才使用默认文件。
+没另指定令牌时，首次启动会在数据目录的上一级生成 `mcp-token`，以后启动会复用它。使用默认目录时，Windows 上的文件是 `%USERPROFILE%\.then-later\mcp-token`，macOS / Linux 上是 `~/.then-later/mcp-token`。你也可以用 `--token-file <文件路径>` 指定令牌文件，或者设置 `THEN_LATER_MCP_TOKEN`。令牌只能用可见 ASCII 字符，不能带空格。服务先用指定文件，再用环境变量，最后才使用默认文件。
 
 只有客户端不能设置请求头时，才选用 `http://127.0.0.1:7777/mcp?token=<令牌>`。将占位符替换成 URL 编码后的令牌。带令牌的地址可能出现在历史记录和日志里，请把它当作密码保管。
 
@@ -102,11 +106,13 @@ npx -y then-later-mcp --http 7777
 
 ## 让 memory_search 也按意思找
 
-本机开着 Ollama、llama-server 这类能算向量的服务时，可以再设两个环境变量（0.48 起），填的地方跟上面一样：
+本机开着 Ollama、llama-server 这类能算向量的服务时，可以再设两个环境变量（0.48 起，旧名 `WHALE_EMBED_PORT` 和 `WHALE_EMBED_MODEL` 也生效），填的地方跟上面一样：
 
 | 环境变量 | 你可以填什么 |
 | --- | --- |
 | `THEN_LATER_EMBED_PORT` | 服务监听的端口，Ollama 默认是 `11434` |
 | `THEN_LATER_EMBED_MODEL` | 模型的名字，比如 `bge-m3` |
 
-设了以后，库里没封存的原文会发给这个本机服务去算，记忆目录里多一个 `meaning-vectors.v1.jsonl`（一万条短记录约 17 MB）。不想要就别设。细节见 [MCP 说明](../adapters/mcp/README.md#也按意思找)。
+启用后，`memory_search` 也会用这两个设置，即使以前只给 `memory_recall_dual` 配过。问句和各会话需要补算的可检索原文会发往本机服务，封存记录和助手发言不补算。开启环境代理时，把 `127.0.0.1` 加入 `NO_PROXY`。
+
+查询前优先补本次可见的最多 27 段，通常等约 2 秒，剩下的在后台补。参与排名的段落都有向量就可以用，不必等全库算完。`--readonly true` 不补算，但仍会发问句、用已有向量。文件 `meaning-vectors.v1.jsonl` 不含原文。按 1024 维估算，一万条无后记的短记录约占 15 MB。详见 [MCP 说明](../adapters/mcp/README.md#也按意思找)。

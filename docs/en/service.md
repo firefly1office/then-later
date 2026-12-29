@@ -2,9 +2,9 @@
 
 **What this means for the character**: a long-running host can call the same memory over local HTTP/JSON. MCP also supports `--http` with a different protocol. It does not have to cold-start the CLI for every action, and a non-Node host does not have to speak MCP over stdio. Health checks, timeout retries, and idempotent retries for writes have an entry point. The boundaries are the same as MCP: `then` cannot be changed; when there is no record, say there is none; sealed entries are not exposed; the drawer stays closed by default; no import, export, delete, prompt editing, or settings changes.
 
-This is not a service with an SLA. It is one process, synchronous, one request at a time. It is not meant to be exposed directly.
+This single-process service has no SLA. Synchronous work blocks other requests. While waiting for a local model, it can handle other requests. Keep it local.
 
-- **Transport**: HTTP/JSON, loopback only, token required.
+- **Transport**: HTTP/JSON, loopback only, token required except for `GET /healthz`.
 - **Runtime**: local machine, Node 20+.
 - **Dependencies**: none.
 - **Boundaries**: same as MCP. `then` cannot be changed; when there is no record, say there is none; sealed entries are not exposed; the drawer stays closed by default; no import, export, delete, prompt editing, or settings changes.
@@ -12,27 +12,28 @@ This is not a service with an SLA. It is one process, synchronous, one request a
 ## Start
 
 ```sh
-# from the npm package (0.33.0 and later)
+# Service included since 0.33.0. The command below uses the new package name.
 npx -y then-later serve --data /path/to/data --token-file /path/to/serve.token
 
 # or directly in the repository
 node packages/core/bin/serve.mjs --data /path/to/data --token-file /path/to/serve.token
 ```
 
-`--data` is the data root that contains `plugin-data/`, same as the CLI. If omitted, it uses `THEN_LATER_DATA_DIR`; if that is also omitted, it uses `./data`.
+`--data` is the data root that contains `plugin-data/`, same as the CLI. If omitted, it checks `THEN_LATER_DATA_DIR` and its old name `WHALE_DATA_DIR`. Conflicting paths stop startup. With neither set, it uses `./data`.
 
 | Option | Effect |
 | --- | --- |
-| `--data` | Data root. It contains `plugin-data/`. Falls back to `THEN_LATER_DATA_DIR`, then `./data` |
-| `--token-file` | Token file. If it does not exist, a random token is generated and written there. If it exists, the file wins. If both this and `THEN_LATER_SERVE_TOKEN` are given, the file wins. **It must be outside the data root** (inside it, the service refuses to start: backups and exports would carry the token away) |
+| `--data` | Data root. It contains `plugin-data/`. Falls back to `THEN_LATER_DATA_DIR` or `WHALE_DATA_DIR`, then `./data` |
+| `--token-file` | Token file. If it does not exist, a random token is generated and written there. If it exists, the file wins. If both this and `THEN_LATER_SERVE_TOKEN` are given, the file wins. **It must be outside the data root** or the service refuses to start |
 | `THEN_LATER_SERVE_TOKEN` | Another token source. If neither this nor `--token-file` is present, the service does not start |
 | `--port` | Port, default `7411`. `0` lets the system pick a free port; the actual port is in the first stdout JSON line |
 | `--host` | Accepts only `127.0.0.1` / `::1` / `localhost`. Default `127.0.0.1`. `localhost` always listens on `127.0.0.1` (it is not left to the system resolver); after listening, the actual address is checked again, and a non-loopback address closes the server with exit code 2 |
 | `--readonly true` | Read tools only. Write tools are not exposed; calling one gives `unknown_tool` |
 | `--owner true` | Opens the **unsaid drawer** (`memory_unsaid`). Open it only on your own machine, for the character herself |
-| `--quiet true` | No request logs. Logs normally contain only time, method, route, status, and duration. Raw messages of 500-class errors still go to stderr |
-| `--similar-check true` | Turn on the similar-write check for `memory_write` (0.42): if something similar was written in the last 10 minutes, this call is not written and returns `ok: true, written: false` with that entry; call again with `confirm: true` to write it. **Off by default here**: a program that only checks `ok` would treat an unwritten call as written. Turn it on when a model calls this service directly |
+| `--quiet true` | No request logs. Logs normally contain only time, method, route, status, and duration. Raw messages of HTTP 500 errors still go to stderr |
+| `--similar-check true` | Turn on the similar-write check for `memory_write` (0.42): if it finds a similar entry among the latest 50 in the last 10 minutes, this call is not written and returns `ok: true, written: false` with that entry; call again with `confirm: true` to write it. **Off by default here**: a program that only checks `ok` would treat an unwritten call as written. Turn it on when a model calls this service directly. See [the MCP guide](../../adapters/mcp/README.md#一件事记一次) |
 | `--exit-on-stdin-close true` | Stop gracefully when stdin reaches its end (see “Stopping” below). The parent must give the service a pipe as stdin; if stdin is not a pipe, the service does not start |
+| `--lang` | `zh` or `en`. Defaults to `THEN_LATER_LANG`, then `WHALE_LANG`, then the system locale |
 
 Unknown options are rejected; they are never silently ignored. Options must start with two ASCII hyphens (`--name value` or `--name=value`): a single hyphen (`-readonly`), an em dash (`—readonly`), full-width hyphens (`－－readonly`), a missing prefix (`readonly=true`), extra arguments, and repeating an option all fail with exit code 2. The same holds when forwarded through `then-later serve …`. Boolean switches need an explicit `true` or `false`.
 
@@ -54,7 +55,7 @@ Startup messages go to stderr. If the token file was just generated, stderr also
 
 A token is required. Without one, the service does not start.
 
-- `--token-file` points to a file. If it does not exist, 32 random bytes are written there. It is create-only and does not overwrite.
+- `--token-file` points to a file. If it does not exist, 32 random bytes are encoded as 64 hexadecimal characters and written there. It is create-only and does not overwrite.
 - Or set `THEN_LATER_SERVE_TOKEN`.
 - The token must be at least 24 characters and contain no whitespace.
 - Requests use `Authorization: Bearer <token>`.
@@ -70,10 +71,10 @@ Every route except `GET /healthz` requires a token. `GET /healthz` needs no toke
 | Route | Token | Returns |
 | --- | --- | --- |
 | `GET /healthz` | No | `{"ok":true}` |
-| `GET /v1/info` | Yes | Name, version, API version, contract version, `readonly` / `owner` / `lang`, enabled tool names, limits (body size, idempotency TTL, idempotent tools) |
+| `GET /v1/info` | Yes | Name (`whale-memory`), version, API version, contract version, `readonly` / `owner` / `lang`, enabled tool names, limits (body size, idempotency TTL, idempotent tools) |
 | `GET /v1/tools` | Yes | Tool table: names, descriptions, input schemas, annotations for this service configuration |
 | `POST /v1/tools/<tool>` | Yes | Calls one tool. The body is the arguments as JSON |
-| `GET /v1/doctor` | Yes | Runs a read-only check on the memory directory and returns `report` with `ok`, `checks` and `counts`, plus `notices` when there is something to point out. Each check contains `name`, `ok` and optionally `badLines` counts. Neither `dir` nor `detail` is returned. Returns `501 not_available` if this process has no doctor wired in |
+| `GET /v1/doctor` | Yes | Runs a read-only check on the memory directory and returns `report` with `ok`, `checks` and `counts`, plus `notices` when there is something to point out. Each check contains `name`, `ok` and optionally `badLines` counts. The built-in check omits `dir`, `detail` and absolute paths. Returns `501 not_available` if this process has no doctor wired in |
 | `GET /v1/metrics` | Yes | HTTP counters and tool timings, without text, queries or IDs. `http.lastMemoryWriteAt` gives the UTC time of the last successful new `memory_write` on this service instance, or `null` since startup. Replayed responses, failed writes and calls not written because of a similar entry leave it unchanged. |
 
 A wrong method returns `405` with an `Allow` header. An unknown path returns `404 not_found`. An unknown tool, or a tool switched off by `--readonly` / `--owner`, returns `404 unknown_tool`.
@@ -84,7 +85,7 @@ For tool descriptions see [`../../adapters/mcp/README.md`](../../adapters/mcp/RE
 
 `memory_detail`, `memory_recall`, `memory_search`, `memory_read`, `memory_recap`, `memory_chapters`, `memory_book`, `memory_waking`, `memory_write`, `memory_revise`, `memory_unfinished`, `memory_seal`, `memory_link`, `memory_chapter`, `memory_imagined` (disabled).
 
-`--owner true` adds `memory_unsaid`, limited to `list` in read-only mode. See below for local model tools. Check `GET /v1/tools` for the active list. With `THEN_LATER_EMBED_PORT` and `THEN_LATER_EMBED_MODEL` set before starting, `memory_search` also [searches by meaning](connect.md#searching-by-meaning).
+`--owner true` adds `memory_unsaid`, limited to `list` in read-only mode. `memory_imagined` only explains how to enable it on MCP. See below for local model tools. Check `GET /v1/tools` for the active list. With `THEN_LATER_EMBED_PORT` and `THEN_LATER_EMBED_MODEL` set before starting, `memory_search` also [searches by meaning](connect.md#searching-by-meaning).
 
 ## curl example
 
@@ -130,7 +131,7 @@ Success:
 {"ok":true,"result":{}}
 ```
 
-Failure:
+Non-2xx error
 
 ```json
 {"ok":false,"error":{"code":"...","message":"...","detail":"..."}}
@@ -138,21 +139,21 @@ Failure:
 
 `detail` is optional.
 
-**“It ran, but the library said no” is still 200 with `ok: false`**: for example, the target does not exist or the library rejects the action. Callers must check `ok` first, then the HTTP status. Do not treat 200 as business success.
+A tool can return HTTP 200 with `ok:false`. For example, revising or sealing a missing entry returns `{"ok":false,"result":{"ok":false,"code":"EXPERIENCE_NOT_FOUND","error":"..."}}`. In Python, `call()` returns the whole object and `seal()` returns only `result`. Check `ok` in both cases.
 
-Other successful routes also carry `ok:true`; their fields follow the route table.
+A completed `GET /v1/doctor` also returns 200. Its `ok` follows `report.ok` and can be `false`. `GET /healthz` only checks that the service responds.
 
 ## Status and error codes
 
 | Status | Code | When you will see it / what to do |
 | --- | --- | --- |
 | 400 | `invalid_json` | The request body is not valid JSON, or is not encoded as UTF-8. Send valid JSON in UTF-8; non-ASCII text typed into a Windows command line is often not UTF-8. |
-| 400 | `invalid_arguments` | Arguments failed the tool `inputSchema`: misspelled field, missing required field, wrong type, extra field; or a string is too long, or `asOf` has the wrong format (see “Argument validation”). Fix them against `GET /v1/tools`. |
+| 400 | `invalid_arguments` | Arguments failed the tool `inputSchema`: misspelled field, missing required field, wrong type, extra field; or a string is too long, or `asOf` has the wrong format (see “Argument validation”). Fix them against `GET /v1/tools`. Invalid `limit` or `maxChars` on `memory_search` returns `rejected`. |
 | 400 | `rejected` | The library rejected the arguments, such as empty text, too long, or a missing reference. Change the content according to `message`; do not retry unchanged. |
 | 400 | `invalid_idempotency_key` | A write tool got an `Idempotency-Key` that is not 1–128 characters of `A-Z a-z 0-9 _ . : -`. Use a valid key or omit it. |
 | 401 | `unauthorized` | Missing or wrong token. Send `Authorization: Bearer $TOKEN`. The response carries `WWW-Authenticate: Bearer`. |
-| 403 | `forbidden_host` | Host is not `127.0.0.1` / `::1` / `localhost`. Use a loopback address. |
-| 403 | `forbidden_origin` | The request has an `Origin` header, meaning a browser page sent it. Call from a server or the command line; browser calls are blocked on purpose. |
+| 403 | `forbidden_host` | Use `127.0.0.1`, `[::1]` or `localhost` in the Host header, optionally followed by `:port`. |
+| 403 | `forbidden_origin` | The request has an `Origin` header. This check applies to command-line and server clients too. |
 | 404 | `not_found` | No such path. Check the route table. |
 | 404 | `unknown_tool` | No such tool, or it is switched off by `--readonly` / `--owner`. Check `GET /v1/tools` and the startup switches. |
 | 405 | `method_not_allowed` | Wrong method. Use the GET / POST shown in the `Allow` header. |
@@ -161,9 +162,9 @@ Other successful routes also carry `ok:true`; their fields follow the route tabl
 | 415 | `unsupported_media_type` | There is a body, but `Content-Type` is not `application/json`. Set it. |
 | 500 | `storage_error` | The storage layer failed; `detail` is the library error code. `message` is a fixed sentence; the raw message (which may contain local paths) is only written to the service’s stderr. Check stderr, the data directory, and `/v1/doctor`; use the CLI if needed. |
 | 500 | `internal_error` | The service itself failed; `detail` is the error type (such as `TypeError`). The raw message is only in stderr. Check logs and report with reproduction details. |
-| 500 | `doctor_failed` | The doctor function threw. The raw message is only in stderr; `detail` is the error code. Check stderr and the data directory. |
+| 500 | `doctor_failed` | The doctor function threw. The raw message is only in stderr; `detail` is the error code or type. Check stderr and the data directory. |
 | 501 | `not_available` | This process has no `/v1/doctor` wired in. Use `/healthz` for liveness; do not treat doctor as required. |
-| 503 | `busy` | Timed out waiting for the directory write lock (a service started from the command line waits at most 3 seconds; this includes the write tools whose library functions turn a lock timeout into `ok:false`), or storage is busy. Wait for `Retry-After`, then retry; the failed call does not occupy the idempotency key, so a retry with the same key really writes. |
+| 503 | `busy` | Timed out waiting for the directory write lock (a service started from the command line waits at most 3 seconds; this includes the write tools whose library functions turn a lock timeout into `ok:false`), or storage is busy. Wait for `Retry-After: 1` (one second), then retry; the failed call does not occupy the idempotency key, so a retry with the same key runs again. |
 
 ## Argument validation
 
@@ -173,9 +174,11 @@ Extra fields are not ignored. They return `400 invalid_arguments`. For example, 
 
 Required fields, types, and enums are checked the same way.
 
-Strings have a length limit, counted in characters: `query` of `memory_recall` and `memory_detail` is at most 500; every other string without its own limit is at most 2000 (including strings in arrays and nested objects). The limits exist only in the HTTP layer; `GET /v1/tools` still lists the MCP table unchanged, and the limits are in `limits.stringChars` / `limits.fieldChars` of `GET /v1/info`.
+Strings have a length limit, counted in characters: `query` of `memory_recall` and `memory_detail` is at most 500; every other string without its own limit is at most 2000 (including strings in arrays and nested objects). `memory_search` itself caps `query` at 500 characters. `GET /v1/tools` does not include the extra HTTP limits. See `limits.stringChars` and `limits.fieldChars` in `GET /v1/info`.
 
-`asOf` accepts only two forms: `YYYY-MM-DD` (the last moment of that local day), or a full ISO 8601 time with a timezone (`2026-11-15T21:30:00+08:00`, `2026-11-15T13:30:00Z`). `1`, `Nov 27`, `2026/11/27`, `2026-11-5`, an empty string, `2026-11-27T00:00` without a timezone, and days that do not exist (`2026-02-30`) all return `400 invalid_arguments`. The library itself parses more loosely and would silently turn these into another day and return “nothing found”; the CLI and MCP keep that behavior.
+On write, the library also limits `text` to 2000 UTF-16 code units. In Python, count them with `len(text.encode('utf-16-le')) // 2`. The string `'😀' * 1000` fits exactly. Adding one more emoji gives `400 rejected`.
+
+`asOf` accepts only two forms: `YYYY-MM-DD` (the last moment of that local day), or a full ISO 8601 time with a timezone (`2026-11-15T21:30:00+08:00`, `2026-11-15T13:30:00Z`). `1`, `Nov 27`, `2026/11/27`, `2026-11-5`, an empty string, `2026-11-27T00:00` without a timezone, and days that do not exist (`2026-02-30`) all return `400 invalid_arguments`. `memory_search` additionally limits fractional seconds to three digits and UTC offsets to 14 hours (`400 rejected` for these extra checks). The library’s `parseAsOf` accepts some looser forms but rejects nonexistent dates.
 
 A UTF-8 BOM at the start of the body is removed before parsing.
 
@@ -187,16 +190,16 @@ Write tools may send `Idempotency-Key`. Tools that accept it:
 
 `memory_write`, `memory_revise`, `memory_unfinished`, `memory_seal`, `memory_link`, `memory_chapter`, `memory_unsaid`.
 
-The `list` action of `memory_unsaid` does not accept it. The currently enabled tools and the idempotency TTL are visible in `limits` from `GET /v1/info`.
+The `list` action of `memory_unsaid` ignores the key. `GET /v1/info` lists active tools in `tools`, those accepting keys in `limits.idempotentTools` and the TTL in `limits.idempotencyTtlMs`.
 
 - TTL is 10 minutes; at most 1000 keys are kept.
-- Same key with the same arguments: replay the previous response with `Idempotent-Replay: true`.
-- Same key with different arguments: `409 idempotency_conflict`.
+- Repeating the same tool and arguments with a cached key skips the write. A successful replay sets `Idempotent-Replay: true` and `result.replayed: true`. If the current visibility check fails, replay returns an error. A `memory_write` replay omits a generated `id` that is now sealed or withdrawn. IDs supplied in the request can remain. `memory_seal` replays its original receipt with the replay flag.
+- Reusing a key for the same tool with different arguments returns `409 idempotency_conflict`.
 - Only successful receipts occupy a key. Thrown failures, `503 busy`, and a 200 with `ok:false` do not: a retry with the same key really runs again.
 - With `--similar-check true`, a `memory_write` that was not written because of a similar entry (`written: false`) does not occupy a key either: the same key with `confirm: true` really writes and does not get a 409.
-- Keys must be globally unique (for example, UUIDs): when several hosts share one token, their keys share one space.
+- Keys are kept per tool, so one key can cover a `memory_write` and a `memory_revise` in the same turn. Hosts that call the same tool on one service share keys. Use one UUID per write.
 - Memory only. A restart forgets everything.
-- Read tools and `memory_waking` do not accept it. Their responses contain text, and keeping another copy in memory for replay is not worth it.
+- Read tools and `memory_waking` ignore it. Their responses contain text, and keeping another copy in memory for replay is not worth it.
 
 ## Boundaries kept
 
@@ -204,24 +207,24 @@ Same as MCP:
 
 - `then` cannot be changed. What was written can only get a later thought (`memory_revise`); the original text is not edited.
 - When there is no record, say there is none. If recall finds nothing, return empty; do not invent.
-- Sealed entries are not exposed.
-- The drawer stays closed by default; `--owner true` opens it.
+- Reads hide sealed entries. Write receipts can still contain IDs as described above.
+- The drawer stays closed by default; `--owner true` opens only `memory_unsaid`.
 - No import, export, delete, prompt editing, or settings changes. Those high-risk actions stay in the CLI, done by a person.
 
 ## Security model
 
 - Loopback only. `--host` accepts only `127.0.0.1` / `::1` / `localhost`.
-- Any request with `Origin` is rejected. Browser pages cannot call it; this is intentional.
+- Any request with `Origin` is rejected, even on `/healthz`.
 - The Host check prevents DNS rebinding: the whole header must be `127.0.0.1` / `localhost` / `[::1]`, optionally with `:port`; anything else gets `403 forbidden_host`.
 - A request that has no token (or a wrong Host or path) but carries a body gets its answer and then the connection is closed (`Connection: close`); the rest of the body is not read.
-- At most 64 connections at once; 10 seconds for request headers and 30 seconds for the whole request (checked every second).
-- Logs contain only time, method, route, status, and duration. No request body, response body, or raw URL. A 500-class error additionally writes one line with the raw error message to stderr (regardless of `--quiet`); it is not sent to the caller.
+- At most 64 connections at once; 10 seconds for request headers and 30 seconds to receive the request (checked every second).
+- Logs contain only time, method, route, status, and duration. No request body, response body, or raw URL. An HTTP 500 error additionally writes one line with the raw error message to stderr (regardless of `--quiet`); it is not sent to the caller.
 - Metrics contain no bodies, queries, or ids.
 - To use it from another machine, put authentication and encryption in your own reverse proxy or SSH tunnel. This service is not meant to be exposed directly.
 
 ## Writing alongside other processes
 
-The service and processes that use the library or CLI directly can write to the same directory at the same time. The library has a directory write lock, so writers on the same machine and the same directory are serialized. Waiting for the lock is a synchronous busy wait, and the whole service stops answering meanwhile (`/healthz` too), so a service started from the command line waits at most 3 seconds (the library default is 30) and then returns `503 busy` with `Retry-After`.
+Use one writer. Do not mix versions on the same directory. The library has a directory write lock, so writers on the same machine and the same directory are serialized. Waiting for the lock is a synchronous busy wait, and the whole service stops answering meanwhile (`/healthz` too), so a service started from the command line waits at most 3 seconds (the library default is 30) and then returns `503 busy` with `Retry-After`.
 
 ## Stopping
 
@@ -231,11 +234,11 @@ For hosts on Windows: start with `--exit-on-stdin-close true`, give the service 
 
 ## One role, one process
 
-For multiple roles, start multiple processes, each with its own port and token. Isolation is process-level. The service itself has no multi-user or permission tiers.
+For multiple roles, start multiple processes, each with its own data root, port and token. Isolation is process-level. The service itself has no multi-user or permission tiers.
 
 ## Embedding in your Node host
 
-`createApp(cfg, deps)` is a pure function and does not touch a socket. `listen(cfg, deps)` starts listening.
+`createApp(cfg, deps)` does not open a socket. Tool calls can still read and write data. `listen(cfg, deps)` starts listening. For both examples set `THEN_LATER_SERVE_TOKEN` first (at least 24 characters, no whitespace).
 
 ```js
 import { createApp } from 'then-later/serve'
@@ -248,6 +251,8 @@ const res = app.handle({
 })
 console.log(res.status, res.body)
 ```
+
+With only `mem`, `memory_waking` infers the data root from `<data>/plugin-data/biomimetic-memory`. For other layouts it returns `400 rejected`. Pass `data` explicitly.
 
 `handle()` returns synchronously. The exceptions are `memory_recall_local`, `memory_recall_dual` and `memory_attention` (all require `THEN_LATER_LOCAL_RECALL_PORT`, and the last two also require `--owner true`), plus `memory_search` when `THEN_LATER_EMBED_PORT` and `THEN_LATER_EMBED_MODEL` are set. They wait for a local model and return a Promise. Writing `await app.handle(…)` everywhere also works. `memory_search` may keep filling in vectors after it has answered; to stop that, pass `createApp` a `signal` (an `AbortSignal`) and abort it when you shut down.
 
@@ -262,7 +267,7 @@ console.error(running.url)
 await running.close()
 ```
 
-`createApp` / `listen` accept a `doctor` dependency in `deps`. Without it, `/v1/doctor` returns `501 not_available`. They also accept `logError(line)` for the raw messages of 500-class errors; without it they go to stderr.
+`createApp` / `listen` accept a `doctor` dependency in `deps`. Without it, `/v1/doctor` returns `501 not_available`. They also accept `logError(line)` for the raw messages of HTTP 500 errors; without it they go to stderr.
 
 Embedding does not change the process-wide lock wait (the library default is 30 seconds). To wait only 3 seconds like the command line, call `setWriteLockTimeout(3000)` (`then-later/file-lock`) yourself.
 

@@ -2,11 +2,13 @@
 
 You can use Node.js 20 or later to run the MCP server on the same computer as your client.
 
-Add `--profile compact` to expose detail lookup, recall, read, write and revise. With `--readonly true`, only the three lookup tools are available. Omit the option or use `--profile full` for the full set.
+Use `--profile compact` for five tools (detail, recall, read, write and revise). Use `--profile compact --readonly true` for just the first three. The default profile is `full`. With `--readonly true` alone, it still includes other tools such as `memory_search`.
 
-In the full profile, pass `dryRun: true` to `memory_seal` to preview sealing or unsealing. `sealed` is the requested state and `noop` indicates whether the operation would skip appending an event. The CLI accepts `--dry-run true` for both `seal` and `unseal`, for example `then-later seal --id <id> --dry-run true`. The actual operation checks the current state again.
+In the full profile, supply the required `id` and boolean `sealed`, then add `dryRun: true` to `memory_seal` to preview sealing or unsealing. `sealed` is the requested state and `noop` indicates whether the operation would skip appending an event. The CLI accepts `--dry-run true` for both `seal` and `unseal`, for example `then-later seal --id <id> --dry-run true`. The actual operation checks the current state again.
 
-For MCP 2025-03-26, stdio accepts batches after version negotiation. With stateless HTTP, include `MCP-Protocol-Version: 2025-03-26` on each batch. Notifications receive no reply.
+Stdio supports MCP 2024-11-05, 2025-03-26 and 2025-06-18. Streamable HTTP supports the latter two via POST only. Legacy HTTP+SSE is unavailable.
+Only 2025-03-26 accepts batches. Stdio uses the negotiated version. HTTP defaults to 2025-03-26 when `MCP-Protocol-Version` is absent. Notifications receive no reply.
+On HTTP, initialization returns an `Mcp-Session-Id`. Send it back so the waking block, reminders, turns and failure counts are kept separately for each client. An ID keeps working after a service restart or a day without use, with those counts starting over. Calls without a session ID also work and share one set.
 
 ## Stdio
 
@@ -37,7 +39,7 @@ Which file this goes into depends on the client (checked against each vendor's o
 
 If your Windows client cannot launch `npx`, use `cmd` with the arguments `/c`, `npx`, `-y`, `then-later-mcp`. Once connected, look for `memory_read` in the tool list.
 
-Tool arguments are checked against the types in the tool list. A wrong type or a misspelled field name returns an error that names the accepted fields, instead of being read as something else. Over MCP, `memory_read` treats both `null` and `{"limit":null}` as omitted arguments. The local HTTP endpoint for `memory_read` returns 400 for both. Over MCP, `memory_search` still returns `SEARCH_ARG_INVALID` for `{"query":"harbor","limit":null}`.
+Tool arguments are checked against the types in the tool list. A wrong type usually returns an error that names the expected type. For a typo such as `limti`, check `tools/list` for the accepted fields. MCP also accepts strings for `feeling` and `refs`. Over MCP, `memory_read` treats both `null` and `{"limit":null}` as omitted arguments. The local HTTP endpoint for `memory_read` returns 400 for both. Over MCP, `memory_search` still returns `SEARCH_ARG_INVALID` for `{"query":"harbor","limit":null}`.
 
 When the same tool fails repeatedly with the same arguments, the third and subsequent error responses include the count in `repeatFailures`. Use the error message to adjust the arguments or stop retrying.
 
@@ -47,15 +49,17 @@ Use `node` as the command and supply one argument, the full path to `packages/co
 
 ## Data location
 
-Keep your data **outside the program folder** so you can replace the program at upgrade time. New installations create `~/.then-later/data` (`%USERPROFILE%\.then-later\data` on Windows). If the working directory already contains `data/plugin-data/`, the server continues using that `data` directory. If you used the default directory before the rename, that one stays in use.
+Keep your data **outside the program folder** so you can replace the program at upgrade time. New installations create `~/.then-later/data` (`%USERPROFILE%\.then-later\data` on Windows). If the working directory already contains `data/plugin-data/`, the server continues using that `data` directory. Otherwise it prefers the home store with memories, checking `~/.then-later/data` before `~/.whale-memory/data`. It does not merge the stores.
 
-You can set `THEN_LATER_DATA_DIR` or append `--data` and the absolute path to your data root as separate arguments. This is the directory containing `plugin-data`. The command-line setting takes precedence. The startup log on stderr shows the resolved path. To move existing memories, stop the server, copy the entire data root, then change the configuration and reconnect.
+You can set `THEN_LATER_DATA_DIR` or append `--data` and the absolute path to your data root as separate arguments. This is the directory containing `plugin-data`. The command-line setting takes precedence. Without it, conflicting `THEN_LATER_DATA_DIR` and `WHALE_DATA_DIR` paths cause an error. The startup log on stderr shows the resolved path. To move existing memories, stop the server, copy the entire data root, then change the configuration and reconnect.
 
 ## Streamable HTTP
 
+> For Python’s `ThenLaterHTTP`, use the [local JSON service](service.md) at `http://127.0.0.1:7411` by default. The `/mcp` address below returns 404 for this client.
+
 Run `npx -y then-later-mcp --http 7777` and keep it running. Select **Streamable HTTP**, enter `http://127.0.0.1:7777/mcp`, and copy the `Authorization: Bearer …` header from the startup log. The service accepts loopback addresses only. You can also specify `--http 127.0.0.1:7777`.
 
-You can supply a token file with `--token-file <path>` or set `THEN_LATER_MCP_TOKEN`. The file takes precedence. With neither option, the server generates and reuses a token in `mcp-token` next to the data directory (by default `~/.then-later/mcp-token`). If the client cannot set headers, you can append `?token=<URL-encoded-token>` as a fallback. Treat that URL as a password because client history and logs may retain it.
+You can supply a token file with `--token-file <path>` or set `THEN_LATER_MCP_TOKEN`. Use visible ASCII characters without spaces. The file takes precedence. With neither option, the server generates and reuses a token in `mcp-token` next to the data directory (by default `~/.then-later/mcp-token`). If the client cannot set headers, you can append `?token=<URL-encoded-token>` as a fallback. Treat that URL as a password because client history and logs may retain it.
 
 ## Local model routing
 
@@ -63,18 +67,18 @@ To enable `memory_recall_local` in the full profile, set `THEN_LATER_LOCAL_RECAL
 
 ## Searching by meaning
 
-`memory_search` matches wording only. If this machine runs an embedding service that speaks `/v1/embeddings` (Ollama, llama-server and the like; only `127.0.0.1` is contacted), set `THEN_LATER_EMBED_PORT` and `THEN_LATER_EMBED_MODEL`, for example `11434` and `bge-m3`, and wording and meaning each count for half of the ranking (0.48+). Set both; with only one, search stays on wording and the startup log says so. `memory_recall_dual` reads the same two variables, so **if you already set them for it, `memory_search` starts using them after the upgrade**.
+`memory_search` matches wording only by default. If this machine runs an embedding service that speaks `/v1/embeddings` (Ollama, llama-server and the like; the endpoint uses `127.0.0.1`), set `THEN_LATER_EMBED_PORT` and `THEN_LATER_EMBED_MODEL`, for example `11434` and `bge-m3`, and wording and meaning each count for half of the ranking (0.48+). The old names `WHALE_EMBED_PORT` and `WHALE_EMBED_MODEL` still work. Set both, because with only one, search stays on wording and the startup log says so. `memory_recall_dual` reads the same two variables, so **if you already set them for it, `memory_search` starts using them after the upgrade**.
 
-- It writes one more file, `meaning-vectors.v1.jsonl`, to the memory directory: about 17 MB for 10,000 short records with bge-m3. It holds no text, but it gives away the gist, so guard it like the records themselves.
-- The text of every record that is not sealed, from every conversation, is sent to that service. If it forwards to an outside one, you are sending all of that out. If you turned on Node's `NODE_USE_ENV_PROXY` and have a proxy set, list `127.0.0.1` in `NO_PROXY`; otherwise the text goes through the proxy first.
+- It writes one more file, `meaning-vectors.v1.jsonl`, to the memory directory: roughly 15 MB for 10,000 short records without later notes at 1,024 dimensions. It omits the original passages, but it gives away the gist, so guard it like the records themselves.
+- The service receives queries and searchable passages needing vectors across conversations. Sealed records and assistant messages are skipped. If it forwards to an outside one, you are sending all of that out. If you turned on Node's `NODE_USE_ENV_PROXY` and have a proxy set, list `127.0.0.1` in `NO_PROXY`; otherwise the text may go through the proxy first.
 - If you want neither, leave the variables unset.
-- Before a search, missing passages this search can see are filled in, up to 32 of them, waiting 2 seconds at most; the rest, including other conversations, follow in the background. If you seal a record later, its lines are removed the next time passages are filled in, which does not happen with `--readonly true` or while the service is off. The first pass covers the whole store, and until it is done searches go by wording; if you quit halfway, the next start continues from there.
-- A passage the service finds too long is cut in half and tried again, down to 200 characters, so its vector covers only the beginning. It is computed again once the service accepts more.
-- If the service does not answer within 2 seconds, or returns vectors that cannot be used, that search goes by wording, and the service is not asked again for a minute.
-- With `--readonly true` nothing is filled in or written; vectors that are already there are still used.
-- If two programs share one memory directory, spell the model name exactly the same in both. With `bge-m3` in one and `bge-m3:latest` in the other, each clears the other's vectors and computes the whole store again on every search.
+- Before a search, missing passages this search can see are filled in, up to 27 of them, with a wait of about 2 seconds; the rest, including other conversations, follow in the background. If you seal a record later, its lines are removed the next time passages are filled in, which does not happen with `--readonly true` or while the service is off. A search can use vectors as soon as its own passages are ready. If you quit halfway, the next search can resume from saved batches.
+- A passage the service finds too long is cut in half and tried again, down to 200 characters, so its vector covers only the beginning. On a later fill, a longer sample can trigger recomputation.
+- If the service does not answer in about 2 seconds, or returns vectors that cannot be used, that search goes by wording, and the service normally gets a one-minute pause. A late answer can end the pause early.
+- With `--readonly true` nothing is filled in or written; vectors that are already there are still used and the query is still sent to the service.
+- If two programs share one memory directory, spell the model name exactly the same in both. With `bge-m3` in one and `bge-m3:latest` in the other, alternating writes can make them repeatedly rebuild the vectors.
 - Ollama unloads a model after five idle minutes by default, and loading it again can take longer than 2 seconds. If you search only now and then, set `OLLAMA_KEEP_ALIVE` to something longer.
 
-The result gains `vectors`: `{ used: true }`, or `{ used: false, reason }`. The reasons are `missing` (`missing` also says how many passages have no vector yet; if that number never drops, the service cannot handle those passages, and search stays on wording), `language` (the model does not know the language of the question; any Chinese character makes it Chinese, everything else counts as English), `service` (no answer in time, or unusable vectors), `model` (the stored vectors come from another model; they are recomputed at the next search, or by a server that may write if this one is read-only) and `no-hit` (no word matched, so `status` is `none`).
+The result gains `vectors`: `{ used: true }`, or `{ used: false, reason }`. The reasons are `missing` (`missing` also says how many passages have no vector yet; if it never drops, check for read-only mode and service limits), `language` (the model does not know the language of the question; any Chinese character makes it Chinese, everything else counts as English), `service` (no answer in time, or unusable vectors), `model` (the stored vectors come from another model; they are recomputed at the next search, or by a server that may write if this one is read-only) and `no-hit` (no word matched, so `status` is `none`).
 
-Tested with bge-m3, the one we recommend. multilingual-e5-small finds more in both Chinese and English when each record is one event; for conversations stored line by line it does not help. Do not use an English-only model on Chinese memories. Nothing else has been tried. The first time you use a model, it is tested on ten pairs of short sentences per language that mean the same thing; questions in a language it does not know are ranked by wording alone. This only catches models that do not know the language at all; it was tried with bge-m3, multilingual-e5-small and all-MiniLM.
+Tested with bge-m3, the one we recommend. multilingual-e5-small finds more in both Chinese and English when each record is one event; for conversations stored line by line it does not help. Do not use an English-only model on Chinese memories. The first time you use a model, it is tested on ten pairs of short sentences per language that mean the same thing; questions in a language it does not know are ranked by wording alone. This only catches models that do not know the language at all; it was tried with bge-m3, multilingual-e5-small and all-MiniLM.

@@ -19,7 +19,7 @@
 
 Start a new session and an AI character no longer knows what it has been through. **then-later gives it a diary of its own**: what it thought at the time stays as written, later changes of mind go underneath, and any past day can be read as it was.
 
-> Formerly whale-memory. If you already use it, there is nothing to do; to move to the new name, see [what changed](docs/en/renamed.md).
+> Formerly whale-memory. The old package names still work. If you used SQLite in 0.42, read [what changed](docs/en/renamed.md) before upgrading.
 
 [![A reading note about a lighthouse keeper. First read: "I assumed the keeper was afraid of the dark." Two days later a second line is added: "Now I think she was keeping the lamp on for the boats that come back late." Rewinding to the first day leaves only the first line.](docs/assets/timeline-en.gif)](https://firefly1office.github.io/then-later/#en)
 
@@ -63,7 +63,7 @@ node --test tests/autobiographical-demo.test.mjs
 | What if the character seals the memory today? | Default reads hide it even when looking back to a date before it was sealed. Unsealing restores visibility. |
 | Did an imagined future come true? | `imagined` stores possibilities separately. Only recorded experiences can establish what happened. This feature is off by default. |
 
-Chinese retrieval uses overlapping character pairs and filters common function words; `memory_search` also looks at single characters. [Layered recall](docs/layered-recall-zh.md) lets you look up original thoughts and later reflections separately, with quotes from each source. [Read the data contract in Chinese](docs/contract-v1-zh.md).
+Chinese retrieval uses overlapping character pairs and filters common function words; `memory_search` also looks at single characters. [Layered recall](docs/en/layered-recall.md) lets you look up original thoughts and later reflections separately, with quotes from each source. [Read the data contract](docs/en/contract-v1.md).
 
 ## Why we built this for Jingjing
 
@@ -88,7 +88,7 @@ Add a **stdio** MCP server in Claude Desktop, Cursor, Cherry Studio or another c
 }
 ```
 
-Look for `memory_read` in the tool list. A host can call `memory_write` to record an experience, then `memory_revise` to append a new thought to the same entry. The host or model decides when to call each tool. Connecting the server alone does not record every conversation.
+Look for `memory_read` in the tool list. A host can pass `text` to `memory_write`. A result with `written: false` means nothing was added. To append a new thought, pass the entry’s `id` and a `thought` to `memory_revise`. The host or model decides when to call each tool. Connecting the server alone does not record every conversation.
 
 <details>
 <summary>Claude Code, HTTP and storage paths</summary>
@@ -107,7 +107,7 @@ npx -y then-later-mcp --http 7777
 
 Choose Streamable HTTP, enter `http://127.0.0.1:7777/mcp` and copy the `Authorization: Bearer …` header printed at startup. The server only listens on loopback.
 
-New installations use `~/.then-later/data` or `%USERPROFILE%\.then-later\data` on Windows. If the working directory already contains `data/plugin-data/`, the server reuses that data directory. Memories from before the rename stay in use where they are. Use `--data` to specify the absolute path of the parent of `plugin-data`, outside the program folder.
+New installations use `~/.then-later/data` or `%USERPROFILE%\.then-later\data` on Windows. If the working directory already contains `data/plugin-data/`, the server reuses that data directory. Otherwise the server prefers the home directory store with existing memories. If both have memories, the new one wins. Use `--data` to specify the absolute path of the parent of `plugin-data`, outside the program folder.
 
 </details>
 
@@ -137,28 +137,39 @@ console.log(entry.later[0].thought)
 
 Here `dir` points directly to the memory directory. Each run adds a new example. To look back, pass `{ asOf }` as the third argument to `currentView`, where `asOf` is a timestamp with a time zone.
 
+To share a **new** store with the CLI or MCP, set `const dir = './data/plugin-data/biomimetic-memory'` before running the story. From the folder containing `story.mjs`, run `npx -y then-later read --data ./data` to see the entry. For MCP, pass the absolute path to `data` as `--data`. Changing `dir` leaves earlier entries in `story-data`. Use the same directory in the search examples below. Use `then-later --help --lang en` for help. List entries with `read`, search with `recall`, add a later thought with `revise` and hide an entry with `seal`. Running CLI `write` twice with the same text saves both entries. The second receipt has a new `id` and a `warning` naming the previous visible match.
+
+If there are no memories there yet, CLI reads say so in `warning` and give the directory they looked in as `memoryDir`. Check it before writing.
+
 To check that the installed package works, run `npx -y then-later selftest`.
 
-[Tutorial](docs/en/tutorial.md) · [Reference host](examples/reference-host/host.mjs) · [Local service](docs/en/service.md) · [Python client](adapters/python/then_later_http.py) · [Python lighthouse example](examples/python-lighthouse/README.md) · [Host integration](docs/integrate-zh.md)
+[Tutorial](docs/en/tutorial.md) · [Reference host](examples/reference-host/host.mjs) · [Meet again: your last times with this person](examples/meet-again/README.en.md) · [Local service](docs/en/service.md) · [Python client](adapters/python/then_later_http.py) · [Python lighthouse example](examples/python-lighthouse/README.md) · [Host integration](docs/en/integrate.md)
 
 ## Search past conversations
 
-The experimental `memory_search` tool groups original passages by conversation, returns them in time order and reports how much was omitted when the character budget ran out. The library call is `searchMemory(dir, query, { allows, limit, maxChars, asOf, lang })`. Pass the returned `text` to the model as is. If you build your own context from `items`, note that they are in time order like `text`; each item's relevance position is in `rank` (1 is most relevant). Pin the package version if you depend on this interface.
+The experimental `memory_search` tool groups original passages by conversation, orders groups by start time and keeps file order within each group and reports how much was omitted when the character budget ran out. The library call is `searchMemory(dir, query, { allows, limit, maxChars, asOf, lang })`. Pass the returned `text` to the model as is. If you build your own context from `items`, note that they are in time order like `text`; each item's relevance position is in `rank` (1 is most relevant). Pin the package version if you depend on this interface.
 
+For one private conversation, save this as `query.mjs` next to `story.mjs` and run `node query.mjs` after the story. Set `lang: 'en'` to get English text even when the search finds nothing. Only allow every record if you have permission to read them all.
+
+```js
+import { searchMemory } from 'then-later'
+const found = searchMemory('./story-data', 'lighthouse', { allows: () => true, lang: 'en' })
+console.log(found.text)
+```
 When a record cites another, a search can [return the cited passage as well](docs/en/search-evidence.md). If something changed several times and your program marks what replaced what, you can also ask which answer holds now. Both are experimental and off by default.
 
-Store conversations by session where you can: give every line the same `then.state.episode`, and a match comes back with its context. For lines stored one by one without a session, ranking also looks at matching lines within five minutes, and favors the person your question names. Such lines are recognized by the "Name: words" form, so repeated labels like "Place: ..." and "Weather: ..." count as dialogue too.
+Within a source and conversation key, give each line the same `then.state.episode` (1–200 characters after trimming). Lines with `state.speaker: "assistant"` supply context only. Without an episode, ranking considers up to two dialogue lines on either side within five minutes. It recognizes `speaker: "user"` and the "Name: words" form when at least two names appear twice each. Repeated labels like "Place: ..." and "Weather: ..." can count too. Naming exactly one recognized speaker favors their lines.
 
-Chinese is matched on runs of two or three adjacent characters, plus a second score from single characters (function words such as 的 and 了, and common words such as 什么 and 觉得, are left out), so a paraphrase can still be found: asking 小猫生病那回去哪看的 ("where did we take the kitten when it was ill") also returns 猫不吃饭，抱去看了医生 ("the cat wouldn't eat, took it to the vet"), as long as some record in the store (any record, such as 小猫的新窝到了, "the kitten's new bed arrived") shares a two-character run with the question. If none does, the result is still "not found". A group that matches on single characters alone needs at least three different ones. `score` only compares groups within one query and changes between versions, so do not use a fixed score as a threshold.
+Chinese is matched on runs of two or three adjacent characters, plus a second score from single characters (function words such as 的 and 了, and common words such as 什么 and 觉得, are left out), so a paraphrase can still be found: asking 小猫生病那回去哪看的 ("where did we take the kitten when it was ill") also returns 猫不吃饭，抱去看了医生 ("the cat wouldn't eat, took it to the vet"), as long as some visible, scored record (such as 小猫的新窝到了, "the kitten's new bed arrived") matches a term in the question or a synonym variant. If none does, the result is still "not found". A group that matches on single characters alone needs at least three different ones. `score` only compares groups within one query and changes between versions, so do not use a fixed score as a threshold.
 
-For Chinese queries, once the usual results are packed and character budget is left over, each returned group may get up to two more records that are later than the group and connected to it (`items[].after`; in `text` they follow the group under a one-line note). `after` is not part of the relevance ranking. It only means the record shares specific wording with the group or cites one of its records. It is not the answer and may not be the same matter. Nothing in the usual results is dropped to make room for it. English queries do not get this block.
+With Chinese output (`lang: 'zh'`), once the usual results are packed and character budget is left over, each returned group may get up to two more records that are later than the group and connected to it (`items[].after`; in `text` they follow the group under a one-line note). `after` is not part of the relevance ranking. It only means the record shares specific wording with the group or cites one of its records. It is not the answer and may not be the same matter. Nothing in the usual results is dropped to make room for it. English results do not get this block.
 
 <details>
 <summary>Scope, budgets and error handling</summary>
 
-- `allows` is required and must return a boolean synchronously for each conversation. Use `() => true` only for a single conversation with full read permission. Without `--owner true` the MCP tool excludes entries with a conversation key. `memory_read` and `memory_recall` do not filter by conversation key. Multi-user hosts must isolate stores themselves.
+- `allows` is required and must return a boolean synchronously for each record. Use `() => true` only for a single conversation with full read permission. Without `--owner true` the MCP tool excludes entries with a conversation key. `memory_read` and `memory_recall` do not filter by conversation key. Multi-user hosts must isolate stores themselves.
 - `ok` means all selected material fit, `partial` indicates omissions and `none` means this search found nothing. Unreadable stores raise errors. The caller controls how the model responds.
-- English defaults to 32,000 characters and prioritizes completing the most relevant conversation. Chinese defaults to 16,000. MCP allows up to 64,000. Set `maxChars` to tune the budget.
+- The output language sets the budget. The library defaults to Chinese. MCP uses `--lang`, language environment variables or the system locale. English defaults to 32,000 characters and prioritizes completing the most relevant conversation. Chinese defaults to 16,000. Set `maxChars` to at least 2,000. JavaScript also accepts `null` for no limit. MCP allows up to 64,000. If `searchMemory` throws `SEARCH_ARG_INVALID`, check the field and allowed values in the message.
 - Filtering linked entries depends on a host supplying `then.refs`. Later notes on earlier entries and retellings in other conversations may still be visible. Duplicate IDs can bring older notes into a merged record. Timing can reveal differences. The `asOf` filter uses the record’s `at`, while the displayed `state.at` may be later.
 - [Parameters, visibility rules and error codes in Chinese](adapters/mcp/README.md#查以前的对话memory_search实验层)
 
@@ -172,20 +183,24 @@ Everything above matches wording. With an embedding service running on this mach
 ```js
 import { dualRecall, refreshVectors, searchMemory } from 'then-later'
 
-const embed = dualRecall.localEmbedder(11434, 'bge-m3') // takes a batch of texts, returns a batch of vectors; or write your own
+const dir = './story-data' // Run story.mjs above first.
+const question = 'Why did the keeper leave the lamp on?'
+const allows = () => true // Only for this private example store.
+const embed = dualRecall.localEmbedder(11434, 'bge-m3') // Takes a batch of texts and returns a batch of vectors.
 await refreshVectors(dir, { embed, embedKind: 'bge-m3' }) // run it after writing: adds what is missing, removes what should not stay
 const [vector] = await embed([question])
-const found = searchMemory(dir, question, { allows, vector, embedKind: 'bge-m3' })
+const found = searchMemory(dir, question, { allows, lang: 'en', vector, embedKind: 'bge-m3' })
+console.log(found.text)
 ```
 
-- `embed` receives the full text of every record that is not sealed, from every conversation. **If it calls an outside service, you are sending all of that out.** With a local one, if you turned on Node's `NODE_USE_ENV_PROXY` and have a proxy set, list `127.0.0.1` in `NO_PROXY`; otherwise the text goes through the proxy first.
-- The memory directory gains a `meaning-vectors.v1.jsonl`. It holds numbers, not text, but the numbers give away the gist, so guard it like the records themselves. With bge-m3 a passage takes about 1.5 KB (one for the original entry, one for each later note), or about 17 MB for 10,000 short records. Backups leave it out. If you delete it, it can be computed again.
-- Meaning is used only when every visible passage has a vector. If one is missing, that search ranks by wording alone, and `found.vectors` says why and how many are missing.
-- A passage the service finds too long is cut in half and tried again, down to 200 characters, so its vector covers only the beginning; wording still looks at all of it. `refreshVectors` gives the number of such passages in `truncated` (passages that a service cuts short by itself, without an error, are not counted), and computes them again once the service accepts more. If even 200 characters are refused, the passage counts as `failed` and meaning stays off.
-- If the service starts running another model under the same name, run `refreshVectors` first: it notices and computes everything again. If that happens while it is filling in, what the new model computed is not saved and it throws `SEARCH_EMBED_FAILED`; just run it again.
+- `embed` receives searchable passages needing vectors across conversations, regardless of this query’s `allows`. Sealed records and assistant messages are skipped. **If it calls an outside service, you are sending all of that out.** With a local one, if you turned on Node's `NODE_USE_ENV_PROXY` and have a proxy set, list `127.0.0.1` in `NO_PROXY`; otherwise the text may go through the proxy first.
+- The memory directory gains a `meaning-vectors.v1.jsonl`. It stores vectors, record IDs, hashes and model information. It omits the original text but can reveal the gist, so guard it like the records themselves. At 1,024 dimensions a passage takes about 1.5 KB (one for the original entry, one for each later note), or about 15 MB for 10,000 short records without later notes. Backups leave it out. If you delete it, it can be computed again.
+- Meaning is used only when every passage used for ranking has a vector. If one is missing, that search ranks by wording alone, and `found.vectors` says why and how many are missing.
+- A passage the service finds too long is cut in half and tried again, down to 200 characters, so its vector covers only the beginning; wording still looks at all of it. `refreshVectors` gives the number of such passages in `truncated` (passages that a service cuts short by itself, without an error, are not counted), and tries to recompute them if a longer sample succeeds on a later refresh. If even 200 characters are refused, the passage counts as `failed` and queries that can see that passage use wording alone until its vector is available.
+- If the service starts running another model under the same name, run `refreshVectors` first: it recomputes everything if the vector for a fixed probe changes enough. If a switch is detected during a batch, what the new model computed is not saved and it throws `SEARCH_EMBED_FAILED`; just run it again.
 - If no word in the question matches anything, the answer is still "not found". Records that are merely similar are not used to fill in.
 - Withdrawing an entry deletes its vectors with it. Sealed entries are not sent; if one was sealed later, the next `refreshVectors` removes its vectors. Versions up to 0.47 do not know this file, so vectors of an entry they withdraw also stay until the next `refreshVectors`.
-- Tested with bge-m3, the one we recommend. multilingual-e5-small finds more in both Chinese and English when each record is one event; for conversations stored line by line it does not help. Do not use an English-only model on Chinese memories. Nothing else has been tried.
+- Tested with bge-m3, the one we recommend. multilingual-e5-small finds more in both Chinese and English when each record is one event; for conversations stored line by line it does not help. Do not use an English-only model on Chinese memories.
 - The first time you use a model, it is tested on ten pairs of short sentences per language that mean the same thing. If it does not know a language, questions in that language (any Chinese character makes a question Chinese) are ranked by wording alone, and `found.vectors` gives `language` as the reason. `refreshVectors` returns the outcome in `languages`, so you see it right away. This only catches models that do not know the language at all; it was tried with bge-m3, multilingual-e5-small and all-MiniLM.
 
 With the MCP server or the local HTTP service there is no code to write: set `THEN_LATER_EMBED_PORT` and `THEN_LATER_EMBED_MODEL` before starting it, and `memory_search` fills in and uses the vectors by itself. See [Searching by meaning](docs/en/connect.md#searching-by-meaning).
@@ -230,10 +245,10 @@ Open now: colloquial Chinese queries · a Chinese end-to-end comparison · a Chi
 
 ## Explore the project
 
-- [Original and later thoughts, illustrated](docs/assets/then-later.en.svg) · [Host responsibilities](docs/host-boundary-zh.md)
+- [Original and later thoughts, illustrated](docs/assets/then-later.en.svg) · [Host responsibilities](docs/en/host-boundary.md)
 - [whale-desk](packages/desk/README.md) is a separate preview of a private workspace with scheduling and versioned drafts. [Autonomy agreement](packages/desk/AUTONOMY.md)
 - [then-later-learning](packages/learning/README.en.md) is another separate experiment. It learns which of two similar memories to look at first, from choices people really made, and it can be undone. There is no evidence yet that it finds the right memory more often, so by default it only watches
-- [Backup and restore drills](docs/scale-zh.md) · [English docs](docs/en/README.md) · [Chinese docs](docs/README.md)
+- [Backup and restore drills](docs/en/scale.md) · [English docs](docs/en/README.md) · [Chinese docs](docs/README.md)
 
 ## Licenses
 

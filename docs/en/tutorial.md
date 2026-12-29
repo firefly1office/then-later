@@ -4,7 +4,7 @@
 
 By the end you will have a small chat program on your computer. It writes down what you tell it. Close it, open it tomorrow, and it still remembers. If you change your mind, you add a new thought under the old one, and yesterday's words stay as they were.
 
-You don't need an account or any programming experience. It's free. Once Node is installed, only step 1 needs the internet. (Step 6, a real model, is optional. It needs one more download.)
+The pretend model is free and needs no account or programming experience. Once Node is installed, only step 1 needs the internet. (Step 6, a real model, is optional. It needs one more download.)
 
 **To install and use it offline later, save three things while you're online.** If you only want to try it, skip this part and come back when you need it.
 
@@ -91,7 +91,7 @@ To look at the folder, type `explorer .` on Windows, `open .` on macOS or `xdg-o
 
 ## 2. Copy the program into your folder and open it
 
-The chat program came with the library. Copy it, then start the copy. The first line prints nothing when it works.
+The chat program came with the library. Use a terminal with `MY_AI_URL`, `THEN_LATER_DATA_DIR` and `WHALE_DATA_DIR` unset so the example stays offline and uses its own data. Copy it, then start the copy. The first line prints nothing when it works.
 
 ```sh
 cp node_modules/then-later/examples/my-ai.en.mjs my-ai.mjs
@@ -147,7 +147,7 @@ Type after `You:` and press Enter:
 
 `/quit` closes the program (Ctrl+C works too). What you said is already saved on your disk, in the new `data` folder inside `my-ai`.
 
-As long as the line starts with `You:`, what you type is said to Lamp and written down, except lines that start with a slash. To type commands such as `node` or `cd`, `/quit` first.
+Lamp trims whitespace at both ends. It skips blank lines, slash commands and lines longer than 2,000 UTF-16 code units. It saves other lines, including questions, after a successful reply. To type commands such as `node` or `cd`, `/quit` first.
 
 **If something is wrong**
 
@@ -179,7 +179,7 @@ Suppose you've changed your mind today. Right after it answers, type `/later`, a
 > (Added. Your first words have not changed: "I found a blue stone on the beach today and put it on the windowsill.")
 > ```
 
-Then type `/all` to see everything it has written down:
+Then type `/all` to see all lines that are still visible:
 
 > ```text
 > You: /all
@@ -197,7 +197,7 @@ Then type `/all` to see everything it has written down:
 - You asked something, and it only says `Got it. I wrote that down.`: it didn't notice the question. Type `/hide` to put that line away, then ask again with a question mark at the end.
 - It reads out an old question of yours as if it were the answer: type `/hide`, a space and the old question between the quotation marks, such as `/hide What colour was that stone?`. Then ask again.
 - `/later` went under the wrong thing: it can't be taken back. Add one more `/later` to say so. Then ask about the thing you meant, and add your thought there.
-- `The memory cannot be read`: most likely the power went out while the last line was being written. Do what the screen says, and copy the `data` folder before you change anything.
+- `The memory cannot be read` — copy the `data` folder first. Check the file in the error against your backup. Deleting seal records can make hidden lines visible again.
 - `I found nothing that matches`: it looks for the same words. Use a word you used back then, such as "stone".
 - You told it something, and it answered as if you had asked: the line looked like a question. No harm done; it is written down all the same.
 
@@ -222,10 +222,10 @@ cp -r node_modules ../my-ai-2
 cd ../my-ai-2
 ```
 
-Then import the backup, that is, bring it into this folder. Type the line below, but **press the Tab key before you press Enter**. Tab fills in the name of the backup.
+To import the backup, replace `<backup-folder>` with the `memory-backup-…` folder name at the end of `dir` in the backup output. Tab may help complete it. Check the date before pressing Enter.
 
 ```sh
-node my-ai.mjs import --from ../backups/
+node my-ai.mjs import --from ../backups/<backup-folder>
 ```
 
 > **You should see** `"ok": true` in the second line.
@@ -242,11 +242,11 @@ Type `/quit`, then `cd ~/my-ai` to go back to the first folder, and keep chattin
 4. Type `explorer .` (on macOS, `open .`) and copy the three things into the window that opens.
 5. Type `node my-ai.mjs import --from memory-backup-`, press Tab to fill in the rest, then press Enter. When you see `"ok": true`, you have moved. From now on, chat on the new computer.
 
-Apart from Node, nothing has to be downloaded again.
+For the pretend model, apart from Node, nothing has to be downloaded again.
 
 **If something is wrong**
 
-- `File missing from export` or `Checksum mismatch`: the backup was not copied completely. The screen also says `WRITE_FAILED`, but it stopped before writing anything. Copy the backup again, then import it again.
+- `File missing from export` or `Checksum mismatch`: the backup has missing or changed files. The CLI reports `INVALID_INPUT` for an incomplete or damaged backup. Copy the backup again, then import it again.
 - `Not a then-later export directory`: what comes after `--from` has to end with the full name that starts with `memory-backup-`. If Tab does nothing, type `ls ../backups` (on the new computer, just `ls`) to see the name, then type it yourself.
 - `Target already has data`: there is already a memory in this folder. Use an empty one.
 - `The memory library is missing or incomplete`: `node_modules` was not copied completely. Copy it again.
@@ -289,22 +289,22 @@ node my-ai.mjs
 
 The first reply is the slowest. Without a separate graphics card it can take several minutes. While it is thinking, another dot appears after `Lamp:` every few seconds. Don't close it yet: if you close it before the answer appears, the line you just typed is not written down, and you will have to say it again.
 
-A real model puts things in its own words, and it can get them wrong. When in doubt, type `/all`: after `You said:` are your own words, exactly as you typed them.
+A real model puts things in its own words, and it can get them wrong. When in doubt, type `/all`: after `You said:` are your own words, with leading and trailing whitespace removed.
 
 The two settings in the middle only work in this window. To go back to the pretend model, open a new window and type `cd ~/my-ai` and `node my-ai.mjs`.
 
 **If something is wrong**
 
-- It says `ollama` cannot be found: you have not opened a new terminal since installing it.
-- The first line still says `the pretend one`: this is a different window. Type the two settings again.
-- `ECONNREFUSED`: Ollama is not running. Open the Ollama app, then say it again.
-- `404`: the name of the model is wrong. Type `ollama list` to see which ones you have.
+- It says `ollama` cannot be found: check the installation and open a new terminal.
+- The first line still says `the pretend one`: check that `MY_AI_URL` is set in this window.
+- `ECONNREFUSED`: check that Ollama is running on the configured port, then try again.
+- `404`: check the address and model name. Type `ollama list` to see which ones you have.
 - A line that failed was not written down. Once it works, say it again.
 
 **To use an online model**, look for one with an "OpenAI-compatible API". Its website gives you three things: an address, the name of the model, and a key (an "API key", a long string that shows it is you). Fill them in as above, and type the key on a line of its own before `node my-ai.mjs`: `$env:MY_AI_KEY = "your key"` on Windows, `export MY_AI_KEY="your key"` on macOS and Linux.
 
 - Never type the key after `You:`, because it would be written down and sent. Don't write it into `my-ai.mjs` either: if you give the program to someone, the key goes with it.
-- `401` means the key is wrong. `404` means the name or the address is wrong; most addresses end in `/v1`.
+- For `401`, check your key. For `404`, check the model name and address. Most addresses end in `/v1`.
 - **Each time you say something, that line, the memories it found and the last few lines of your chat are sent to that address.** If you don't want that, use a model on your own computer.
 
 ## 7. What you can take with you, and what it can't do yet
@@ -316,12 +316,12 @@ Copy the whole `my-ai` folder and keep it with the files you saved at the start.
 - **The memory**: the `data` folder. It is plain text that you can read in a text editor, but don't edit it. One wrong character can make it unreadable.
 - **The program**: `my-ai.mjs`. Change it however you like.
 - **The library**: the `node_modules` folder. The same copy works on Windows, macOS and Linux. The library and the program are both MIT licensed: you can keep them, change them and put them in your own projects.
-- **A book you can read**: `node my-ai.mjs book --out my-book.md --title "What Lamp wrote down" --lang en` puts the whole memory into one document.
+- **A book you can read**: `node my-ai.mjs book --out my-book.md --title "What Lamp wrote down" --lang en` collects visible entries in one document. By default it skips hidden entries, but earlier replies may still quote them.
 
 **What it can't do yet**
 
 - It doesn't open with a double click. It needs the terminal.
-- `/hide` doesn't delete. The line is still in `data` and in your backups. Removing it for good takes a few lines of code. See [erasing and auditing](https://github.com/firefly1office/then-later/blob/main/docs/erase-audit-zh.md) (in Chinese, requires an internet connection). So don't tell it passwords, ID numbers or anything else you may need to delete.
+- `/hide` doesn't delete. The line is still in `data` and in your backups. Permanently removing a single entry takes a few lines of code. See [erasing and auditing](https://github.com/firefly1office/then-later/blob/main/docs/en/erase-audit.md) (requires an internet connection). So don't tell it passwords, ID numbers or anything else you may need to delete.
 - A real model lives outside this folder. Take the model files and the program that runs them when you move.
 - Two computers that each had their own chats can't be merged into one memory.
 - It can't import your history from other chat apps.
@@ -332,9 +332,9 @@ Copy the whole `my-ai` folder and keep it with the files you saved at the start.
 | What you want | What to type |
 |---|---|
 | Hide everything about one thing | In the chat, `/hide`, a space and a word or two, such as `/hide stone`. It hides one line at a time, including its own answers that repeat it. Go on until it says `No line like that` |
-| See every line, hidden ones too | `node my-ai.mjs read --sealed true --limit 100` |
-| Make regular backups (it keeps the last 7) | `node my-ai.mjs backup --out ../backups` |
-| See the other commands | `node my-ai.mjs --help`. Where it says `then-later`, type `node my-ai.mjs` |
+| See the latest 100 entries, including hidden ones | `node my-ai.mjs read --sealed true --limit 100` (increase `100` to see more) |
+| Make regular backups (it keeps the last 7 by default and may keep more if it detects damage or other problems, see `warning`) | `node my-ai.mjs backup --out ../backups` |
+| See the memory commands and their options | `node my-ai.mjs cli --help --lang en` lists them in English. For example, run `node my-ai.mjs read` to see recent entries. |
 
 You need an internet connection to open these three guides.
 

@@ -1,5 +1,7 @@
 # 发起来源判据：只认结构化证据
 
+[English](en/action-source.md) · 中文（本页）
+
 > 实验层入口（见包里的 `api-tiers.json`）：`/action-source` 可能在小版本里改名或改参数，用的话请锁定版本。
 
 `then-later/action-source` 回答一个问题：**这条动作，是别人要她做的，还是她自己做的？**
@@ -39,21 +41,21 @@ describeSource('unknown', { system: true }) // '系统触发（定时/空闲/提
 | `{kind:'user-request'}` | `asked` | 用户要求。若触发里带了 `action` / `tool`，必须与本次的一致，否则 `unknown` |
 | `undefined` / 字符串 / 数组 / 其它 | `unknown` | 取不到值，或者是自由文本，都不当证据 |
 
-入参是 `{ action?, tool?, trigger? }`：`action` 是这条动作的名字（如 `draft_save`），`tool` 是这一轮调用的工具名。`trigger` 里标了 `action`/`tool` 就必须和本次一致；"标了但标坏"（空串、`null`、数字）一律按 `unknown`。
+入参是 `{ action?, tool?, trigger? }`：`action` 是这条动作的名字（如 `draft_save`），`tool` 是这一轮调用的工具名。`kind` 去掉首尾空白后再判。只有 `user-request` 才核对名字：值为 `undefined` 算没填；本次填了就得是字符串，触发里填的还得去掉首尾空白后非空，并与本次去掉首尾空白后的名字完全一致。否则返回 `unknown`。
 
-常量：`SOURCES`（`asked`/`self`/`unknown`）、`TRIGGER_KINDS`（`user-request`/`user-mention`/`system`/`none`）。`describeSource(source, { system })` 给出一句可读说明，只用于日志和报表，不参与判定。
+常量：`SOURCES`（`asked`/`self`/`unknown`）、`TRIGGER_KINDS`（`user-request`/`user-mention`/`system`/`none`）。`describeSource(source, { system, lang })` 给出一句说明，默认中文，英文传 `lang: 'en'`，只用于日志和报表，不参与判定。只有 `source` 为 `unknown` 且 `system: true` 时才显示系统触发。
 
 ## 为什么系统触发要单列
 
-如果定时任务叫醒她、她做了一件事也算"自己发起"，指标会一夜之间从 0 变成 7，量的是排程，不是她。想统计主动性，分子只能来自 `self`，而 `self` 只有"这一轮真的没有人跟她说话"才可能拿到。
+假设她原本没有自己发起的动作，把一夜里 7 次定时触发的动作都算成"自己发起"，计数就从 0 变成 7。想统计主动性，分子只能来自 `self`。只有确认这一轮没有外部输入时，才声明 `null` 或 `{kind:'none'}`。
 
 ## 局限与注意
 
 - **不从文本里猜。**传字符串直接 `unknown`；没有"智能一点"的开关。
 - **没人叫她，不等于 self。**没有触发有很多原因（文本没采到、会话键对不上、长回合过期），只有你显式声明才算。
-- **`null` 容易被意外造出来。**`turn.trigger ?? null`、数据库 NULL、JSON 往返都会把"没取到"变成"没有外部输入"，而这是唯一会放行到 `self` 的方向，所以请只在确实没有外部输入时传 `null`。怕写错就用 `noExternalInput()`，名字本身是一次提醒；也可以只用 `{kind:'none'}`。
+- **`null` 容易被意外造出来。**`turn.trigger ?? null`、映射成 `null` 的数据库 NULL 都可能把"没取到"变成"没有外部输入"。JSON 往返时，对象里值为 `undefined` 的属性会消失，数组里的 `undefined` 会变成 `null`。只在确实没有外部输入时传 `null`。怕写错就用 `noExternalInput()`，名字本身是一次提醒；也可以只用 `{kind:'none'}`。
 - **原型链上的 `action` / `tool` 也算"标了"**，不能靠继承绕过核对。
 - **永不抛错。**任何异常输入（`null`、数字、数组、抛错的 getter）都落到 `unknown`。
-- 这个模块不接触任何真实内容，它拿到的只是你已经判好的种类与名字。
+- 只传你已经判好的种类与名字就够了，不必传对话原文。
 
 开发过程（早期关键词判断为什么被放弃）与测试清单见 [报告](reports/action-source-zh.md)。

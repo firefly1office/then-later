@@ -1,10 +1,12 @@
 # v1 契约 1.0（稳定面 + 数据 + API + 兼容承诺）
 
+[English](https://github.com/firefly1office/then-later/blob/main/docs/en/contract-v1.md) · 中文（本页）
+
 > 这一份是**契约**，不是文档。它写的是：宿主能依赖什么、库承诺不做什么、破坏性变更怎么走。
-> 状态：**1.0 冻结**（2026-11-27，随 0.28.0）。冻结之后只做加法（见第五节）。
-> 配套：[`schemas/record.v1.json`](../schemas/record.v1.json)、契约测试 `tests/contract-v1.test.mjs`、
-> 覆盖矩阵 `tests/contract-coverage.test.mjs`（从本文解析条款号，逐条要求有测试名带着它）、
-> 宿主那一侧的边界 [`host-boundary-zh.md`](host-boundary-zh.md)。
+> 状态：**1.0 冻结**（2026-11-27，随 0.28.0）。兼容规则和例外见第五节。
+> 配套：[`schemas/record.v1.json`](https://github.com/firefly1office/then-later/blob/main/schemas/record.v1.json)（包内同路径）、契约测试 `tests/contract-v1.test.mjs`、
+> 覆盖矩阵 `tests/contract-coverage.test.mjs`（从本文解析条款号，每条「承诺」都要有测试名带着它）、
+> 宿主那一侧的边界 [`host-boundary-zh.md`](https://github.com/firefly1office/then-later/blob/main/docs/host-boundary-zh.md)。
 
 **条款号怎么读**：从 1.0 起，每条承诺都带一个稳定编号，形如 `§3.2-1`（第几节 + 该节第几条）。
 编号一经发布**不改、不复用**：条款要改语义就换新号、老号在附录 A 里标成"已并入某号"。
@@ -20,9 +22,9 @@
 
 | 面 | 具体是什么 | 条款 |
 | --- | --- | --- |
-| **API** | 六个动作的名字、参数名、返回形状：`addExperience` / `loadAll` / `recall` / `setSealed` / `reviseExperience` / `book`·`archive`；以及 1.1 起提供的 `eraseExperience` / `exportMemory`。语义版本内不增删参数、不改返回字段含义 | §0.1-1 |
-| **字段** | [`schemas/record.v1.json`](../schemas/record.v1.json) 里的 `required` 与全部枚举值（`author` / `weight` / `status`）；`then.*` 各字段名与长度上限；`id` 的 `^exp_[a-z0-9]+$` 形状。新增字段只增不改 | §0.1-2 |
-| **文件格式** | 第 2.1 节的文件名清单；JSONL"一行一个 JSON、只追加"；墓碑与审计的行形状 | §0.1-3 |
+| **API** | 经历主线动作的名字、参数名、返回形状：`addExperience` / `loadAll` / `recall` / `setSealed` / `reviseExperience` / `book`·`archive`；以及 0.26 起提供的 `eraseExperience` / `exportMemory`。允许新增可选参数，不删除已有参数、不改返回字段含义 | §0.1-1 |
+| **字段** | [`schemas/record.v1.json`](https://github.com/firefly1office/then-later/blob/main/schemas/record.v1.json) 里的 `required` 与全部枚举值（`author` / `weight` / `status`）；`then.*` 各字段名与长度上限；新写记录的 `id` 格式 `^exp_[a-z0-9]+$`。新增字段只增不改 | §0.1-2 |
+| **文件格式** | 第 2.1 节的文件名清单；JSONL"一行一个 JSON、日常写入只追加，撤回和迁移除外"；墓碑与审计的行形状 | §0.1-3 |
 | **错误形状** | 第四节那张表：哪些情况**抛 `Error`**、哪些**返回 `{ ok: false, error }`**；以及 sqlite 读路径的 `error.code` 名单（`SQLITE_UNAVAILABLE` / `STORAGE_NOT_MIGRATED` / `STORAGE_INCOMPLETE` / `STORAGE_STALE` / `STORAGE_UNREADABLE` / `SEAL_EVENTS_CORRUPT`） | §0.1-4 |
 
 这四样**不是**"尽量"：1.0 内它们的破坏等价于破坏性变更，只能走第五节的 v2 通道。
@@ -44,7 +46,7 @@
 
 | 层 | 是什么 | 改动规则 |
 | --- | --- | --- |
-| `stable` | 0.1 表里点名的动作所在的入口：根入口，`/self-experience`、`/book`、`/archive`、`/erase`、`/export-memory` | 按 0.1 承诺。受承诺的函数是：`/self-experience` 的 `addExperience` / `loadAll` / `recall` / `setSealed` / `reviseExperience`（另有 `currentView`，只承诺 §3.2-4 的 `backend` 参数和报错），`book` 动作即 `/book` 的 `renderBook`，`archive` 动作即 `/archive` 的 `exportArchive` / `importArchive`，以及 `eraseExperience`、`exportMemory`（根入口上按同名命名空间取，如 `book.renderBook`）。同一模块里的其它导出按实验层对待 |
+| `stable` | 0.1 表里点名的动作所在的入口：根入口，`/self-experience`、`/book`、`/archive`、`/erase`、`/export-memory` | 按 0.1 承诺。受承诺的函数是：`/self-experience` 的 `addExperience` / `loadAll` / `recall` / `setSealed` / `reviseExperience`（另有 `currentView`，只承诺 §3.2-4 的 `backend` 参数和报错），`book` 动作即 `/book` 的 `renderBook`，`archive` 动作即 `/archive` 的 `exportArchive` / `importArchive`，以及 `eraseExperience`、`exportMemory`（根入口按 `selfExperience`、`book`、`archive` 命名空间取，`eraseExperience`、`exportMemory` 直接导出）。同一模块里的其它导出按 `functions` 表分层，未列出的按实验层对待 |
 | `ops` | 命令行工具和本机服务背后的模块：`/ops/*`、`/storage/*`、`/serve`、`/tombstones`、`/audit`、`/file-lock` | 小版本里可能改，改了一定写进 CHANGELOG |
 | `experimental` | 其余全部 | 随时可能改名、改参数或移走 |
 
@@ -59,10 +61,10 @@
 
 ## 一、根原则
 
-1. **记录不可变。**（`§1-1`）一条经历写进去之后，那一行永远不改。改主意、封存、想起次数、没弄完后来怎么样了——全部是**独立事件**，追加到各自的事件文件。
-2. **一条记录可以被整条撤回（`erase`）。**（`§1-2`）撤回后，正文与关联事件一并删除，只保留墓碑：id、撤回时间、原因、删除前内容的哈希，新墓碑还有撤回那一刻的归属记录（`basis`）。撤回只认当前 id，拿不准归属就整次拒绝、一个字节都不改（见[擦除与审计](erase-audit-zh.md)）。
+1. **记录不可变。**（`§1-1`）一条经历写进去之后，日常写入不改原行。改主意、封存、想起次数、没弄完后来怎么样了——全部是**独立事件**，追加到各自的事件文件。
+2. **一条记录可以被整条撤回（`erase`）。**（`§1-2`）撤回后，删除正文和归属明确的后记、想起、未完、联想等事件，保留封存日志、审计和墓碑：id、撤回时间、原因、删除前内容的哈希，新墓碑还有撤回那一刻的归属记录（`basis`）。`eraseExperience(dir, { id, reason, actor })` 三项必填，`reason` 最多 500 个 UTF-16 码元。只认当前 id，拿不准归属就整次拒绝、一个字节都不改（见[擦除与审计](https://github.com/firefly1office/then-later/blob/main/docs/erase-audit-zh.md)）。
 3. **墓碑不含正文，也不可用于恢复。**（`§1-3`）它只说明"这条存在过、被撤回了"。
-4. **封存不是删除。**（`§1-4`）封存只是"别再主动提起"；数据还在，可以解封。删除是另一件事——单条走 `erase`，整库走 `purge`（见第六节与[擦除与审计](erase-audit-zh.md)）。
+4. **封存不是删除。**（`§1-4`）封存只是"别再主动提起"；数据还在，可以解封。删除是另一件事——单条走 `erase`，整库走 `purge`（见第六节与[擦除与审计](https://github.com/firefly1office/then-later/blob/main/docs/erase-audit-zh.md)）。
 
 ## 二、数据契约
 
@@ -78,31 +80,31 @@
   unsaid-events.jsonl          没说出口的抽屉（独立空间，永不自动注入）
   imagined-events.jsonl        想象的抽屉（0.40 起、可选；独立空间，永不自动注入；每行带 imagined: true）
   tombstones.jsonl             撤回墓碑（0.26 起；{v, id, ids, at, reason, actor, hash}，新墓碑另有 basis {cur, curHeldBy, own, shared}，v 仍为 1；不含正文）
-  audit.jsonl                  审计（0.26 起；{at, actor, action, ids, note}，只记 id 与动作；新写的行另带 prev / hash 哈希链）
-  fact-events.jsonl            事实键事件（v1.2 起、可选；只在调用 factKey.setFact 时出现）
+  audit.jsonl                  审计（0.26 起；{at, actor, action, ids, note}，不自动抄入正文或查询原文；新写的行另带 prev / hash 哈希链）
+  fact-events.jsonl            事实键事件（0.28 起、可选；只在调用 factKey.setFact 时出现）
 ```
 
-（`§2.1-1`）上面这八个文件名是契约：宿主可以按名字找、按字节备份，库不会换名字。
+（`§2.1-1`）上面这十个文件名是契约：宿主可以按名字找、按字节备份，库不会换名字。
 所有文件都是 JSONL（一行一个 JSON）。
 
 （`§2.1-2`）解析方必须容忍**最后一行没有换行**，以及**坏行**——坏行要报出来，不能当空。
 
-（`§2.1-3`）可选（阶段 1 起）：`memory.sqlite`——同一份数据换一个容器（见 [存储后端](storage-backend-zh.md)）。
+（`§2.1-3`）可选（阶段 1 起）：`memory.sqlite`——同一份数据换一个容器（见 [存储后端](https://github.com/firefly1office/then-later/blob/main/docs/storage-backend-zh.md)）。
 
-（`§2.1-4`）`imagined-events.jsonl`（0.40 起，可选）：想象的抽屉，放写下的「以后」。**每一行都带 `imagined: true`**，写下的正文放在 `imagining.text` 里、不放顶层；没有这个标记的行算坏行。抽屉只追加、不进 SQLite，任何自动路径（召回、证据、醒来块、注入、回顾、书、数据导出 `exportMemory`）都不读它；整库备份（`archive`）按字节带上它。抽屉的门只判断是不是一对一会话，不判断是谁的，宿主负责（见宿主边界）。读取方按行读（0.41 起按块逐行读，文件多大都不整份读进内存）；一行超过 1 MiB（不算行尾的换行符）算坏行。打开看（`listImagined`）一次最多给 200 条、默认 50 条，给最近写下的，页内按写下的先后排，带总条数 `total`；`more` 为 true 时把 `next` 当 `before` 传回去拿更早的一页。抽屉文件大了以后，库在旁边存一份索引 `imagined-index.json`（0.41 起；每条的位置和状态，没有正文；归运行中的临时文件，删了自动重建，整库备份照样带上）：它不是数据，读取方不用理会它，按 `imagined-events.jsonl` 读就对。
-记录与事件的 JSON 形状和上面的 JSONL 逐条相同；**迁移是叠加，JSONL 不删、不改**。
+（`§2.1-4`）`imagined-events.jsonl`（0.40 起，可选）：想象的抽屉，放写下的「以后」。**每一行都带 `imagined: true`**，写下的正文放在 `imagining.text` 里、不放顶层；没有这个标记的行算坏行。抽屉只追加、不进 SQLite，任何自动路径（召回、证据、醒来块、注入、回顾、书、数据导出 `exportMemory`）都不读它；整库备份（`archive`）按字节带上它。抽屉的门只判断是不是一对一会话，不判断是谁的，宿主负责（见宿主边界）。读取方按行读（0.41 起按块逐行读，文件多大都不整份读进内存）；一行超过 1 MiB（不算行尾的换行符）算坏行。打开看（`listImagined(dir, { chatKey })`）一次最多给 200 条、默认 50 条，给最近写下的，页内按写下的先后排，带符合条件的总条数 `total`（默认不含已放下的，`all: true` 才含）；`more` 为 true 时把 `next` 当 `before` 传回去拿更早的一页。抽屉一次新读超过 1 MiB、没有坏行且末行是带换行符的有效事件时，库尝试在旁边存一份索引 `imagined-index.json`（0.41 起；每条的位置和状态，没有正文；归运行中的临时文件，删了后符合条件时尝试重建，整库备份照样带上）：它不是数据，读取方不用理会它，按 `imagined-events.jsonl` 读就对。
+SQLite 里的经历和六类事件（后记、封存、想起、未完、联想、章节）与对应的 JSONL 逐条同形；**迁移是叠加，迁入 SQLite 不删、不改 JSONL**。
 
 ### 2.2 记录（`self-experience.jsonl`）
 
-字段定义以 [`schemas/record.v1.json`](../schemas/record.v1.json) 为准。要点：
+字段定义以 [`schemas/record.v1.json`](https://github.com/firefly1office/then-later/blob/main/schemas/record.v1.json) 为准。要点：
 
 | 字段 | 契约 | 条款 |
 | --- | --- | --- |
-| `id` | `exp_` 前缀，**不透明**。宿主不许解析、不许按格式拼 id、不许复用。 | §2.2-1 |
+| `id` | 新写的 id 以 `exp_` 开头，**不透明**。旧记录的 id 可能不符合新写格式（§3.2-5）。宿主不许解析、不许按格式拼 id、不许复用。 | §2.2-1 |
 | `at` / `day` | `at` 是写入时刻（ISO 8601），`day` 是本地日。按"那一天"检索只看 `day`。 | §2.2-2 |
-| `then.*` | 写入那一刻的原样：`text` 必填（≤2000），其余可选。**任何系统都不许替她改写 `then`。** | §2.2-3 |
+| `then.*` | 写入那一刻的原样：`text` 必填（≤2000 个 UTF-16 码元），其余可选。**任何系统都不许替她改写 `then`。** | §2.2-3 |
 | `later` | 写入时恒为空数组。后续变化只进事件文件，**不回写**。 | §2.2-4 |
-| `sealed` | **不是记录字段**。封存状态由 `seal-events.jsonl` 推出；记录本身不含它。 | §2.2-5 |
+| `sealed` | **新写的记录不含这个字段**。封存状态由 `seal-events.jsonl` 推出，旧记录还可能有行内标记（§3.2-5）。 | §2.2-5 |
 
 （`§2.2-6`）落盘的那一行必须符合 `schemas/record.v1.json` 的 `required` 与类型；schema 里 `additionalProperties: false`，
 所以**新增字段必须同时改 schema**——这是"只加不减"在记录上的落法。
@@ -110,26 +112,26 @@
 ### 2.3 时间语义（as-of）
 
 - （`§2.3-1`）〔0.43 起已并入 §2.3-4〕~~`read({ asOf })` 返回**那一刻已经存在、且当时还没被封存**的记录（口径 A）。~~
-- （`§2.3-4`）**契约升级（0.43）**：`read({ asOf })` 默认返回**那一刻已经存在、而且现在没有封存着**的记录——**封存按现在算**：
+- （`§2.3-4`）**契约升级（0.43）**：`loadAll(dir, { asOf })` 默认返回**那一刻已经存在、而且现在没有封存着**的记录——**封存按现在算**：
   那时还没封存、现在封存着的，翻回那天也不给；那时封存着、现在已经解封的，照常给（不带封存标记）。全量视图（§3.2-6）
   保留旧口径：按那一刻的封存状态标 `sealed`，后来才封存的另带 `sealed.afterAsOf: true`。
-- （`§2.3-2`）封存理由（`seal.note`）要分两层说清：**结构化读**（`loadAll`）返回的 `sealed` 对象里带着它
-  （翻回那天时，后来才封存的那条另外带 `sealed.afterAsOf: true`）；**展示与导出都不写它**——展示型输出
-  （`book` / 回顾 / 渲染文本）、CLI `read --as-of` 的视图、数据导出（`exportMemory`）都摘掉。
+- （`§2.3-2`）封存理由（`sealed.note`）要分两层说清：**结构化读**（`loadAll` 全量视图）返回的 `sealed` 对象里带着它
+  （翻回那天时，后来才封存的那条另外带 `sealed.afterAsOf: true`）；**展示与数据导出都不写它**——展示型输出
+  （`book` / 回顾 / 渲染文本）、CLI `read --as-of` 的视图、数据导出（`exportMemory`）都摘掉。CLI `read --sealed true` 不带 `--as-of` 时保留封存理由。整库备份（`archive`）保留封存日志。
   理由里可能有她写下的原话，不许借展示露出去。
-- （`§2.3-3`）`asOf` 缺省 = 现在。
+- （`§2.3-3`）不传 `asOf` 就读当前视图，不按时间截断。
 
 > 1.0 说明：0.x 这里写的是"封存之后才写下的封存理由……任何读法都不外露"。上面那句是把两层写明白
-> （结构化读给、展示与导出不给）——**实现一个字节没动**，给宿主的行为一条没变，变化记录里单列了一条。
+> （结构化读给、展示与数据导出不给）——**实现一个字节没动**，给宿主的行为一条没变，变化记录里单列了一条。
 
-## 三、API 契约（六个动作）
+## 三、API 契约（经历主线）
 
 以 `packages/core/lib/self-experience.js` 为准；其它模块（`unsaid` / `book` / `archive` / `recap`）各有独立契约，本文只覆盖经历这一条主线。
 
 ### 3.1 写入 `addExperience(dir, input) → row`
 
-- （`§3.1-1`）**返回**：写入的完整记录（含生成的 `id`）。写进去什么，返回的就是什么——不是摘要、不是 id。
-- （`§3.1-2`）**失败**：**抛异常**，不返回半成品。空 `text`、超长字段、`feeling` 超过 8 项都抛。
+- （`§3.1-1`）**返回**：写入的完整记录（含生成的 `id`）。把必填的 `text` 放在 `input` 顶层，库把它写到 `then.text`。`id`、`at`、`day` 由库生成，`author` 为 `self`。SQLite 双写时，文件已写入但库提交失败，回执另带 `storeStale: true`，不要重复写。
+- （`§3.1-2`）**失败**：**抛异常**，不返回半成品。空 `text`、超长字段、`feeling` 去重后超过 8 项都抛。`refs` 在去重前最多 8 项，指向看不见的经历也拒写。
 - （`§3.1-3`）**幂等性**：**不幂等**。每次调用都是一条新记录；宿主若要去重，自己按内容判断。
 - （`§3.1-4`）写入是"追加 + 必要时补换行"，不重写文件：追加之前已经在文件里的字节，一个都不变。
 - （`§3.1-5`）**想象写不成经历**（0.40 起）：带 `imagined: true` 或 `imagining` 字段的输入，`addExperience` 抛错（`code: 'IMAGINED_NOT_EXPERIENCE'`）。经历文件（或 SQLite 的 records）里带 `imagined: true` 的行算坏行，不产生经历视图：默认读取照 §3.2-3 fail closed，原始字节不动。
@@ -138,7 +140,7 @@
 
 - （`§3.2-1`）**返回**：记录数组，按文件顺序。
 - （`§3.2-2`）〔0.43 起已并入 §3.2-5〕~~已封存的记录**仍然返回**，只是带上 sealed 对象——**过滤是调用方的事**。~~
-- （`§3.2-5`）**默认过滤**（**契约升级，0.43**）：默认视图里**没有现在封存着的经历**，按时间往回看（`asOf` / `until`）也一样，
+- （`§3.2-5`）**默认过滤**（**契约升级，0.43**）：默认视图里**没有现在封存着的经历**，按时间往回看（`loadAll` 用 `asOf`，`readFacts` 用 `until`）也一样，
   解封后恢复。别的记录上指向它的引用（`then.refs`、`refsInfo`、`citedBy`）、联想（`links`）、指路摘要一并去掉，
   **不留占位，也不写"有一条已封存"**；属于它的未完事项（`unfinishedEvents`）、联想事件（`linkEvents`，两端有一端封存就不出现）、
   关联事实（`factKey` 里带 `expId` 的）默认也不出现。默认的条数（`page` 的 `total`、章节里的条数等）不含封存的；
@@ -158,68 +160,69 @@
   经历键必须是**合法经历键**：非空字符串，不含空白、逗号、全角逗号、竖线（`id`、`formerId`、`then.refs` 元素、事件和墓碑里的键都按这条判）。
   **封存状态：旧 id 只能挡，不能放**。只有当前 id 上的动作能放出一条经历：当前 id 上最后一个动作是封存，挡；
   任何一个旧 id（强或弱）最后一个动作是封存、而且比当前 id 上的最后一个动作晚（或当前 id 上没有动作），挡；
-  当前 id 和旧 id 上都没有动作时看行内旧式标记。旧 id 上的解封只抵消这个旧 id 自己先前的封存，放不出任何一条。
-  **撤回过的（retired）**：当前 id 在墓碑里（新墓碑的 `basis.cur` / `basis.own`，旧墓碑的 `id` / `ids`）的经历一律看不见，
+  当前 id 没有动作、也没有仍生效的旧 id 封存时，看行内旧式标记。旧 id 上的解封只抵消这个旧 id 自己先前的封存，放不出任何一条。
+  **撤回过的（retired）**：当前 id 在墓碑里（新墓碑的 `basis.cur` / `basis.own`，旧墓碑的 `id` / `ids`）的经历默认看不见，`loadAll` 全量视图会把残留行标为 `retired: true`，
   比如撤回到一半失败留下的行、手工恢复回来的行。墓碑键上的事件，只要这个键现在不属于某条看得见的经历，也不出现。
   `setSealed` 封存时，当前 id 上最后一个动作已经是封存才是 noop；只靠旧 id 或行内标记挡着的，也在当前 id 上追加一条。
-  解封时，这条经历现在看得见才是 noop；否则在当前 id 上追加解封，追加后就看得见了（retired 的除外）。
+  解封时，这条经历现在看得见才是 noop；否则在当前 id 上追加解封，追加后就看得见了。已撤回的残留行不能解封，返回 `EXPERIENCE_NOT_FOUND`。
   **原始存储接口**（`laterEvents.readAll` / `groupByExp`、`recallEvents.readAll` / `countByExp`）也默认走默认视图；
-  它们原样读出的内容含封存经历，只给备份、计坏行、迁移、合并这类内部用途，不得直接用于展示或提示词。
+  显式取全量时会读出封存经历的事件，只给备份、计坏行、迁移、合并这类内部用途，不得直接用于展示或提示词。
   面向模型和命令行的写入口（写经历的 `refs`、改主意、联想）遇到指向看不见经历的 id（含旧 id），按「找不到」回，不在回执里交出解析后的当前 id。
   吃行输入的纯函数（`graphExpand`、`hybridRank`、`topicFocus`、`latestRows`、`linksRows`、`renderTwoPart`）的输入应来自默认视图；
-  输入里带 `sealed` 标记的行（及指向它们的引用）这些函数自己也丢掉，除非显式传 `includeSealed: true`。
+  输入里带 `sealed` 标记的行（及指向它们的引用）这些函数自己也丢掉，除非显式传 `includeSealed: true`。这类纯函数不另查 `reason`。
 - （`§3.2-6`）**明说才能看**：读取函数接受 `includeSealed: true`，**必须同时给 `reason`**（非空字符串，写明用途，比如 `'backup'`、
   `'internal:erase'`、`'cli:read --sealed'`），否则抛错（`code: 'SEALED_REASON_REQUIRED'`）。`includeSealed` **只认布尔值**：
-  字符串 `'false'`、`1`、对象、`null` 一律抛 `SEALED_FLAG_INVALID`（吃行输入的纯函数同一判断）。给了就是全量视图：
+  字符串 `'false'`、`1`、对象、`null` 一律抛 `SEALED_FLAG_INVALID`（吃行输入的纯函数同一判断）。按要求开启后就是全量视图：
   封存行照样返回、带 `sealed` 对象，引用不剥，按时间回看用当时的封存口径（§2.3-4）。备份、导出、撤回、迁移、完整性检查这类
   要看全量的内部调用都走这条路。
-  支持全量视图的是：`loadAll`、`iterate`、`page`、`currentView`、`readTimeline`、`recall`、`renderBook`、`changedSince`、`audit.readRecord` / `audit.recall`、
+  支持全量视图的是：`loadAll`、`iterate`、`page`、`currentView`、`readTimeline`、`recall`（`ranker: 'verified'` 不支持全量，也不支持 `graphExpand`）、`renderBook`、`changedSince`、`audit.readRecord` / `audit.recall`、
   `pendingLegacyEvents`、`unfinishedEvents.readAll` / `latestByExp` / `countByExp`、`linkEvents.readAll` / `linksByExp`、
-  `laterEvents.list`、`recallEvents.list`、`factKey` 的读取函数。**例外**（不能这样恢复旧行为）：`explainRecall`、`recallWithCandidates`、
+  `laterEvents.list` / `readAll` / `groupByExp`、`recallEvents.list` / `readAll` / `countByExp`、`factKey` 的读取函数。**例外**（不能这样恢复旧行为）：`explainRecall`、`recallWithCandidates`、
   `renderHitsForContext`、`injection.surface` 这些只读 / 上下文视图拒绝 `includeSealed: true`；MCP 工具没有读取封存内容的选项；
-  `readTimeline` 的 `sealedHidden` 只在全量视图里给，含义是全量视图里按那一刻口径封存着的条数，不再是「默认视图挡掉了几条」。
+  `readTimeline` 的 `sealedHidden` 只在不指定 `id` 的全量视图里给，含义是全量视图里按那一刻口径封存着的条数（按 `from`、`to`、`limit` 筛选之前统计），不再是「默认视图挡掉了几条」。
 - （`§3.2-7`）**读不出封存状态就报错**：封存日志有坏行时，§3.2-5 列的默认读取口一律抛 `SEAL_EVENTS_CORRUPT`，不照常输出
   （包括未完事项、联想、关联事实；空库、回看到第一条之前的空结果也一样，没有空结果例外）。经历文件有坏行时认不全经历的身份，
-  事件、事实、后记、想起记录的默认读取也拒绝（抛 `EXPERIENCE_CORRUPT`），写前查相近整次不比。封存事件的 `id` 必须是前后没有空白的非空字符串，
+  事件、事实、后记、想起记录的默认读取也拒绝（抛 `EXPERIENCE_CORRUPT`），写前查相近整次不比。封存事件的 `id` 必须是合法经历键（§3.2-5），
   否则算坏行；写入口（`buildRow` / `decide` / `appendRow`）用同一条判据拒收。用户显式的读取（命令行、MCP、本机服务，含 `limit: 0`、
   空查询、已经醒来过、线索旁路这些业务性的提前返回）先确认封存状态，再决定返回什么，不报成功的空结果。
   **明确例外**：自动醒来块（`buildWakingBlock` 不带 `strict`）读不出来时保持空白，但把错误交给 `onError`，上层看得出空白是因为坏行；
   命令行 `waking` 和 MCP `memory_waking` 是显式读取，传 `strict: true`，照实报错。
 - （`§3.2-3`）**坏行**：默认 **fail closed**（宁可报错，不把该藏的露出来）。`allowCorrupt` / `allowSealCorrupt` 是给备份/计数用的后门，**宿主不得用它做展示**。
-- （`§3.2-4`）**后端**（阶段 1 起，可选）：`backend: 'file'`（默认，不传就是它）或 `'sqlite'`。同一份数据上两者结果逐条相等；`recall` / `currentView` 同样接受这个参数。sqlite 拿不到、目录没迁移、迁移后 JSONL 又变过，都**抛错**，不静默退回 file，也不当成空。
+- （`§3.2-4`）**后端**（阶段 1 起，可选）：`backend: 'file'`（默认，不传就是它）或 `'sqlite'`。同一份数据上两者结果逐条相等；`recall` / `currentView` 同样接受这个参数。SQLite 不可用、已有源数据却没迁移、登记的 JSONL 文件版本变过，都**抛错**，不静默退回 file，也不当成空。能用 SQLite 但没有 `memory.sqlite` 时，经历和六类事件的七个 JSONL 源文件只要有一个非空，就抛 `STORAGE_NOT_MIGRATED`。七个都为空或不存在时，`loadAll` 返回 `[]`。目录里有 `memory.sqlite` 时，默认文件读取也核对封存历史。核不清报 `STORAGE_SEAL_UNVERIFIABLE`，库里多出封存历史或两边分叉报 `STORAGE_SEAL_DIVERGED`。
 
 ### 3.3 召回 `recall(dir, query, opts) → hits`
 
-- （`§3.3-1`）**返回**：命中记录（含 `id`），可按 `limit` 截断。
+- （`§3.3-1`）**返回**：命中记录（含 `id`），可按 `limit` 截断（默认 3）。
 - （`§3.3-2`）**可重复性**：同一份数据、同一个查询、同一组参数 → 同样的结果顺序。排序不稳定视为 bug。
 
 ### 3.4 封存 `setSealed(dir, { id, sealed, note }) → { ok, ... }`
 
-- （`§3.4-1`）**成功**：`{ ok: true, id, sealed, at, noop }`。
+- （`§3.4-1`）**成功**：`id` 必填，`sealed` 用布尔值，默认 `true`（字符串 `'false'` 会被当成封存），`note` 默认空、上限 200 个 UTF-16 码元。实际追加返回 `{ ok: true, id, sealed, at, noop: false }`；空操作没有 `at`。`dryRun: true` 只预览，回执带 `dryRun: true`，也没有 `at`。SQLite 双写只写成文件时返回 `{ ok: true, storeStale: true }`。
 - （`§3.4-2`）重复封存是 `noop: true`，**不报错**。「重复」指当前 id 上最后一个动作已经是封存；只靠旧 id 或行内旧式标记挡着的，再封存会在当前 id 上追加一条（§3.2-5）。
-- （`§3.4-3`）**失败**：`{ ok: false, error }`，**不抛异常**（唯一例外是磁盘错误）。
+- （`§3.4-3`）**失败**：目标不存在、校验失败或锁超时等返回 `{ ok: false, code, error }`。后端选项在此之前校验，第三个参数中非法的 `backend` 或 `dualWrite: false` 会抛错，后者的 `code` 是 `DUAL_WRITE_REMOVED`。
 - （`§3.4-4`）封存**不删除**任何东西。
 
-### 3.5 改主意 `reviseExperience(dir, input) → 事件`
+### 3.5 改主意 `reviseExperience(dir, input) → 回执`
 
-- （`§3.5-1`）只追加一条 `later` 事件；`then` 一个字都不动。
+- （`§3.5-1`）`id` 和非空 `thought` 必填。成功返回 `{ ok: true, id, at }`，有感觉词时另带 `feeling`。SQLite 双写只写成文件时返回 `{ ok: true, storeStale: true }`。只追加一条 `later` 事件；`then` 一个字都不动。
 - （`§3.5-2`）目标 id 不存在时**明确报错**（返回 `{ ok: false, error }`，消息里说找不到），不留"谁也看不见的后记"。
 
-### 3.6 导出 `book(dir, {...})` / `archive(dir, ...)` / `exportMemory(dir, {...})`
+### 3.6 导出 `book.renderBook(dir, {...})` / `archive.exportArchive(dir, outDir)` / `exportMemory(dir, {...})`
 
 - （`§3.6-1`）导出是**只读**的；不得因为导出而修改任何数据文件。
 - （`§3.6-2`）**展示型**导出（`book` / 回顾）必须尊重封存：默认不把封存正文写进导出物。
-- （`§3.6-3`）**数据导出 `exportMemory` 是整份数据口径**（0.26 起）：封存内容默认也导出，只打 `sealed: true` 标记、不带封存理由；`includeSealed: false` 时完全排除。展示型导出（`book` / 回顾）仍按上一条默认不写封存正文。见[擦除与审计](erase-audit-zh.md)。
+- （`§3.6-3`）**数据导出 `exportMemory` 返回经历视图的 JSONL 字符串**（0.26 起）：封存内容默认也导出，只打 `sealed: true` 标记、不带封存理由；`includeSealed: false` 时完全排除。已撤回的残留行两种情况下都不导出。展示型导出（`book` / 回顾）仍按上一条默认不写封存正文。见[擦除与审计](https://github.com/firefly1office/then-later/blob/main/docs/erase-audit-zh.md)。
 
 ## 四、错误契约
 
 | 场景 | 形状 | 条款 |
 | --- | --- | --- |
-| 写入参数非法 | **抛错**（`Error`，消息里带字段名与上限） | §4-1 |
+| `addExperience` 输入非法 | **抛错**（`Error`，超长时报字段名与上限） | §4-1 |
 | 封存 / 解封目标不存在 | **返回** `{ ok: false, error }` | §4-2 |
 | 写函数用旧 id、id 不合法（返回 `{ ok: false }` 的那些） | 返回里带 `code`：找不到 `EXPERIENCE_NOT_FOUND`、几条共用 `EXPERIENCE_AMBIGUOUS`、键不合法 `INVALID_EXPERIENCE_KEY` | §4-2 |
 | 撤回拿不准（旧 id、有共用旧 id、坏行、核不上墓碑、库里归属冲突） | **抛错**，带 `code`（`ERASE_NEEDS_CURRENT_ID`、`ERASE_SHARED_ALIAS`、`ERASE_*_CORRUPT`、`ERASE_RETIRED_UNVERIFIED`、`ERASE_IMPORT_INTERRUPTED` 等），一个字节都不改 | §4-2 |
 | 导入拿不准（墓碑证明不了、会放出看不见的、坏事实行） | **抛错**，带 `code`（`IMPORT_TOMBSTONE_UNCERTAIN`、`IMPORT_WOULD_UNSEAL`、`IMPORT_FACTS_CORRUPT`）和条数，目标目录不动 | §4-2 |
+| `archive.importArchive` 覆盖非空目录 | 须传 `force: true`。即使如此，覆盖会丢记录时仍抛 `IMPORT_WOULD_LOSE`，带 `count` 和 `newest`，除非明确接受丢失并传 `dropNewer: true` | §4-2 |
 | 墓碑有坏行 | 默认读取**抛错** `TOMBSTONES_CORRUPT` | §4-3 |
 | 读不出来（坏行、权限） | **抛错**，绝不返回空数组冒充"没有" | §4-3 |
 | 并发写 | v1 **不承诺**并发安全；单写者假设见第六节 | §4-4〔非承诺〕 |
@@ -239,16 +242,16 @@
 
 ## 六、明确不承诺（v1）
 
-- （`§6-1`〔非承诺〕）**单条物理删除自 0.26 起提供**（`erase`，见[擦除与审计](erase-audit-zh.md)）；**备份 / 快照里的历史副本不追溯**。整库删除仍是 `purge`。
-- （`§6-2`〔非承诺〕）**不承诺多写者**：同一目录多进程并发写会导致丢行；需要并发请在外层串行化。
+- （`§6-1`〔非承诺〕）**单条物理删除自 0.26 起提供**（`erase`，见[擦除与审计](https://github.com/firefly1office/then-later/blob/main/docs/erase-audit-zh.md)）；**备份 / 快照里的历史副本不追溯**。整库删除仍是 `purge`。
+- （`§6-2`〔非承诺〕）**不承诺多写者**：同一目录多进程并发写可能导致丢行；需要并发请在外层串行化。
 - （`§6-3`〔非承诺〕）**不承诺明文存储之外的加密**：数据是明文 JSONL，磁盘加密由宿主负责。
 - （`§6-4`〔非承诺〕）**不承诺可用性 / SLA**：这是库，不是服务。
-- （`§6-5`〔非承诺〕）**不承诺向量检索**：v1 是字面 + 结构检索；语义检索在路线里（阶段 2）。
+- （`§6-5`〔非承诺〕）**不承诺向量检索**：v1 是字面 + 结构检索；向量检索属于可选实验接口。
 
 ## 七、给宿主的责任边界
 
 （`§7-1`〔非承诺〕）下表是**约定**，不是可断言行为：它说的是"出了问题该找谁"，不是"库会做什么"。
-完整版（含"不许宿主做的四件事"与出事后的算账）见 [`host-boundary-zh.md`](host-boundary-zh.md)。
+完整版（含"不许宿主做的四件事"与出事后的算账）见 [`host-boundary-zh.md`](https://github.com/firefly1office/then-later/blob/main/docs/host-boundary-zh.md)。
 
 | 宿主要负责 | 库负责 |
 | --- | --- |
@@ -328,7 +331,7 @@
 | §6-2 | 非承诺 | 同上：不提供多写者保证 |
 | §6-3 | 非承诺 | 同上：不做加密 |
 | §6-4 | 非承诺 | 同上：不承诺 SLA |
-| §6-5 | 非承诺 | 同上：v1 不做语义检索 |
+| §6-5 | 非承诺 | 同上：语义检索不在稳定面内 |
 | §7-1 | 非承诺 | 责任划分是约定，不是可断言行为（详表见 host-boundary-zh.md） |
 
 ---
@@ -348,15 +351,15 @@
      `exportMemory` 都不写它。1.0 把这两层写明白并补了断言（§2.3-2）。**实现零改动**，宿主看得到的
      行为一条没变——变的只是这一句说得够不够准；
   4. 其余条款**一条未删、未改语义**；第六节五条「不承诺」一字未动；第五节新增的是〔流程〕标注，不是新约束。
-- **0.43（未发布）：契约升级——封存默认就挡**（设计方决定）：
+- **0.43.0：契约升级——封存默认就挡**（设计方决定）：
   1. §3.2-2「过滤是调用方的事」并入新条款 §3.2-5「默认过滤」：读取口默认就看不到现在封存着的经历，指向它的引用、联想、
      属于它的事件一并去掉，不留占位；判断只在一处（`lib/visibility.js`）；
   2. 新增 §3.2-6「明说才能看」：`includeSealed: true` 必须带非空 `reason`，否则抛 `SEALED_REASON_REQUIRED`；给了就是以前的全量视图；
   3. 新增 §3.2-7：封存日志坏行时默认读取口（含未完事项、联想、关联事实）一律抛 `SEAL_EVENTS_CORRUPT`；
   4. §2.3-1「口径 A（按当时的封存状态）」并入新条款 §2.3-4「封存按现在算」，翻回那天也不给现在封存着的；
   5. 这一版改了 §2.3 的 as-of 口径。§5-2「as-of 口径任何版本都不改」的措辞同步改成写明一个有意的例外：封存按现在算，
-     不走 v2；旧行为整体保留在全量视图（§3.2-6）里，宿主想要旧行为就显式传 `includeSealed` + `reason`。迁移办法见 CHANGELOG 未发布段；
-  6. 默认视图不给「封存了几条」：`readTimeline` 的 `sealedHidden`、书里「有 N 件她封存了的事没有收进来」默认都没有了，只有全量视图才给（§3.2-5）；
+     不走 v2；旧行为整体保留在全量视图（§3.2-6）里，宿主想要旧行为就显式传 `includeSealed` + `reason`。迁移办法见 CHANGELOG 0.43.0 段；
+  6. 默认视图不给「封存了几条」：`readTimeline` 的 `sealedHidden`、书里「有 N 件她封存了的事没有收进来」默认都没有了。`sealedHidden` 只在不指定 `id` 的全量视图里给，书的全量视图收进封存条目，不报漏收件数（§3.2-5、§3.2-6）；
   7. 第 1 轮审稿后补的口径（都写进 §3.2-5 / §3.2-6 / §3.2-7）：隐藏身份按完整身份认（当前 id、旧 id、行内旧式标记）；先剥引用再做时间裁剪；
      `includeSealed` 只认布尔值；空结果也要先确认封存状态；封存事件 id 必须是规范的字符串；显式读取报错、自动醒来块是明确例外；
      列出支持全量视图的接口和不支持的例外；
@@ -364,5 +367,5 @@
      经历文件有坏行时事件、事实的默认读取也拒绝；原始存储接口（后记、想起记录）默认走默认视图；写入口拒收不规范的封存 id；
      面向模型的写入口不在回执里交出封存经历的当前 id；显式读取在业务性提前返回之前确认封存状态。
   9. 统一身份 ①（取代第 8 条里「封存状态按完整身份重放」那一句）：旧 id 分强、弱、死三类，**旧 id 只能挡、不能放**，
-     只有当前 id 上的动作能放出一条经历；撤回过的（retired）一律看不见；经历键必须是合法经历键；撤回只认当前 id、
+     只有当前 id 上的动作能放出一条经历；撤回过的（retired）默认看不见；经历键必须是合法经历键；撤回只认当前 id、
      有共用旧 id 的不撤；导入只剔能证明的、证明不了就拒绝。条文见 §3.2-5、§3.4-2、第四节。

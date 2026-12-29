@@ -4,13 +4,15 @@
 
 This library used to be called whale-memory. It is now **then-later**: *then* is what was said at the time, *later* is what came to mind afterwards. Only the name has changed.
 
-## Upgrading from SQLite in 0.42
+## Upgrading and rolling back
 
-**Stop all old processes first.** Never let 0.42 and the new version write to the same SQLite database at the same time. Once writing has stopped, save a copy of the entire memory directory, including the database, side files, tombstones and audit log.
+**Before upgrading, stop all older programs using this memory. Never let old and new versions write together.** In one process, a 0.30.0 append was lost during a 0.50.1 withdrawal even though both reported success.
+Going back before 0.13 (tested on 0.1.0 and 0.12.0) makes sealed text searchable. Always restore with the new version. Overwriting with 0.20.0 restored withdrawn and sealed text.
+If you used SQLite-only writes (tested on 0.30.0, 0.40.0 and 0.42.0), copy the entire memory directory, including the database, side files, tombstones and audit log. Follow the three steps below before upgrading.
 
-If you used `dualWrite: false`, some records and events may exist only in SQLite. Reading the files directly in the new version can miss them or fail if seal histories differ. Export to files with **0.42** first. The regular `export` command packages existing files without filling in missing rows. The experience view from `exportMemory` omits details such as seal notes.
+If you used `dualWrite: false`, some records and events may exist only in SQLite. Reading the files directly in the new version can miss them or fail if seal histories differ. Export to files with the version that wrote the database first. The regular `export` command packages existing files without filling in missing rows. The experience view from `exportMemory` omits details such as seal notes.
 
-On the copy, call `readSnapshot(memoryDir)` from `packages/core/lib/sqlite-store.js` in the 0.42.0 source tree. This is an internal function. The following procedure recovered the records and all six event types in a test library.
+On the copy, call `readSnapshot(memoryDir)` from `packages/core/lib/sqlite-store.js` in that version’s source tree. This is an internal function. Check the records and all six event types.
 
 1. Check that `records.bad` and every `events[kind].bad` are zero. If reading fails, rows are invalid or the files also received independent writes, stop and compare the copies before replacing anything.
 2. In a separate empty directory, write `records.rows` to `self-experience.jsonl`. For each kind in `KIND_NAMES`, write `events[kind].rows` to `EVENT_KINDS[kind].file`. Preserve the order and write one UTF-8 JSON object per line with a trailing newline.
@@ -18,17 +20,17 @@ On the copy, call `readSnapshot(memoryDir)` from `packages/core/lib/sqlite-store
 
 ## Other upgrades
 
-Upgrade as usual. All of this still works:
+The rename itself requires no data migration.
 
 | What you use | After the upgrade |
 | --- | --- |
-| The packages `whale-memory-core` and `whale-memory-mcp` | Still published with every new version. They are a thin layer now; then-later does the work |
+| The packages `whale-memory-core` and `whale-memory-mcp` | They are a thin layer now; then-later does the work |
 | `import … from 'whale-memory-core'` in your code | You get the very same objects that then-later exports |
 | The commands `whale-memory`, `whale-memory-mcp`, `whale-memory-serve`, `whale-demo` | They still run. Where help or an error message says `then-later`, keep typing `whale-memory` |
 | An MCP config that names the package or a file path | Still starts |
 | Environment variables that start with `WHALE_` | Still count |
-| Stored memories, by default in `~/.whale-memory/data` | Untouched, in the same place, still in use |
-| Backups you made | The new version restores them, and the old version restores new ones |
+| Stored memories, previously in `~/.whale-memory/data` | Without an explicit location, MCP follows the [directory selection rules](#where-the-memories-live) |
+| Backups you made | Restore with the new version to keep current withdrawals and seals. Versions up to 0.40.0 cannot read packages whose manifest was renamed to `whale-memory-export.json` |
 | The tutorial's `my-ai.mjs`, and `whale_memory` in Python | Still work |
 
 The old repository address redirects to the new one.
@@ -90,13 +92,13 @@ These only know the old names, so leave them alone:
 
 If you use the new version together with one of those files, on the same memories, set both `WHALE_DATA_DIR` and `THEN_LATER_DATA_DIR`, to the same place.
 
-Take care with the data directory. If `THEN_LATER_DATA_DIR` and `WHALE_DATA_DIR` are both set and point to different places, the program stops and asks you to remove one, so that nothing is written to the wrong store.
+When choosing the data directory from the environment, if `THEN_LATER_DATA_DIR` and `WHALE_DATA_DIR` are both set and point to different places, the program stops and asks you to remove one, so that nothing is written to the wrong store.
 
 ### Where the memories live
 
-The library checks whether the disk can open the standard filename. On a case-insensitive disk, for example, `SELF-EXPERIENCE.JSONL` in the old directory counts as memory.
+Without an explicit directory or environment setting, MCP uses `./data` if `data/plugin-data/` exists in the working directory. Otherwise, it prefers a home location with a nonempty memory file. The library checks whether the disk can open the standard filename. On a case-insensitive disk, for example, `SELF-EXPERIENCE.JSONL` in the old directory counts as memory.
 
-There is no need to move them. If you do want them in the new default place, `~/.then-later/data`, follow [Moving](storage-files.md#moving): stop every program that uses them, copy the whole `data` folder over, and start again. When both places hold memories, the new one is used, and the MCP server says at startup that the old one is not.
+There is no need to move them. If you do want them in the new default place, `~/.then-later/data`, follow [Moving](storage-files.md#moving): stop every program that uses them, copy the whole `data` folder over, and start again. When choosing between these two home locations, if both hold memories, the new one is used, and the MCP server says at startup that the old one is not.
 
 Before you move, upgrade every program that uses them. One that has not been upgraded does not know the new place and keeps writing to the old one.
 
@@ -106,7 +108,7 @@ Touch only the `data` folder. Do not delete all of `~/.whale-memory`: the desk, 
 
 ### Python, Docker, a cloned repository
 
-- **Python**: `whale_memory.WhaleMemory` becomes `then_later.ThenLater`, and `whale_memory_http.WhaleMemoryHTTP` becomes `then_later_http.ThenLaterHTTP`. The two error classes follow the same pattern: `WhaleMemoryError` becomes `ThenLaterError`.
+- **Python**: `whale_memory.WhaleMemory` becomes `then_later.ThenLater`, and `whale_memory_http.WhaleMemoryHTTP` becomes `then_later_http.ThenLaterHTTP`. Replace `WhaleMemoryError` with `ThenLaterError` and `WhaleMemoryHTTPError` with `ThenLaterHTTPError`. When copying a current compatibility module, include the corresponding `then_later*.py` file.
 - **Docker**: name the image as you like, but keep the volume name you already have after `-v`. Your memories are in that volume, and a new name means an empty one.
 - **A cloned repository**: run `git remote set-url origin https://github.com/firefly1office/then-later.git`. Pulling also works if you leave it.
 

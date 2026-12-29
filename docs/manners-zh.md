@@ -1,5 +1,7 @@
 # 知道不等于说（manners）
 
+[English](en/manners.md) · [中文](manners-zh.md)
+
 > 实验层入口（见包里的 `api-tiers.json`）：`/manners` 可能在小版本里改名或改参数，用的话请锁定版本。
 
 角色记得的事，不一定都能说。`manners` 只管出口：在这个场合，这件事能原话说、只说个大概，还是这次不提。
@@ -34,7 +36,7 @@ const d = decideManners({
 // d = { mode: 'paraphrase', reason: 'third-party-private-in-owner-dm' }
 
 renderMannersHint(d)               // '这次只说个大概：不引原话、不点具体细节。'
-renderMannersHint(d, { lang: 'en' })
+renderMannersHint(d, { lang: 'en' })     // 'Keep this one general: no quotes, no specifics.'
 
 // 关闭时
 const off = decideManners()        // { mode: 'say', reason: 'disabled', off: true }
@@ -76,14 +78,15 @@ renderMannersHint(off)             // ''
 | `sensitivity` | `normal` / `private` / `secret` | `normal` | 当 `secret` |
 | `source` | `owner-said` / `other-said` / `herself` / `unknown` | `herself` | 当 `unknown` |
 
-认不出的取值一律按最严处理。返回值是 `{ mode, reason, off? }`，`off: true` 表示因为没打开而放行。
+认不出的标签按上表回退。敏感度为 `normal` 时，不会仅因来源不明就拦下。返回值是 `{ mode, reason, off? }`，`off: true` 表示因为没打开而放行。
+`renderMannersHint` 的 `lang` 只接受 `zh` / `en`，默认 `zh`；传入非 `en` 值时返回中文。传入未知 `mode` 时按 `withhold` 渲染。
 
 ## 局限与注意
 
 1. 库不判断哪句话敏感，也不自动识别敏感词；标签由你的宿主给。加一层自动识别只会变成另一套会出错的判断。
 2. 同一条记忆在不同场合可能有不同敏感度，要按**当前场合**传值，不要缓存第一次的判断。
 3. 「说个大概」不是脱敏器：它只约束模型不要引原话、不点细节。数字、密钥这类要真正脱敏的内容，用 `conversation-privacy` 那一层。
-4. 出口只有三种。没有「礼貌模式」，`withhold` 也不等于编一个理由。
+4. 出口只有三种。没有「礼貌模式」，`withhold` 也不等于编一个理由。返回值是给宿主和模型的提示，不会强制拦截模型输出。
 5. 打开它会改变角色的表达。如果你的角色有自己的设定或承诺，上线前先对一遍。
 
 ## 致谢

@@ -1,10 +1,12 @@
 # 哪些是机制保证的，哪些要你自己守
 
+[English](en/discipline.md) · [中文](discipline-zh.md)
+
 then-later 里的各条规矩，有的有测试守着，有的只有评测，有的机制完全管不到。这一页按"能不能被机制检查"分三档，让你知道什么可以当保证用，什么要你在自己的产品里补上。
 
 三档的意思：
 
-- **可数**：有测试、断言或工具守着，坏了测试会红，或者 `doctor` 会报。可以当保证。
+- **可数**：有测试、断言或工具检查。它们能发现列出的回归，不等于对所有输入或所有宿主行为作形式化保证。
 - **半可数**：有信号、有阈值、有评测，但样本有限、判据软。只能抽查，不要当保证。
 - **不可数**：机制完全管不到，只能靠你自己的约定。不要对用户承诺。
 
@@ -12,23 +14,23 @@ then-later 里的各条规矩，有的有测试守着，有的只有评测，有
 
 | 规矩 | 机制在哪 |
 | --- | --- |
-| 记录的 `then` 一个字都不会被改 | 写路径只追加（`self-experience.js`）；契约测试 `tests/contract-v1.test.mjs`；`doctor` 检查写入、后记、召回链路 |
-| 没有记录就说没有，不编 | 防编造覆盖率闸（`detail-recall.js` / `injection.js`）；`tools/fabrication-watch.mjs` |
-| 封存的内容不会出现在展示型导出里 | `book` / `recap` 的封存过滤；`tests/book-as-of-seal.test.mjs` |
+| 经库的写路径追加 `then` 记录时，不改写已有记录 | 写路径只追加（`self-experience.js`）；契约测试 `tests/contract-v1.test.mjs`；`doctor` 盘点记录和事件文件并报告坏行 |
+| 细节查询没有匹配记录时返回 `unmatched` 和 `value: null`。这里只检查检索结果，管不到模型怎么说 | `detail-recall.js` 和 `tests/detail-recall.test.mjs` |
+| `book` 和 `recap` 的默认视图排除封存内容。`book` 全量视图（`includeSealed: true` 并提供 `reason`）可包含封存内容 | `book` / `recap` 的封存过滤；`tests/book-as-of-seal.test.mjs` |
 | 整条撤回会留墓碑，且墓碑不含正文 | `erase.js` + `tombstones.js`；`tests/erase-audit-*.test.mjs`；`doctor` 核对墓碑与封存事件 |
-| 没说出口的抽屉永不自动注入 | `unsaid.js` 与注入路径隔离；`tests/unsaid-backup.test.mjs` |
-| 想象的抽屉永不自动注入，每行带 `imagined: true`，写不成经历 | `imagined.js` 与读路径隔离（监视实际打开、金丝雀、静态扫描）；`tests/imagined.test.mjs`、`tests/imagined-isolation.test.mjs` |
-| 新增能力默认关：不传参数时行为与不加它完全一样 | 每个新模块的"默认关"测试 |
-| 读到坏行时 fail closed，不当成"没有" | 事件文件读路径；`jsonl-fuzz`、`experience-corrupt` 等测试 |
+| 没说出口的抽屉在受测读路径中不自动注入 | `unsaid.js` 与注入路径隔离；`tests/unsaid-backup.test.mjs` |
+| 想象记录在受测的读路径中不自动注入；想象记录带 `imagined: true`，不能作为经历写入 | `imagined.js` 与读路径隔离（监视实际打开、金丝雀、静态扫描）；`tests/imagined.test.mjs`、`tests/imagined-isolation.test.mjs` |
+| 按功能核对默认值，例如 `manners` 默认关闭 | `manners.js` 和 `tests/manners.test.mjs` |
+| 受测读路径遇到经历或封存数据损坏时默认报错，不当成"没有" | `tests/jsonl-fuzz.test.mjs`、`tests/experience-corrupt.test.mjs` |
 
 ## 半可数：有门槛，但要抽查
 
 | 规矩 | 机制在哪 | 为什么只是半可数 |
 | --- | --- | --- |
-| 召回要召得回、别乱召 | `tools/eval-v2.mjs` 的评测与门槛（召回率 / MRR / 防编造覆盖率） | 语料是项目自己写的，真实对话分布不同；数字只说明"没退化" |
+| 召回要召得回、别乱召 | `tools/eval-v2.mjs` 的评测与门槛（recall@10 / MRR / 负例误召回率） | 语料是项目自己写的，真实对话分布不同；数字只说明"没退化" |
 | 知道不等于说（分寸） | `manners.js` 的判据，见 [分寸](manners-zh.md) | 判据是人定的；该不该说要靠逐例复核 |
 | 夜间整理只追加事件，不原地改记录 | 整理工具默认 dry-run，并比对"记录逐字节不变" | 比对挡得住改正文，挡不住"归并得对不对" |
-| 主动提起要控频（同一标题连贴次数有上限、间隔至少 2 轮） | 线索表与注入前的门，见 [线索表](cue-table-zh.md) | 门槛是估计值；真人的耐心没有测试可测 |
+| 线索提醒要传入并跨轮保留 `cueGate` 才限频。默认同一键最多连贴 3 次，两次的轮次编号至少相差 2 | 线索表与注入前的门，见 [线索表](cue-table-zh.md) | 门槛是估计值；真人的耐心没有测试可测 |
 
 ## 不可数：只能靠你自己
 
@@ -44,7 +46,7 @@ then-later 里的各条规矩，有的有测试守着，有的只有评测，有
 ## 怎么用这一页
 
 - 给你的功能归档：可数的就补测试；半可数的就补评测和阈值，并写明样本；不可数的写进你自己的"靠自律"清单，不要在文档里写成承诺。
-- 对用户或读者，只把**可数**的说成"保证"；半可数说"有评测、有门槛"；不可数说"靠约定"。
+- 对用户或读者，说明测试实际覆盖的行为；半可数说"有评测、有门槛"；不可数说"靠约定"。不要把测试覆盖扩大成无条件保证。
 - "机制在哪"一栏必须是真能跑起来的东西，不是愿望。
 
 三档写法借鉴自 [借鉴与致谢](attribution-zh.md) 里提到的项目。这页清单的原稿（含内部数字）见 [报告](reports/discipline-zh.md)。

@@ -1,8 +1,10 @@
 # 借鉴与致谢
 
-then-later 参考过下面几个同类项目。按来源列出：我们借鉴了什么、落在哪里、许可证是什么。
+[English](en/attribution.md) · 中文（本页）
 
-原则：只借鉴**思路与接口设计**。除 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) 登记的移植外，都是自己写的。移植来的代码在那里写明来源、附上许可全文；装进 npm 包的两个文件，文件头也带着同样的声明。
+then-later 参考过下面几个同类项目。按来源列出借鉴内容、落点和项目记录的许可证。
+
+原则：只借鉴**思路与接口设计**。除 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) 登记的移植外，都是自己写的。移植来的代码在那里写明来源、附上许可全文；核心 npm 包里的 `audit.js` 和 `evidence-windows.js` 文件头也带着相应的许可声明。
 
 | 来源 | 许可证 | 借鉴方式 |
 | --- | --- | --- |
@@ -32,7 +34,7 @@ then-later 参考过下面几个同类项目。按来源列出：我们借鉴了
 ## [Yuuyuko-uu/dsh-fish-memory](https://github.com/Yuuyuko-uu/dsh-fish-memory)
 
 - 许可证是自定义条款，所以只学设计，一行代码都没有拷进来。
-- 借鉴：**事实键（对象.方面）**：同一个键只留最新，旧的标成已被取代、不再被想起，但东西留着，能撤销。粒度比"整条封存"细。
+- 借鉴：**事实键（对象.方面）**：每个键以最后写入的值为准，旧值在历史里标为已被取代。要恢复旧值就再写一次，没有单独的撤销接口。取代事实不会让原经历退出召回。粒度比"整条封存"细。
 - 落点：`packages/core/lib/fact-key.js`、[事实键](fact-key-zh.md)（默认关，只做数据层，不进召回）。
 
 ## [Yuuyuko-uu/dsh-xingxi](https://github.com/Yuuyuko-uu/dsh-xingxi)（星晞）
@@ -40,17 +42,17 @@ then-later 参考过下面几个同类项目。按来源列出：我们借鉴了
 - 许可证是自定义条款，所以只学设计，一行代码都没有拷进来。
 - 借鉴：**把整理好的记忆档案连成一张看得见的星图**：经历是节点，关系是连线，被想起越多越醒目；以及"记忆的形状本身值得被看一眼"这个产品判断。
 - 落点：`tools/star-map.mjs`（只读工具，不进读写路径）。
-- 数据来自本仓库自己的 `loadAll`、`then.refs`、`link-events`、`recall-events`；聚类、摆位、渲染都是自写的，生成的 HTML 不带任何外链。
+- 数据来自本仓库自己的 `loadAll`、`then.refs`、`link-events`、`recall-events`；聚类、摆位、渲染都是自写的，生成的 HTML 不加载外部资源，原文里的网址只显示为文字。
 
 ## [Lingximo/Lysmor](https://github.com/Lingximo/Lysmor)
 
-- 许可证是 AGPL-3.0，具传染性：抄代码会要求整个项目改用 AGPL。所以只采用不受版权保护的设计思路。
+- 项目记录的许可证是 AGPL-3.0。这里只借鉴设计思路。
 - 借鉴：重要度衰减（被访问过衰减更慢、高重要度受保护）、钉住（pinned）、图扩展召回、**记忆星图**（把经历与联想摊成一张图看关系）、灾后复活（整包备份 + 换机恢复）的概念。
-- 落点：图扩展召回在 [图扩展](graph-expand-zh.md)；记忆星图在 `tools/star-map.mjs`；整包备份与恢复对应 `archive.importArchive`；夜间整理见 [夜间整理](nightly-consolidate-zh.md)。衰减与钉住还没有合入。
+- 落点：图扩展召回在 [图扩展](graph-expand-zh.md)；记忆星图在 `tools/star-map.mjs`；整包备份用 `archive.exportArchive`，恢复用 `archive.importArchive`；夜间整理见 [夜间整理](nightly-consolidate-zh.md)。衰减与钉住还没有合入。
 - 未复制任何源代码。
 
 ## 关于"借鉴"的边界
 
 - 只借鉴思路与接口设计，实现自写，并跑本项目的契约测试与评测闸门；
-- 每个落点都在 `CHANGELOG` 里写明来源与许可证；
+- 来源与许可证见本页和 [第三方声明](../THIRD_PARTY_NOTICES.md)，`CHANGELOG.md` 只记录了其中一部分；
 - 没有第三方代码或设计引入的功能，不在这里凑名单。
