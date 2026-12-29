@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { appendLine } from './append-line.js'
-import { withFileLock } from './file-lock.js'
+import { withFileLock, writeFileAtomic } from './file-lock.js'
 
 const DIR = 'prompt-overlay'
 const ACTIVE = 'prompt-overlay.md'
@@ -27,12 +27,6 @@ function clean(text) {
     .replace(/\r\n?/g, '\n')
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u200b-\u200f\u2028\u2029]/g, '')
     .trim()
-}
-
-function atomicWrite(file, body) {
-  const tmp = file + '.tmp-' + process.pid + '-' + Math.random().toString(36).slice(2, 8)
-  fs.writeFileSync(tmp, body, 'utf8')
-  fs.renameSync(tmp, file)
 }
 
 export function load(dataDir) {
@@ -59,8 +53,8 @@ export function save(dataDir, text, reason = '', opts = {}) {
         stamp = baseStamp + '-' + n
         n += 1
       }
-      atomicWrite(path.join(d, VERSIONS, stamp + '.md'), body)
-      atomicWrite(path.join(d, ACTIVE), body)
+      writeFileAtomic(path.join(d, VERSIONS, stamp + '.md'), body)
+      writeFileAtomic(path.join(d, ACTIVE), body)
       appendLine(path.join(d, 'history.jsonl'), {
         at: new Date().toISOString(),
         chars: body.length,

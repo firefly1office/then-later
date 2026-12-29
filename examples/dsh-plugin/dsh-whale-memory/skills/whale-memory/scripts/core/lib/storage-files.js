@@ -68,7 +68,7 @@ const PID = '[1-9][0-9]*'
 const STALE = new RegExp('^(.+)[.]stale-' + PID + '-' + UUID + '$')
 // 原子写的临时文件：target + '.tmp-' + pid + '-' + randomUUID()（file-lock.js writeFileAtomic；erase、fact-store、想象抽屉的索引、refresh-vectors、tools/migrate-later-events.mjs 写回执用它）
 const TMP_UUID = new RegExp('^(.+)[.]tmp-' + PID + '-' + UUID + '$')
-const TMP_UUID_FILES = new Set(['self-experience.jsonl', 'later-events.jsonl', 'recall-events.jsonl', 'unfinished-events.jsonl',
+const TMP_UUID_FILES = new Set(['self-settings.json', 'waking-flags.json', 'self-experience.jsonl', 'later-events.jsonl', 'recall-events.jsonl', 'unfinished-events.jsonl',
   'link-events.jsonl', 'seal-events.jsonl', 'tombstones.jsonl', 'fact-events.jsonl', 'fact-cards.jsonl',
   'consolidate-events.jsonl', 'meaning-vectors.v1.jsonl', 'imagined-index.json', 'later-events-migration-receipt.json'])
 // 另一种临时文件：file + '.tmp-' + pid + '-' + Math.random().toString(36).slice(2, 8)，后缀 0 到 6 个小写字母数字
@@ -87,14 +87,17 @@ const RESIGN_BACKUP = new RegExp('^[.]memory[.]sqlite[.]resign-backup-' + TOOL_S
 // 补写封存日志前的旧日志：'seal-events.jsonl.backup-' + 同样的时间和 pid（tools/lib/seal-maintenance.mjs）
 const SEAL_BACKUP = new RegExp('^seal-events[.]jsonl[.]backup-' + TOOL_STAMP + '$')
 
+// 只提示常见的冲突命名，不据此读取、合并或删除文件。
+export const isConflictCopy = name => /^self-experience(?: \([0-9]+\)|-冲突(?:副本)?)[.]jsonl$/i.test(name)
+
 /**
- * 库不再读、里面却有完整正文的旧副本：重签前的库副本、迁移回滚挪开的文件。
+ * 库不读、可能仍有正文的副本：重签前的库副本、迁移回滚挪开的文件。
  * 撤回只改现役的文件，碰不到它们，所以撤回的回执和体检按这个判断点名。
  */
 export function isLeftoverCopy(name, type) {
   const n = String(name || '')
   // 提交后、改名前断电，临时库也可能已经有全部原文。共享索引不存数据页。
-  return type === 'file' && (RESIGN_BACKUP.test(n) || ROLLED_BACK.test(n) || (MIGRATING.test(n) && !n.endsWith('-shm')))
+  return type === 'file' && (isConflictCopy(n) || RESIGN_BACKUP.test(n) || ROLLED_BACK.test(n) || (MIGRATING.test(n) && !n.endsWith('-shm')))
 }
 
 // 名字 + 形状 → { category, what }；type 为 null 时只看名字（给文档和测试用）
@@ -159,15 +162,15 @@ export function skipInBackup(name, type) {
 // 子目录里库自己产生的锁和临时文件，按**完整的相对路径**认（不是按名字）：只有 self-prompt.js 会在子目录里写，
 //   · 锁：prompt-overlay/.lock（目录；过期改名成 prompt-overlay/.lock.stale-<pid>-<UUID>）
 //   · 临时文件：prompt-overlay/prompt-overlay.md.tmp-<pid>-<后缀>、prompt-overlay/versions/<快照名>.md.tmp-<pid>-<后缀>，
-//     后缀是 Math.random().toString(36).slice(2, 8)；快照名是 ISO 时间去掉 : 和 . 截到毫秒，重名时再加 -<序号>。
+//     后缀现在是 UUID，旧版本是最多六位的小写字母数字；快照名是 ISO 时间去掉 : 和 . 截到毫秒，重名时再加 -<序号>。
 // 别的路径（包括 prompt-overlay 里你自己建的子目录、你自己起的名字）一律不跳过。
-const B36 = '[0-9a-z]{0,6}'
+const PROMPT_SUFFIX = '(?:[0-9a-z]{0,6}|' + UUID + ')'
 const SNAPSHOT = '[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}-[0-9]{3}(?:-[0-9]+)?[.]md'
 const NESTED_RULES = [
   { type: 'dir', re: /^prompt-overlay[/][.]lock$/ },
   { type: 'dir', re: new RegExp('^prompt-overlay[/][.]lock[.]stale-' + PID + '-' + UUID + '$') },
-  { type: 'file', re: new RegExp('^prompt-overlay[/]prompt-overlay[.]md[.]tmp-' + PID + '-' + B36 + '$') },
-  { type: 'file', re: new RegExp('^prompt-overlay[/]versions[/]' + SNAPSHOT + '[.]tmp-' + PID + '-' + B36 + '$') }
+  { type: 'file', re: new RegExp('^prompt-overlay[/]prompt-overlay[.]md[.]tmp-' + PID + '-' + PROMPT_SUFFIX + '$') },
+  { type: 'file', re: new RegExp('^prompt-overlay[/]versions[/]' + SNAPSHOT + '[.]tmp-' + PID + '-' + PROMPT_SUFFIX + '$') }
 ]
 
 /** 子目录里的一个条目（relPath 是相对记忆目录、用 / 分隔的路径），备份时要不要跳过 */

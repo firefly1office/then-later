@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // 跑 tests/ 下所有 *.test.mjs；新加测试文件不用再改 CI 列表
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -21,5 +22,20 @@ console.log('测试文件：' + files.map((f) => path.basename(f)).join(', '))
 const env = { ...process.env }
 for (const name of Object.keys(env)) if (/^WHALE_/i.test(name) && name !== 'WHALE_ZH_BASELINE_WRITE') delete env[name]
 env.THEN_LATER_LANG = readEnv('LANG') || 'zh'
-const res = spawnSync(process.execPath, ['--test', ...files], { stdio: 'inherit', env })
-process.exit(res.status === null ? 1 : res.status)
+// 给桌面和别的程序留 2 GiB，每路预留 1.5 GiB（测试还可能自己起 CLI）。
+// 每批结束再量一次。保留 Node 的逐文件隔离，避免环境变量和模块缓存串到下一份。
+const cpuLimit = Math.max(1, Math.min(4, os.availableParallelism() - 1))
+for (let start = 0; start < files.length;) {
+  const freeGiB = os.freemem() / 2 ** 30
+  const jobs = Math.max(1, Math.min(cpuLimit, Math.floor((freeGiB - 2) / 1.5)))
+  const batch = files.slice(start, start + jobs * 4)
+  console.log(`第 ${start + 1}–${start + batch.length} 份，共 ${files.length} 份，最多并发 ${jobs} 份`)
+  const res = spawnSync(process.execPath, ['--test', '--test-concurrency=' + jobs, ...batch], { stdio: 'inherit', env })
+  if (res.status === null) {
+    console.error(res.error || res.signal || '测试进程异常退出')
+    process.exitCode = 1
+    break
+  }
+  if (res.status !== 0) process.exitCode = res.status
+  start += batch.length
+}

@@ -22,7 +22,7 @@ const sq = HAS_SQLITE ? test : (name, fn) => test(name, { skip: '这个 Node 没
 const SECRET = '码头那天的风很大'
 
 const go = (args, { cwd, node = [], env = {} } = {}) => {
-  const r = spawnSync(process.execPath, [...node, ...args], { cwd, encoding: 'utf8', timeout: 60000, env: { ...process.env, THEN_LATER_DATA_DIR: '', WHALE_DATA_DIR: '', ...env } })
+  const r = spawnSync(process.execPath, [...node, ...args], { cwd, encoding: 'utf8', timeout: 60000, env: { ...process.env, THEN_LATER_DATA_DIR: '', WHALE_DATA_DIR: '', THEN_LATER_LANG: 'zh', ...env } })
   return { status: r.status, out: r.stdout, err: r.stderr }
 }
 const command = (args, opts) => go([path.join(root, 'packages/core/bin/cli.mjs'), 'resign-storage', ...args], opts)
@@ -85,11 +85,11 @@ for (const [name, run] of ENTRIES) {
     for (const [args, why] of [
       [[dir, '--wirte'], /--wirte/],
       [['--write', dir, '--dry-run'], /--dry-run/],
-      [[dir, '--write=true'], /--write takes no value/],
-      [[dir, '--write', 'false'], /One directory only.*Extra: false（只能给一个目录/],
-      [[dir, old, '--write'], /One directory only/],
+      [[dir, '--write=true'], /--write 后面不带值/],
+      [[dir, '--write', 'false'], /只能给一个目录.*false/],
+      [[dir, old, '--write'], /只能给一个目录/],
       [['--write', '--data', dir], /--data/],
-      [['--write'], /^用法：[^]*Usage: then-later resign-storage <memory-dir>/],
+      [['--write'], /^用法：then-later resign-storage/],
       [['', '--write'], /^用法：/],
       [['  ', '--write'], /^用法：/]
     ]) {
@@ -100,7 +100,7 @@ for (const [name, run] of ENTRIES) {
     const help = run([dir, '--write', '--help'])
     assert.equal(help.status, 0, help.err)
     assert.match(help.out, /^用法：then-later resign-storage <记忆目录> \[--write\]/)
-    assert.match(help.out, /Usage: then-later resign-storage <memory-dir> \[--write\]/)
+    assert.match(run([dir, '--help', '--lang', 'en']).out, /^Usage: then-later resign-storage <memory-dir> \[--write\]/)
     assert.deepEqual([look(dir), look(old)], before)
   })
 }
@@ -206,7 +206,7 @@ function refused(dir, pkg, run = command) {
     const r = run(args)
     assert.deepEqual([r.status, r.out], [1, ''], r.err)
     assert.match(r.err, /这个库在备份包里.*一个字节都没动.*import --data .*再对新目录重签/)
-    assert.match(r.err, /inside a backup package; nothing was changed/)
+    assert.match(run([...args, '--lang', 'en']).err, /inside a backup package; nothing was changed/)
     assert.deepEqual(deep(pkg), before)
   }
 }
@@ -404,7 +404,8 @@ test('没有库、目录不在、这个 Node 没有 node:sqlite：退出 1，说
   for (const target of [dir, path.join(base, '没有这个目录')]) {
     const r = command([target, '--write'])
     assert.deepEqual([r.status, r.out], [1, ''])
-    assert.match(r.err, /没有 memory\.sqlite.*no memory\.sqlite/)
+    assert.match(r.err, /没有 memory\.sqlite/)
+    assert.match(command([target, '--lang', 'en']).err, /no memory\.sqlite/)
   }
   assert.deepEqual(look(dir), without)
   assert.equal(fs.existsSync(path.join(base, '没有这个目录')), false)

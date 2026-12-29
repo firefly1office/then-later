@@ -189,13 +189,13 @@ test('createActiveMemory 消息命中原文后，同一经历的未完事项也�
     ...privateChat, now: () => time, embed: async texts => texts.map(s => s.includes('潮水') ? [1, 0] : [0, 1])
   })
   assert.deepEqual(await onEvent({ turn: 1, trigger: 'message', text: '青屿港的潮水' }), {
-    id: 'port', layer: 'episodic', source: 'then.text', reason: 'related-passage', block: '相关经历的原文：青屿港的潮水退了。'
+    id: 'port', layer: 'episodic', source: 'then.text', reason: 'related-passage', block: '相关经历的原文：青屿港的潮水退了。（2024-03-01 写的）'
   })
   time = 86399999
   assert.deepEqual(await onEvent({ turn: 2, trigger: 'wake' }), quiet('nothing-due'))
   time++
   assert.deepEqual(await onEvent({ turn: 3, trigger: 'wake' }), {
-    id: 'port', layer: 'working', source: 'then.unfinished', reason: 'open-item', block: '我先前记下的未完事项：整理渔网'
+    id: 'port', layer: 'working', source: 'then.unfinished', reason: 'open-item', block: '我先前记下的未完事项：整理渔网（2024-03-01 写的）'
   })
 })
 
@@ -204,7 +204,7 @@ test('createActiveMemory 逐条轮换，24 小时整恢复；空轮次也占用 
   let time = 0
   const onEvent = activeMemory.createActiveMemory(dir, { ...privateChat, now: () => time })
   const wake = turn => onEvent({ trigger: 'wake', turn })
-  const open = id => ({ id, block: '我先前记下的未完事项：修船' + id, layer: 'working', source: 'then.unfinished', reason: 'open-item' })
+  const open = id => ({ id, block: '我先前记下的未完事项：修船' + id + '（2024-03-01 写的）', layer: 'working', source: 'then.unfinished', reason: 'open-item' })
   assert.deepEqual(await wake(0), open('甲'))
   assert.deepEqual(await wake(1), open('乙'))
   time = 86400000

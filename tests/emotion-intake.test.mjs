@@ -340,3 +340,95 @@ test('疑问、否定和对方的纯评价不一定留下证据', () => {
   assert.deepEqual(turn('', '这首歌好听').selfEvidence, ['好听'])
   assert.deepEqual(turn('听说她难过', '').transferEvidence, ['难过'])
 })
+
+test('无效传染值不能产生写入或凑出第二个来源', () => {
+  for (const bad of [NaN, Infinity, '坏值']) {
+    for (const contagion of [{ confidence: bad, push: 1 }, { confidence: 1, push: bad }]) {
+      const r = scoreTurn({ otherText: '我很累', contagion })
+      assert.equal(r.write, null)
+      assert.equal(r.moment, false)
+    }
+  }
+})
+
+test('回合倒退时不拿未来的来源凑时刻', () => {
+  const state = {}
+  mergeMomentWindow(state, { turnIndex: 5, sources: ['other_direct'] })
+  const w = mergeMomentWindow(state, { turnIndex: 2, sources: ['self_felt'] })
+  assert.deepEqual(w, { due: false, sources: ['self_felt'] })
+})
+
+test('多分句不会反复读取整段原文', () => {
+  let reads = 0
+  const selfText = { toString() { reads++; return '我累。'.repeat(50) } }
+  const r = scoreTurn({ selfText })
+  assert.equal(reads, 1)
+  assert.equal(r.cues.length, 50)
+  assert.deepEqual(r.selfEvidence, ['累'])
+})
+
+test('安慰和喜欢里的单字不算自感，仍能识别同句的感受', () => {
+  for (const selfText of ['我安慰了他', '我喜欢这首歌', '我不喜欢你']) {
+    assert.equal(turn('', selfText).write, null, selfText)
+  }
+  assert.equal(turn('', '我安慰完很难过').write.value, -0.15)
+  assert.equal(turn('', '我心安了').write.value, 0.15)
+  assert.equal(turn('我喜欢你', '').write.value, 0.10)
+})
+
+test('程度词特别不是否定，感受后加了仍能识别否定', () => {
+  assert.equal(turn('', '我特别开心').write?.value, 0.15)
+  assert.equal(turn('', '我不难过了').write, null)
+  assert.equal(turn('', '我没生气了').write, null)
+  assert.equal(turn('', '别难过').write, null)
+  assert.equal(turn('我特别喜欢你', '').write.value, 0.1)
+})
+
+test('异常日志和无效日期不能重置写入配额', () => {
+  const write = turn('', '我很累').write
+  for (const state of [[], { intakeLog: '坏' }, { intakeLog: [null] }]) {
+    assert.equal(allowWrite(state, { now: 0 }), false)
+    assert.equal(recordWrite(state, { now: 0, write }), null)
+  }
+  assert.equal(allowWrite({}, { now: NaN }), false)
+  assert.equal(recordWrite({}, { now: 1e30, write }), null)
+})
+
+test('无效时刻日期和回合不能绕过配额或污染状态', () => {
+  const sources = ['other_evidence', 'self_felt']
+  for (const fields of [{ now: NaN }, { now: 1e30 }, { turnIndex: NaN }]) {
+    const state = {}
+    assert.equal(momentDue(state, { sources, ...fields }), false)
+    recordMoment(state, { sources, ...fields })
+    assert.deepEqual(state, {})
+  }
+})
+
+test('Date、ISO 时间和文字回合号照旧能记，旧日志缺回合号也不会从此不让写', () => {
+  const write = turn('', '我很累').write
+  const sources = ['other_evidence', 'self_felt']
+  const at = Date.parse('2026-03-01T04:00:00Z')
+  for (const now of [at, new Date(at), '2026-03-01T04:00:00Z']) {
+    assert.equal(allowWrite({}, { now, turnIndex: '3' }), true)
+    assert.deepEqual(recordWrite({}, { now, turnIndex: '3', write }).intakeLog.map(r => [r.turn, r.day]), [[3, '2026-03-01']])
+    const state = {}
+    assert.equal(momentDue(state, { now, sources, turnIndex: '3' }), true)
+    recordMoment(state, { now, sources, turnIndex: '3' })
+    assert.equal(state.lastMomentTurn, 3)
+    assert.equal(momentDue(state, { now, sources: ['other_direct', 'self_felt'], turnIndex: '4' }), false)
+  }
+  const old = { day: '2026-03-01', dim: 'v', value: 0.15, source: 'self_felt' }
+  assert.equal(allowWrite({ intakeLog: [old] }, { now: at, turnIndex: 9 }), true)
+  assert.equal(allowWrite({ intakeLog: Array(6).fill(old) }, { now: at, turnIndex: 9 }), false, '缺回合号的行仍占当天的次数')
+})
+
+test('否定直接偏好不因中间有太或有而变成喜欢', () => {
+  for (const text of ['我不太喜欢你了', '我没有喜欢你']) {
+    const r = turn(text, '')
+    assert.equal(r.write?.value, -0.1)
+    assert.ok(!r.otherEvidence.includes('喜欢你'))
+    assert.equal(turn(text + '吗？', '').write, null)
+  }
+  assert.equal(turn('我太喜欢你了', '').write.value, 0.1)
+  assert.equal(turn('她不太喜欢你', '').write, null)
+})

@@ -130,7 +130,7 @@ test('系统自带的解压工具解得开，中文文件名没乱', (t) => {
 })
 
 test('先看我和中英说明都写了许可是什么、源码在哪', () => {
-  const source = 'https://github.com/firefly1office/whale-memory/tree/main/packages/desk'
+  const source = 'https://github.com/firefly1office/then-later/tree/main/packages/desk'
   const [zh, en] = repoText('setup/先看我-README.txt').split('whale-desk MCP · one-click setup')
   for (const [where, doc, label] of [
     ['先看我·中文', zh, /许可：AGPL-3\.0-only.*LICENSE.*NOTICE/], ['先看我·英文', en, /License: AGPL-3\.0-only.*LICENSE.*NOTICE/],

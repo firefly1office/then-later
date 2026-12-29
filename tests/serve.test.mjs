@@ -134,6 +134,15 @@ test('路由：不存在的地址 404、方法不对 405（带 Allow）、请求
 })
 
 // ── 工具：和 MCP 同一张表 ───────────────────────────────────────────────
+test('回顾天数只在省略时默认七天，零天在参数检查时就拒绝', t => {
+  const c = client(createApp(cfgFor(tmp(t))))
+  const zero = c.call('memory_recap', { days: 0 })
+  assert.equal(zero.status, 400)
+  assert.equal(zero.body.error.code, 'invalid_arguments')
+  assert.equal(c.call('memory_recap', {}).body.result.recap.days, 7)
+  assert.equal(c.call('memory_recap', { days: 1 }).body.result.recap.days, 1)
+})
+
 test('工具表与 MCP 逐项相同；写 → 想起 → 改主意 → 封存 一条线走通，then 不变', (t) => {
   const dir = tmp(t)
   const cfg = cfgFor(dir)
@@ -255,6 +264,19 @@ test('幂等键：同一个键重试只写一条并标 Idempotent-Replay；同�
   assert.equal(c.call('memory_revise', { id, thought: '把手后来也装上了' }, key).headers['Idempotent-Replay'], 'true')
   assert.equal(c.call('memory_read', { id }).body.result.items[0].later.length, 1)
   assert.equal(app.metrics().idempotentReplays, 2)
+})
+
+test('幂等键重放写入时，已封存经历的 id 不再返回', (t) => {
+  const c = client(createApp(cfgFor(tmp(t))))
+  const key = { 'idempotency-key': 'write-then-seal' }
+  const args = { text: '封存回执测试' }
+  const { id } = c.call('memory_write', args, key).body.result
+  assert.ok(id)
+  assert.equal(c.call('memory_seal', { id, sealed: true }, key).body.ok, true, '同一个键给另一个工具用，互不相干')
+  const replay = c.call('memory_write', args, key)
+  assert.equal(replay.headers['Idempotent-Replay'], 'true')
+  assert.equal(replay.body.result.replayed, true)
+  assert.equal('id' in replay.body.result, false)
 })
 
 test('幂等键：读工具不认（返回里有正文，不为重放多留一份）；失败的调用不占键，可以原样重试', (t) => {
@@ -514,16 +536,16 @@ test('进程：没有令牌、非回环地址、拼错开关都不启动（退�
   const run = (args, env = {}) => spawnSync(process.execPath, [ENTRY, ...args], { encoding: 'utf8', timeout: 20000, env: { ...process.env, THEN_LATER_SERVE_TOKEN: '', ...env } })
   const noToken = run(['--data', dir, '--port', '0'])
   assert.equal(noToken.status, 2)
-  assert.match(noToken.stderr, /token is required/)
+  assert.match(noToken.stderr, /token is required|必须有令牌/)
   assert.equal(noToken.stdout, '')
   const remote = run(['--data', dir, '--port', '0', '--host', '0.0.0.0'], { THEN_LATER_SERVE_TOKEN: TOKEN })
   assert.equal(remote.status, 2)
-  assert.match(remote.stderr, /loopback/)
+  assert.match(remote.stderr, /loopback|回环/)
   const typo = run(['--data', dir, '--port', '0', '--read-only', 'true'], { THEN_LATER_SERVE_TOKEN: TOKEN })
   assert.equal(typo.status, 2)
   const weak = run(['--data', dir, '--port', '0'], { THEN_LATER_SERVE_TOKEN: 'short' })
   assert.equal(weak.status, 2)
-  assert.match(weak.stderr, /too weak/)
+  assert.match(weak.stderr, /too weak|太弱|太短/)
   const help = run(['--help'])
   assert.equal(help.status, 0)
   assert.match(help.stdout, /\/v1\/tools/)
@@ -694,7 +716,7 @@ test('复审 4.4：单横线、长破折号、全角、少了横线、多余参�
   for (const flag of ['-readonly', '—readonly']) {
     const res = spawnSync(process.execPath, [entry, 'serve', '--data', dir, '--port', '0', flag, 'true'], { encoding: 'utf8', timeout: 20000, env: { ...process.env, THEN_LATER_SERVE_TOKEN: TOKEN } })
     assert.equal(res.status, 2, flag + ': ' + res.stderr)
-    assert.match(res.stderr, /two ASCII hyphens/)
+    assert.match(res.stderr, /two ASCII hyphens|两个半角减号/)
     assert.equal(res.stdout, '', '没有 ready 行：没起来')
   }
 })
@@ -925,7 +947,7 @@ test('复审 4.12：--exit-on-stdin-close true——父进程关掉 stdin，服�
 
   const ignored = spawnSync(process.execPath, args, { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', timeout: 20000, env })
   assert.equal(ignored.status, 2, ignored.stderr)
-  assert.match(ignored.stderr, /needs stdin to be a pipe/)
+  assert.match(ignored.stderr, /needs stdin to be a pipe|要求父进程用管道接 stdin/)
   assert.equal(ignored.stdout, '')
 })
 
@@ -1006,6 +1028,16 @@ test('文档里的例子真能跑通：中英两份的每一条 curl 都发给�
     const dir = tmp(t)
     const c = client(createApp({ data: dir, owner: false, readonly: false, token: TOKEN }))
     const doc = fs.readFileSync(path.join(root, file), 'utf8')
+    const count = Number(doc.match(/'😀'\s*\*\s*(\d+)/)?.[1])
+    assert.equal(count, 1000, file + ' 应说明表情写入上限')
+    const writer = client(createApp(cfgFor(tmp(t))))
+    assert.equal(writer.call('memory_write', { text: '😀'.repeat(count) }).status, 200)
+    assert.equal(writer.call('memory_write', { text: '😀'.repeat(count + 1) }).body.error.code, 'rejected')
+    const missing = c.call('memory_seal', { id: 'missing', sealed: true })
+    assert.equal(missing.status, 200)
+    const example = { ...missing.body, result: { ...missing.body.result, error: '...' } }
+    const sample = doc.match(/`(\{[^\r\n`]*"EXPERIENCE_NOT_FOUND"[^\r\n`]*\})`/)?.[1]
+    assert.deepEqual(JSON.parse(sample || 'null'), example, file + ' 的 200 失败回执')
     const calls = [...doc.matchAll(/\/v1\/tools\/(memory_[a-z_]+)[^\n]*\n(?:[^\n]*\n){0,3}?\s*-d '(\{.*\})'/g)].map((m) => [m[1], m[2]])
     assert.ok(calls.length >= 4, file + ' 里应当至少有四条例子')
     let written
@@ -1145,4 +1177,19 @@ test('HTTP 体检保留命令行的旧副本提醒，不泄露路径或正文', 
   assert.deepEqual(report.notices, cli.notices)
   assert.ok(!JSON.stringify(report).includes(path.basename(cfg.data)))
   assert.doesNotMatch(JSON.stringify(report), /旧正文/)
+})
+
+test('createApp 只给 mem 时，醒来从标准目录推数据根，其他目录明确拒绝', (t) => {
+  const data = tmp(t)
+  const open = mem => client(createApp({ mem, token: TOKEN }))
+  const normal = open(cfgFor(data).mem + path.sep)
+  const expected = client(createApp({ data, token: TOKEN })).call('memory_waking', { peek: true })
+  assert.equal(expected.status, 200)
+  assert.deepEqual(normal.call('memory_waking', { peek: true }), expected)
+  const custom = open(path.join(data, 'custom', 'biomimetic-memory'))
+  const refused = custom.call('memory_waking')
+  assert.equal(refused.status, 400)
+  assert.equal(refused.body.error.code, 'rejected')
+  assert.match(refused.body.error.message, /memory_waking.*cfg\.data/)
+  assert.equal(custom.call('memory_write', { text: '仍能记住' }).body.ok, true)
 })

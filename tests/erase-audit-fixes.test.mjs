@@ -394,3 +394,65 @@ test('擦除：上一次没删完，剩下的后记挂在旧 id 上，重撤也�
     assert.equal(linesOf(dir, 'audit.jsonl').filter((l) => l.includes('erase-resumed')).length, taken ? 0 : 1, '补删了东西要留一笔账')
   }
 })
+
+test('导入合并审计时保留无法按 UTF-8 解码的原字节', (t) => {
+  const dir = NEW(t)
+  exp.addExperience(dir, { text: '测试合并' })
+  const log = path.join(dir, 'audit.jsonl')
+  const write = byte => {
+    const line = Buffer.from('{"at":"2026-12-01T00:00:00Z","actor":"self","action":"erase","ids":["a"],"note":"#"}\n')
+    line[line.indexOf('#')] = byte
+    fs.writeFileSync(log, line)
+    return line
+  }
+  const backup = write(0xff)
+  const pkg = exportArchive(dir, NEW(t)).dir
+  const current = write(0xfe)
+  importArchive(pkg, dir, { force: true })
+  assert.ok(fs.readFileSync(log).equals(Buffer.concat([backup, current])))
+})
+
+test('撤回和补撤回逐字节保留别人的正文和后记', (t) => {
+  const dir = NEW(t)
+  const a = exp.addExperience(dir, { text: '先撤回' })
+  const b = exp.addExperience(dir, { text: '留下#' })
+  const addNotes = () => {
+    exp.reviseExperience(dir, { id: a.id, thought: '删掉' })
+    exp.reviseExperience(dir, { id: b.id, thought: '保留#' })
+  }
+  addNotes()
+  const check = (name) => {
+    const file = path.join(dir, name)
+    const bytes = fs.readFileSync(file)
+    const cut = bytes.indexOf(10) + 1
+    bytes[bytes.indexOf('#')] = 0xff
+    const left = bytes.subarray(cut, -1)
+    fs.writeFileSync(file, Buffer.concat([bytes.subarray(0, cut - 1), Buffer.from('\r\n'), left]))
+    return () => assert.ok(fs.readFileSync(file).equals(left), name)
+  }
+  const records = check('self-experience.jsonl')
+  const notes = check('later-events.jsonl')
+  const withdraw = () => eraseExperience(dir, { id: a.id, reason: 'test', actor: 'self' })
+  const saved = fs.readFileSync(path.join(dir, 'later-events.jsonl'))
+  withdraw()
+  records()
+  notes()
+  fs.writeFileSync(path.join(dir, 'later-events.jsonl'), saved)
+  withdraw()
+  notes()
+})
+
+test('撤回审计写失败时，中英文都说清删除结果和补记办法', (t) => {
+  const dir = NEW(t)
+  const { id } = exp.addExperience(dir, { text: '撤回审计测试' })
+  t.mock.method(eraseInternals, 'auditRecord', () => { throw new Error('模拟失败') })
+  assert.throws(() => eraseExperience(dir, { id, reason: 'test', actor: 'self' }), (e) => {
+    assert.equal(e.code, 'ERASE_AUDIT_FAILED')
+    assert.equal(e.erased, true)
+    assert.deepEqual(exp.loadAll(dir), [])
+    assert.equal(tombstones.readAll(dir).rows.length, 1)
+    assert.match(e.message, /记录已删除.*墓碑已写入.*审计.*失败.*手动/)
+    assert.match(e.message, /record was deleted.*tombstone was written.*audit.*failed.*manually/i)
+    return true
+  })
+})

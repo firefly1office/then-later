@@ -216,7 +216,7 @@ async function waitForUrl(server, timeoutMs = 10000) {
   const started = Date.now()
   while (Date.now() - started < timeoutMs) {
     const hit = /http:\/\/127\.0\.0\.1:(\d+)\//.exec(server.stdout)
-    if (hit) return 'http://127.0.0.1:' + hit[1] + '/'
+    if (hit && server.stdout.includes('eraseExperience')) return 'http://127.0.0.1:' + hit[1] + '/'
     if (server.child.exitCode !== null) throw new Error('服务提前退出了：' + server.stderr)
     await new Promise((resolve) => setTimeout(resolve, 50))
   }
@@ -233,6 +233,8 @@ test('--serve：页面能打开；没带 confirm 或令牌的删除被拒；带 
   const dir = makeStore(t)
   const server = startServer(t, dir)
   const base = await waitForUrl(server)
+  assert.match(server.stdout, /管理页（仅本机，可撤回）/)
+  assert.match(server.stdout, /浏览页面不改文件；撤回会调用 eraseExperience/)
 
   const health = await fetch(base + 'health')
   assert.equal(health.status, 200)

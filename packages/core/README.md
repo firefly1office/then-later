@@ -1,8 +1,8 @@
 # then-later
 
-> 以前叫 whale-memory-core。已经在用的什么都不用做，想换成新名字，看[改名说明](https://github.com/firefly1office/then-later/blob/main/docs/renamed-zh.md)。
+> 以前叫 whale-memory-core。旧包名仍可用。用过 0.42 的 SQLite，升级前先看[改名说明](https://github.com/firefly1office/then-later/blob/main/docs/renamed-zh.md)。
 >
-> Formerly whale-memory-core. If you already use it, there is nothing to do; see [what changed](https://github.com/firefly1office/then-later/blob/main/docs/en/renamed.md).
+> Formerly whale-memory-core. The old package name still works. If you used SQLite in 0.42, read [what changed](https://github.com/firefly1office/then-later/blob/main/docs/en/renamed.md) before upgrading.
 
 **自传层**内核：只管"她自己的经历"这一层，不是完整的记忆系统。纯 ESM、只用 Node 内置模块。
 
@@ -36,8 +36,8 @@ npm 包版本见本包的 `package.json`。宿主可依赖的 API、字段、文
 
 不包含（完整引擎与具体宿主部署耦合，不随本仓库分发）：
 
-- vault 存储与索引、evidence-policy 取证、consolidator 合并、注入预算
-- 跨会话可见性判断、宿主工具注册（分层读取可传 `allows(row)` 由宿主过滤）
+- 宿主的 vault 存储与索引、整套取证与合并流程、注入策略。包内有 `evidencePolicy` 和 `renderHitsForContext` 等工具
+- 宿主的跨会话授权决策、宿主工具注册（分层读取可传 `allows(row)` 由宿主过滤）
 
 如果你要的是"一个 agent 的自传记忆"，这个包够用；如果你要的是"完整记忆系统"，看 [`docs/archive/architecture.md`](https://github.com/firefly1office/then-later/blob/main/docs/archive/architecture.md) 与 [`docs/archive/porting.md`](https://github.com/firefly1office/then-later/blob/main/docs/archive/porting.md)。
 
@@ -49,7 +49,7 @@ npm 包版本见本包的 `package.json`。宿主可依赖的 API、字段、文
 | `self-memory.js` | 经历 + 日记的统一读取与渲染 |
 | `waking.js` | 醒来块：每天第一次唤醒给昨天的时间线（是否注入由调用方决定） |
 | `self-prompt.js` | 提示词 overlay：版本只追加、可回退 |
-| `self-settings.js` | 她自己的设置（软限制归她），改动写进她的经历 |
+| `self-settings.js` | 她自己的设置（软限制归她），保存后尝试记下改动，补写失败时返回 `experienceNotWritten` |
 | `memory-layers.js` | 分层读取与出处：`visibleEvents` / `readLayers`，封存沿出处，`allows` 由宿主传入 |
 | `dual-recall.js` | 双通道回想：BM25 + 语料共现向量，事件级 RRF，层内引用 |
 | `local-recall.js` | 本机模型核对：候选、前提核对、独立动作复核；`premise` 模式与 `deep` 第二机会 |
@@ -63,9 +63,9 @@ npm install then-later
 
 已发布在 npm：`then-later`（[npmjs.com](https://www.npmjs.com/package/then-later)，最新版本以 npm 为准）。也可以从仓库本地安装：`npm install ./packages/core`。
 
-第一次用，打开包里的[中文教程](./docs/tutorial.md)。照着做一个记得昨天的聊天程序。程序也在包里，叫 `examples/my-ai.mjs`。
+第一次用，打开[中文教程](https://github.com/firefly1office/then-later/blob/main/docs/tutorial.md)（包内 `docs/tutorial.md`）。照着做一个记得昨天的聊天程序。程序也在包里，叫 `examples/my-ai.mjs`。
 
-Open the [English tutorial](./docs/en/tutorial.md) to make a chat program that remembers yesterday. The program is in `examples/my-ai.en.mjs`. You can read both tutorials offline.
+Open the [English tutorial](https://github.com/firefly1office/then-later/blob/main/docs/en/tutorial.md) (also in the package at `docs/en/tutorial.md`) to make a chat program that remembers yesterday. The program is in `examples/my-ai.en.mjs`. You can read both tutorials offline.
 
 ## 当 MCP 服务用
 
@@ -79,7 +79,7 @@ npx -y then-later mcp --data /path/to/data
 
 ## 体检、备份和本机服务（0.33.0 起）
 
-统一入口 `then-later` 把记忆命令和运维工具收在一起，装了包不用克隆仓库：
+统一入口 `then-later` 把记忆命令和运维工具收在一起，装了包不用克隆仓库。`resign-storage` 从 0.47.0 起随包提供，需要能用 `node:sqlite` 的 Node。重签前先停掉所有读写这个目录的程序。
 
 ```sh
 npx -y then-later doctor /path/to/data/plugin-data/biomimetic-memory --json   # 八项体检，不改数据
@@ -90,7 +90,7 @@ npx -y then-later resign-storage /path/to/data/plugin-data/biomimetic-memory   #
 
 `restore-check` 把备份导入系统临时目录。命令行收到 Ctrl+C、SIGTERM 或 Windows 的 Ctrl+Break 时，会先尝试清掉本次演练的临时目录再退出。关掉终端窗口或断开 SSH 时，如果收到 SIGHUP，也会先尝试清理。强制结束或断电可能留下原文。演练和重签留下的临时副本，只要目录和里面的所有文件、子目录都满 24 小时没改动，下次运行 `restore-check` 或 `resign-storage` 时就会尝试清理。
 
-常驻进程（比如 Python）可以走本机 HTTP 服务：只听回环、必须带令牌，工具基于 MCP 完整档，不提供导入、导出、删除。令牌文件要放在数据根之外：
+常驻进程（比如 Python）可以走本机 HTTP 服务：只听回环，除 `GET /healthz` 外必须带令牌，工具基于 MCP 完整档，不提供导入、导出、删除。令牌文件要放在数据根之外：
 
 ```sh
 npx -y then-later serve --data /path/to/data --token-file /path/outside/data/serve.token
@@ -117,7 +117,7 @@ node node_modules/then-later/demo.mjs
 | **记忆目录** `<data>/plugin-data/biomimetic-memory` | `self-experience`（`addExperience` / `loadAll` / `recall`）、`self-memory`、`recall-events`、`later-events` |
 | **数据根目录** `<data>` | `waking`、`self-prompt`、`self-settings` |
 
-传错不会报错，只会写到另一个位置。CLI 已经替你处理好了：`exp.*` 收 `MEM_DIR`，其余收 `DATA`。
+目录层级传错可能不报错，却把数据写到别处。`write`、`read` 等记忆命令的 `--data` 收数据根目录，`resign-storage` 收记忆目录。`then-later doctor` 两种都认，报告开头和 JSON 的 `dir` 会显示实际检查的目录。
 
 ## 数据
 

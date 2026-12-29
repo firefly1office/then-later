@@ -504,7 +504,9 @@ export function renderSuggestion(s, index) {
     lines.push('    + 建议：' + s.summary)
   } else {
     lines.push(factLine(QUOTE_LEADS[s.type](s.detail.span), s.detail.source))
-    lines.push('    + 建议：重写这条后记，按原话改；原话里没有的就别引')
+    lines.push(s.type === 'quote-not-in-quote'
+      ? '    + 建议：引错的是经历正文。正文不改，补一条后记更正，按读到的原文说'
+      : '    + 建议：重写这条后记，按原话改；原话里没有的就别引')
   }
   lines.push('    理由：' + s.reason)
   if (s.already) lines.push('    （这条已经写过，--write 会跳过）')

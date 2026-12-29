@@ -6,6 +6,7 @@ import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
 import test from 'node:test'
+import { copyTree } from '../tools/lib/copy-tree.mjs'
 import { localEmbedder } from '../packages/core/lib/dual-recall.js'
 import { searchMemory } from '../packages/core/lib/memory-search.js'
 import { fillVectors, refreshVectors } from '../packages/core/lib/refresh-vectors.js'
@@ -23,13 +24,21 @@ const cuts = (dir, id) => linesOf(dir, id).map(({ cut }) => cut)
 
 // 四段：一条长的带一条长后记，两条短的。长的 1,800 字，后记 700 字
 const LONG = words(1800), NOTE = words(700)
-function store(t) {
-  const dir = tmp(t)
+const source = tmp(test)
+let longId
+test.before(() => {
+  const dir = source
   const { id } = exp.addExperience(dir, { text: LONG })
   assert.equal(exp.reviseExperience(dir, { id, thought: NOTE }).ok, true)
   exp.addExperience(dir, { text: '书桌搬到窗边' })
   exp.addExperience(dir, { text: '今天下雨' })
-  return { dir, id }
+  longId = id
+})
+
+function store(t) {
+  const dir = tmp(t)
+  copyTree(source, dir)
+  return { dir, id: longId }
 }
 
 // 替身：一批里有一段超过 max 字，就照 refuse 的写法回绝。asked 是它收到的每一批；singles(字) 是单独问那一段时，每次送了多少字

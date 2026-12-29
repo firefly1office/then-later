@@ -401,15 +401,31 @@ test('服务一次只收一段：分开问，照样用得上；往后都分开�
 
 test('只有一回没收两段一起的，偏偏答得又慢：下一问照字面，再下一问又一起问，不会从此都用不上', async (t) => {
   const dir = writeStore(tmp(t), { exp: SMALL }), base = fakeEmbed(), asked = []
-  let refuse = false
+  let refuse = false, firstAnswered, release, pending
   const search = open(dir, async (texts) => {
     asked.push(texts.length)
     if (refuse && texts.length > 1) { refuse = false; throw Object.assign(Error('bad request'), { status: 400 }) }
-    await new Promise((resolve) => setTimeout(resolve, 300)) // 问一次 0.3 秒，等 0.5 秒：一起问赶得上，分开问赶不上
-    return base(texts)
-  }, { wait: 500, quiet: 0 })
-  // 回来的是：头一次送了几段，用没用上。等上一问还在路上的都到了再问下一句
-  const next = async () => { asked.length = 0; const { vectors } = await search('灯塔', all); await new Promise((resolve) => setTimeout(resolve, 700)); return [asked[0], vectors.used] }
+    // 一起问或并行问都赶得上。串行问时扣住第二段，等搜索真的超时才让它回来。
+    if (firstAnswered && texts.length === 1 && texts[0] === PROBE) {
+      pending = new Promise((resolve) => { release = resolve }).then(() => base(texts))
+      return pending
+    }
+    const result = await base(texts)
+    if (texts.length === 1 && texts[0] === '灯塔') firstAnswered = true
+    return result
+  }, { wait: 40, quiet: 0 })
+  const next = async () => {
+    firstAnswered = false
+    asked.length = 0
+    const { vectors } = await search('灯塔', all)
+    if (pending) {
+      release()
+      await pending
+      await new Promise((resolve) => setImmediate(resolve)) // 让上一问处理完迟到的结果
+      pending = null
+    }
+    return [asked[0], vectors.used]
+  }
   await refreshVectors(dir, { embed: base, embedKind: KIND })
   assert.deepEqual(await next(), [2, true])
   refuse = true

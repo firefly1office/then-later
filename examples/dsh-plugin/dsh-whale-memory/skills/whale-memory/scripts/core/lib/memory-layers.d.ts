@@ -14,3 +14,13 @@ export function readLayers(dir: string, options?: LayerOptions): Array<{
   sourceIds: string[]
   fields: Array<{ layer: Layer; source: string; text: string; at: string }>
 }>
+
+import type { ReadExperience } from './self-experience.js'
+import type { ReadFields } from './read-fields.js'
+type LayerRow = ReturnType<typeof readLayers>[number]
+export type ReadLayer = Omit<LayerRow, 'fields'> & { fields: Array<ReadFields<LayerRow['fields'][number], 'at'>> }
+export type ReadLayerOptions = Omit<LayerOptions, 'allows'> & { allows?: (row: ReadExperience) => boolean }
+export interface LayerReader {
+  visibleEvents(dir: string, options?: ReadLayerOptions): ReadExperience[]
+  readLayers(dir: string, options?: ReadLayerOptions): ReadLayer[]
+}

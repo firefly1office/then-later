@@ -25,10 +25,17 @@ test('一次合并只读一遍事件，强旧 id 和当前 id 按日志顺序合
     { from: 'a', to: 'b', reason: '重复' }
   ])
   const reads = new Map(['later', 'unfinished', 'link'].map(kind => [path.join(dir, kind + '-events.jsonl'), 0]))
-  const read = fs.readFileSync
+  // 整读是先打开、再按句柄读，所以记着每个句柄是哪个文件
+  const { openSync, readFileSync } = fs, opened = new Map()
+  t.mock.method(fs, 'openSync', (file, ...args) => {
+    const fd = openSync(file, ...args)
+    opened.set(fd, file)
+    return fd
+  })
   t.mock.method(fs, 'readFileSync', (file, ...args) => {
-    if (reads.has(file)) reads.set(file, reads.get(file) + 1)
-    return read(file, ...args)
+    const name = opened.get(file) ?? file
+    if (reads.has(name)) reads.set(name, reads.get(name) + 1)
+    return readFileSync(file, ...args)
   })
   const rows = loadAll(dir)
   assert.deepEqual(rows[0].links.map(link => [link.id, link.reason]), [['b', '先'], ['c', '后']])

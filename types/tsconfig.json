@@ -8,7 +8,7 @@
     "noEmit": true,
     "forceConsistentCasingInFileNames": true,
     "skipLibCheck": false,
-    "paths": { "then-later": ["../packages/core/index.d.ts"], "then-later/*": ["../packages/core/lib/*.d.ts"] }
+    "paths": { "then-later": ["../packages/core/index.d.ts"], "then-later/serve": ["../packages/core/bin/serve.d.mts"], "then-later/*": ["../packages/core/lib/*.d.ts"] }
   },
   "include": ["**/*.mts"]
 }

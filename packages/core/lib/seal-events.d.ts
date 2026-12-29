@@ -23,7 +23,7 @@ export function decide(memDir: string, opts: { id: string; action: SealAction; n
   | { ok: true; noop: false; id: string; at: string; action: SealAction; note: string }
   | { ok: true; noop: false; action: SealAction; dryRun: true }
   | { ok: true; noop: true; action: SealAction }
-export function readAll(memDir: string): { rows: SealEvent[]; bad: number }
+export function readAll(memDir: string, opts?: { strictUtf8?: boolean }): { rows: SealEvent[]; bad: number }
 /** 现在（或截至 until）仍封存着的经历；strict 时坏行会抛 SEAL_EVENTS_CORRUPT */
 export function sealedByExp(memDir: string, opts?: { until?: number | null; strict?: boolean }): Map<string, SealedInfo>
 /** 同 sealedByExp，但输入是已经读出的 { rows, bad }（不碰文件）；strict 时坏行同样抛 */
@@ -40,3 +40,19 @@ export function buildRow(event: { id: string; action: SealAction; note?: string 
 /** 追加一行**已经造好**的事件（双写用） */
 export function appendRow(memDir: string, row: SealEvent, opts?: { timeoutMs?: number }): SealEvent
 export const internals: { FILE: string }
+
+import type { ReadFields } from './read-fields.js'
+
+/** 新写的行用 SealEvent，读含旧记录的日志用 SealEventReader。 */
+export type ReadSealEvent = ReadFields<SealEvent, 'at' | 'day' | 'note'>
+export type ReadSealedInfo = ReadFields<SealedInfo, 'at' | 'day'>
+export type ReadSealAction = ReadSealedInfo & { action: SealAction; seq: number }
+type ReadSealLog = { rows: ReadSealEvent[]; bad: number }
+
+export interface SealEventReader {
+  readAll(...args: Parameters<typeof readAll>): ReadSealLog
+  sealedByExp(...args: Parameters<typeof sealedByExp>): Map<string, ReadSealedInfo>
+  sealedFrom(read: ReadSealLog, opts?: Parameters<typeof sealedFrom>[1]): Map<string, ReadSealedInfo>
+  lastActions(read: ReadSealLog, opts?: Parameters<typeof lastActions>[1]): Map<string, ReadSealAction>
+  lastActionsByExp(...args: Parameters<typeof lastActionsByExp>): Map<string, ReadSealAction>
+}

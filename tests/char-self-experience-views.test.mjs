@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import fs from 'node:fs'
 import { eraseExperience, selfExperience as exp } from '../packages/core/index.js'
 import { memory, row, writeLines } from './_char-self-experience.mjs'
 
@@ -74,6 +75,8 @@ test('分页的非相邻重复 id 游标记录跨距，字符串游标从首次�
   const last = row('c', '远港')
   const dir = memory(t, [first, mid, copy, last])
   const page = await exp.page(dir, { limit: 3 })
+  const types = fs.readFileSync(new URL('../packages/core/lib/self-experience.d.ts', import.meta.url), 'utf8')
+  assert.match(types, /duplicateOf\?: string/)
   assert.deepEqual(page, {
     rows: [first, mid, { ...copy, duplicateOf: 'a' }], next: { id: 'a', n: 3 }, hasMore: true, total: 4
   })

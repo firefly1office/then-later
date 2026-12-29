@@ -28,6 +28,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { writeFileAtomic } from '../packages/core/lib/file-lock.js'
 import { isMainModule } from './lib/is-main.mjs'
 
 export const DEFAULT_URL = process.env.OLLAMA_URL || 'http://127.0.0.1:11434'
@@ -51,17 +52,20 @@ const finiteVec = (vec) => {
  */
 export function normalizeVector(vec, { text = '', model = DEFAULT_MODEL } = {}) {
   if (!vec || !vec.length) throw coded('向量是空的（模型 ' + model + '）。（embedding empty vector）', 'EMBED_BAD_VECTOR', { text })
-  let norm = 0
+  let scale = 0
   for (let i = 0; i < vec.length; i += 1) {
     const v = Number(vec[i])
     if (!Number.isFinite(v)) throw coded('向量里出现 NaN / Infinity（模型 ' + model + '，第 ' + i + ' 维）。（embedding not finite）', 'EMBED_BAD_VECTOR', { text, index: i })
-    norm += v * v
+    scale = Math.max(scale, Math.abs(v))
   }
-  norm = Math.sqrt(norm)
-  if (!(norm > 0)) throw coded('向量是零向量，没法归一化（模型 ' + model + '）。（embedding zero vector）', 'EMBED_BAD_VECTOR', { text })
+  if (!scale) throw coded('向量是零向量，没法归一化（模型 ' + model + '）。（embedding zero vector）', 'EMBED_BAD_VECTOR', { text })
+  // 先缩放，避免有限分量平方后溢出或下溢。除法分两次做，原范数本身也可能溢出。
+  const unit = Float64Array.from(vec, v => Number(v) / scale)
+  const norm = Math.sqrt(unit.reduce((sum, v) => sum + v * v, 0))
   // 已经在单位球面上（含 6 位小数取整带来的微小偏差）就原样返回，别每读一次都抖一下
-  if (Math.abs(norm - 1) <= 1e-6) return Float64Array.from(vec, Number)
-  return Float64Array.from(vec, (v) => Number(v) / norm)
+  if (Math.abs(scale * norm - 1) <= 1e-6) return Float64Array.from(vec, Number)
+  for (let i = 0; i < unit.length; i += 1) unit[i] /= norm
+  return unit
 }
 
 /** 探一下 Ollama 在不在、有没有这个模型。不抛错：拿不到就是 available:false + reason。 */
@@ -160,9 +164,7 @@ export function writeCache(file, entries, { model = DEFAULT_MODEL } = {}) {
   if (added) {
     fs.mkdirSync(path.dirname(file), { recursive: true })
     const lines = [...map.entries()].map(([key, vec]) => JSON.stringify({ v: CACHE_VERSION, model, key, dim: vec.length, vec: Array.from(vec, round) }))
-    const tmp = file + '.tmp-' + process.pid + '-' + crypto.randomUUID()
-    fs.writeFileSync(tmp, lines.join('\n') + '\n', 'utf8')
-    fs.renameSync(tmp, file)
+    writeFileAtomic(file, lines.join('\n') + '\n')
   }
   return { added, total: map.size }
 }

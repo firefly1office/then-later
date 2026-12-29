@@ -1,5 +1,6 @@
 import { internals as expInternals } from './self-experience.js'
 import { readAll as readTombstones } from './tombstones.js'
+import { localDay } from './as-of.js'
 import { beforeImaginedLabel } from './event-evidence.js'
 import { withConsistentRead } from './consistent-read.js'
 
@@ -39,11 +40,24 @@ export function resolveRecallLayer(query, layer = 'all', context = '') {
   return anchor(query) || layer
 }
 
+export const isThenable = (value) => {
+  if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return false
+  try { return typeof value.then === 'function' } catch { return true }
+}
+
+// 宿主的可见性判断要当场回答。异步函数给的 Promise 总是真值，照单全收就把别的聊天里的事递出来了。
+// 先接住它的 rejection 再报错：没人接的 rejection 会让宿主进程退出。
+function answered(out) {
+  if (!isThenable(out)) return out
+  try { Promise.resolve(out).then(undefined, () => {}) } catch { }
+  throw Object.assign(new TypeError('The visibility check (allows) must return true or false synchronously.（可见性判断 allows 要同步返回 true 或 false。）'), { code: 'SEARCH_ALLOWS_INVALID' })
+}
+
 // A reflection may cite another event. Admit it only after every cited
 // source is visible. Missing sources and cycles cannot establish provenance.
 function sourcedRows(rows, allows, retired, keep) {
   // keep 在前、allows 在后：visibleEvents 的 keep 恒真，宿主 allows 被调用的次数和先后不变
-  const available = rows.filter(row => !retired.has(row.id) && !row.sealed && !row.duplicateOf && keep(row) && allows(row))
+  const available = rows.filter(row => !retired.has(row.id) && !row.sealed && !row.duplicateOf && keep(row) && answered(allows(row)))
   const aliases = new Map()
   for (const row of available) {
     aliases.set(row.id, row.id)
@@ -117,11 +131,12 @@ function projectLayers(dir, options, includeBackground) {
   const entries = []
   for (const row of visibleEvents(dir, options)) {
     const fields = []
-    const add = (kind, source, raw, at = row.at) => {
+    const add = (kind, source, raw, record = row) => {
       // 0.40：「（想象）」标签后面的部分不当作可引用的原文（见 event-evidence.js）
       const text = typeof raw === 'string' ? beforeImaginedLabel(raw) : raw
       if ((layer === 'all' || layer === kind) && typeof text === 'string' && text.trim()) {
-        fields.push({ layer: kind, source, text, at })
+        // 旧后记可能没写时间。at 照旧给经历的时间；它自己是哪天写的看 day，不知道就是空的
+        fields.push({ layer: kind, source, text, at: record.at ?? row.at, ...(options.includeDay && { day: record.day || localDay(record.at) }) })
       }
     }
     const t = row.then
@@ -135,8 +150,8 @@ function projectLayers(dir, options, includeBackground) {
     add(then, 'then.thought', t.thought)
     for (const [i, word] of (t.feeling || []).entries()) add(then, 'then.feeling[' + i + ']', word)
     for (const [i, note] of row.later.entries()) {
-      add(later, 'later[' + i + '].thought', note.thought, note.at)
-      for (const [j, word] of (note.feeling || []).entries()) add(later, 'later[' + i + '].feeling[' + j + ']', word, note.at)
+      add(later, 'later[' + i + '].thought', note.thought, note)
+      for (const [j, word] of (note.feeling || []).entries()) add(later, 'later[' + i + '].feeling[' + j + ']', word, note)
     }
     const contextual = includeBackground && (layer === 'then' || layer === 'later')
     // A named event without a thought at this time is a legitimate reason to

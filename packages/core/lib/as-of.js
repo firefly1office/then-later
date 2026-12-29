@@ -30,6 +30,11 @@ export function before(row, until) {
   return Number.isFinite(t) && t <= until
 }
 
+export function writtenOn(day, lang) {
+  if (!day) return lang === 'en' ? ' (date unknown)' : '（日期不详）'
+  return lang === 'en' ? ' (written ' + day + ')' : '（' + day + ' 写的）'
+}
+
 export const dayOf = (ms) => new Date(ms).toLocaleDateString('sv-SE')
 
 // 日记和旧记录可能只有日期，按 UTC 零点解析会把它挪到前一天。

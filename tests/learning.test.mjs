@@ -1,6 +1,8 @@
 // then-later-learning：从真的发生过的事里学先拿哪一条。全是编的，不联网，不调模型。
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { safeRemove, tmpDir } from './_safety.mjs'
@@ -536,6 +538,34 @@ test('记忆没变就不重读；读失败过一次，下回会再读', async (t
   reads = 0
   plain.ask({ question: '接着做纸灯', goal: 'resume', items: s.items('纸灯') })
   assert.equal(reads, 1, '没给记号，一次操作也只读一遍')
+})
+
+test('库里有一条重复的旧记录，别的照学；标了副本的那条也还能学', async (t) => {
+  const { dir, learner, next, open, items } = await taught(t)
+  const file = path.join(dir, 'self-experience.jsonl')
+  const lines = fs.readFileSync(file, 'utf8').trimEnd().split('\n')
+  fs.appendFileSync(file, lines.find((l) => l.includes(open.纸灯)) + '\n')
+  assert.equal(selfExperience.loadAll(dir).filter((e) => e.id === open.纸灯).length, 2, '核心两行都返回，后一行标着 duplicateOf')
+  assert.equal(learner.report().goals.resume.results, 3)
+  assert.deepEqual([next().changed, next().items[0].id], [true, open.陶杯])
+  assert.notEqual(learner.ask({ question: '接着做纸灯', goal: 'resume', items: items('纸灯') }).id, null)
+})
+
+test('自己的记忆库交回同号又分不清的两条，只停用这个编号', async (t) => {
+  const { read, open, items } = await taught(t)
+  let clash = false
+  const mine = () => (clash ? [...read(), { ...read().find((e) => e.id === open.纸灯), then: { text: '纸灯被人改过' } }] : read())
+  const learner = createLearner({ owner, read: mine })
+  const ask = (name) => learner.ask({ question: '接着做' + name, goal: 'resume', items: items(name) })
+  const first = ask('纸灯')
+  learner.result({ forId: first.id, target: open.纸灯 })
+  learner.result({ forId: ask('木刻').id, target: open.木刻 })
+  clash = true
+  assert.deepEqual([ask('纸灯').id, ask('纸灯').reason], [null, 'not-visible'])
+  assert.notEqual(ask('布旗').id, null)
+  assert.equal(learner.report().goals.resume.results, 1, '靠它学到的先停，木刻那次还算')
+  clash = false
+  assert.equal(learner.report().goals.resume.results, 2, '分清了就恢复')
 })
 
 test('两处同时用一本账，谁也不盖掉谁', async (t) => {

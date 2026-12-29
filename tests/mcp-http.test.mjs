@@ -23,7 +23,7 @@ test('MCP HTTP token sources, persistence and local binding', async t => {
   await assert.rejects(startHttp({ ...parseArgs(['--data', data]), http: '0.0.0.0:0' }, 'token'), /loopback/)
 })
 
-test('stateless Streamable HTTP on a random loopback port', async t => {
+test('Streamable HTTP on a random loopback port', async t => {
   const data = tmpDir('whale-mcp-http-')
   t.after(() => safeRemove(data))
   const token = 'client-token'
@@ -38,7 +38,7 @@ test('stateless Streamable HTTP on a random loopback port', async t => {
     const response = await post(rpc('initialize', { protocolVersion: version }), { 'mcp-protocol-version': version })
     assert.equal(response.status, 200)
     assert.equal(response.headers.get('content-type'), 'application/json')
-    assert.equal(response.headers.has('mcp-session-id'), false)
+    assert.ok(response.headers.get('mcp-session-id'))
     assert.equal((await response.json()).result.protocolVersion, version)
   }
   const listed = await post(rpc('tools/list'), { origin: 'http://localhost:3000' })
@@ -60,7 +60,9 @@ test('stateless Streamable HTTP on a random loopback port', async t => {
   const queryAuth = await fetch(url + '?token=' + token, { method: 'POST', body: JSON.stringify(rpc('ping')) })
   assert.deepEqual((await queryAuth.json()).result, {})
   assert.equal((await post(rpc('ping'), { 'mcp-protocol-version': 'unsupported' })).status, 400)
-  assert.equal((await post([rpc('ping')])).status, 400)
+  const implicit = await post([rpc('ping')])
+  assert.equal(implicit.status, 200)
+  assert.deepEqual((await implicit.json()).map(x => x.id), [1])
   const legacy = { 'mcp-protocol-version': '2025-03-26' }
   const note = { jsonrpc: '2.0', method: 'notifications/initialized' }
   const batch = await post([note, rpc('ping'), { ...rpc('ping'), id: 2 }], legacy)

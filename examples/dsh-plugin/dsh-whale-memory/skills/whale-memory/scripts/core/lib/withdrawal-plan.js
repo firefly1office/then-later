@@ -5,7 +5,7 @@
 //     并且它在备份里第一行的哈希（任何一个容器里的第一行）等于**同一条**墓碑记的 hash。
 //   · 备份里别的身份，只要当前 id 或任何原始旧 id 出现在墓碑的键里，就分不清，整次拒绝（IMPORT_TOMBSTONE_UNCERTAIN）。
 //     不再按 basis、ids、键的样子去判断归属。
-//   · 剔掉的事件：被证明的身份在备份里的 S（当前 id 和它在备份里独占的强旧 id）上的事件。别的事件一行都不动。
+//   · 剔掉的事件：被证明的身份在备份里的 S（当前 id 和它在备份里独占的强旧 id）上的事件，以及只剩墓碑独占键的无主事件。
 //   · 两个容器（JSONL 和 memory.sqlite）里的同一行只算一次（按当前 id 和原始旧 id 取各容器出现次数的最大值）。
 //   · 剔完之后由调用方在剔完的数据上再核一遍可见性（visibilityOf / newlyVisible），剔前看不见、剔后看得见就拒绝。
 // 事件种类和撤回时一样：后记、想起、没弄完按 id，联想按两头，事实键按 expId。封存事件保留，章节不指向经历。
@@ -17,12 +17,12 @@ import { lastActions } from './seal-events.js'
 /** 一行的哈希：和墓碑里记的口径一样（不含行尾换行；CRLF 的 \r 也不算） */
 export const lineHash = (text) => crypto.createHash('sha256').update(String(text).replace(/\r$/, ''), 'utf8').digest('hex')
 
-/** 墓碑里出现过的所有 id（id 和 ids） */
+/** 撤回的当前 id 和独占旧 id，排除共享和歧义键。 */
 export function withdrawnIds(tombRows) {
   const out = new Set()
   for (const t of tombRows || []) {
-    if (t && t.id) out.add(String(t.id))
-    if (t && Array.isArray(t.ids)) for (const id of t.ids) if (id) out.add(String(id))
+    const weak = new Set([...(t.ambiguousIds || []), ...(t.basis?.shared || [])])
+    for (const id of [t.id, ...(t.ids || []), t.basis?.cur, ...(t.basis?.own || [])]) if (id && !weak.has(id)) out.add(id)
   }
   return out
 }
@@ -67,7 +67,7 @@ function mergedRows(perContainer) {
  * pk 是库里这一行的主键（只有库有）。tombRows：校验过的墓碑行。
  * 返回 {
  *   doomed: Map<容器名, Set<下标>>, removedIds: Set<被删经历的当前 id>, eventKeys: Set<id>,
- *   withdrawn: Set<墓碑 id/ids>, uncertain: 分不清的身份数, pkConflicts: 库里主键和内容身份对不上、又牵涉到撤回的行数
+ *   withdrawn: Set<墓碑 id/ids 和已确认的事件键>, uncertain: 分不清的身份数, pkConflicts: 库里主键和内容身份对不上、又牵涉到撤回的行数
  * }
  */
 export function planJoint(containers, tombRows) {
@@ -109,9 +109,14 @@ export function planJoint(containers, tombRows) {
   }
 
   const doomed = new Map(containers.map((c) => [c.name, new Set()]))
-  const eventKeys = new Set()
+  const eventKeys = new Set([...withdrawn].filter(id => backupTable.resolve(id).kind === 'notfound'))
   for (const info of infos) if (confirmed.has(info.id)) doomed.get(info.c).add(info.i)
   for (const cur of confirmed) for (const k of backupTable.byCur.get(cur)?.S || [cur]) eventKeys.add(k)
+
+  for (const key of eventKeys) withdrawn.add(key)
+  for (const { name, entries } of containers) entries.forEach((e, i) => {
+    if (tornWithdrawal(e, ['id'], withdrawn)) doomed.get(name).add(i)
+  })
 
   // 库里主键和内容身份对不上、又牵涉到撤回：按主键删和按内容删会删到不同的经历上，分不清
   let pkConflicts = 0
@@ -119,7 +124,8 @@ export function planJoint(containers, tombRows) {
     if (info.pk === null || info.pk === info.id) continue
     if (TK.has(info.pk) || TK.has(info.id) || confirmed.has(info.pk) || confirmed.has(info.id) || eventKeys.has(info.pk)) pkConflicts += 1
   }
-  return { doomed, removedIds: confirmed, eventKeys, withdrawn, uncertain, pkConflicts }
+  const claimed = new Set(infos.filter(i => !confirmed.has(i.id)).flatMap(i => [i.id, i.cls.raw]).filter(Boolean))
+  return { doomed, removedIds: confirmed, eventKeys, withdrawn, uncertain, pkConflicts, claimed }
 }
 
 /**
@@ -234,6 +240,46 @@ function coded(message, code) {
   return Object.assign(new Error(message), { code })
 }
 
+/**
+ * 写到一半断掉的半行，是不是撤回过的那条的。只认它最外层、已经写全的归属字段（keys）：
+ * 正文和备注里提到的编号不算，编号只写了一截的也不算。断处之前就读不通的，可能是两行粘在了一起，
+ * 删掉会连别人的一起丢，照坏行留着。
+ */
+export function tornWithdrawal({ row, text }, keys, ids) {
+  if (row !== null) return false
+  const line = text.replace(/[\s\0]+$/, '') // 断过电的盘，文件末尾可能补着一串 0
+  let close = '', quoted = false, end = line.length
+  for (let i = 0; i < end; i++) {
+    const c = line[i]
+    if (quoted && c === '\\') {
+      const n = line[i + 1] === 'u' ? 5 : 1
+      if (i + n >= end) end = i // 转义没写完，从这里断开
+      i += n
+    } else if (c === '"') quoted = !quoted
+    else if (quoted) continue
+    else if (c === '{') close = '}' + close
+    else if (c === '[') close = ']' + close
+    else if (c === '}' || c === ']') close = close.slice(1)
+  }
+  if (!close) return false // 括号都关上了还读不通，不是写到一半，是别的坏法
+  // 把断处补成能读的样子。补得上，才说明它就是一行的前半截
+  const head = quoted ? line.slice(0, end) + '"' : line.replace(/[\w.+-]+$/, '')
+  for (const tail of ['', ':null', 'null', '"":null']) {
+    const seen = {}
+    let half
+    try {
+      half = JSON.parse(head + tail + close, (key, value) => {
+        if (keys.includes(key)) seen[key] = (seen[key] || 0) + 1
+        return value
+      })
+    } catch { continue }
+    if (!half || typeof half !== 'object' || Array.isArray(half)) return false
+    if (quoted && close.length === 1) delete half[Object.keys(half).at(-1)] // 断在这一栏中间，它没写全
+    return keys.some((key) => typeof half[key] === 'string' && seen[key] === 1 && ids.has(half[key]))
+  }
+  return false
+}
+
 function parseJson(text) {
   try { return JSON.parse(text) } catch { return null }
 }
@@ -243,8 +289,11 @@ export function readStoreEntries(dir) {
   const db = openDatabase(dir, { readOnly: true })
   if (!db) return null
   try {
-    return db.prepare('SELECT rowid AS rid, id, json FROM records').all()
-      .map((r) => ({ rid: r.rid, pk: String(r.id), text: String(r.json), row: parseJson(r.json) }))
+    return db.prepare('SELECT rowid AS rid, id, CAST(json AS BLOB) AS bytes FROM records').all()
+      .map((r) => {
+        const bytes = Buffer.from(r.bytes), text = bytes.toString()
+        return { rid: r.rid, pk: String(r.id), bytes, text, row: parseJson(text) }
+      })
   } finally {
     try { db.close() } catch { }
   }
@@ -273,7 +322,7 @@ export function storeEventsOn(dir, keys) {
  * 事件的索引（exp_id）和内容（json 里的 id / from）对不上、又牵涉到 keys 时，不猜归属，整次拒绝（一行都不改）。
  * refreshSources：剔之前库和 JSONL 对得上时为 true，删完把 sources 刷成现在 JSONL 的字节数；否则写 -1，让库继续保持过期。
  */
-export function purgeStore(dir, entries, doomedIdx, keys, { refreshSources = false } = {}) {
+export function purgeStore(dir, entries, doomedIdx, keys, { refreshSources = false, withdrawn = keys } = {}) {
   const db = openDatabase(dir, { readOnly: false })
   if (!db) return { records: 0, events: 0 }
   try {
@@ -282,30 +331,32 @@ export function purgeStore(dir, entries, doomedIdx, keys, { refreshSources = fal
     const doomedSeqs = []
     let conflicts = 0
     for (const e of evRows) {
-      const verdict = judgeStoreEvent(e.kind, e.exp_id, e.json, keys)
+      const fields = STORE_EVENT_OWNERS[e.kind]
+      const torn = fields && tornWithdrawal({ row: parseJson(e.json), text: String(e.json) }, fields, withdrawn)
+      const verdict = torn ? 'drop' : judgeStoreEvent(e.kind, e.exp_id, e.json, keys)
       if (verdict === 'conflict') conflicts += 1
       else if (verdict === 'drop') doomedSeqs.push(e.seq)
     }
     if (conflicts) {
       throw coded('memory.sqlite 里有 ' + conflicts + ' 行事件的索引和内容指向的经历对不上，又牵涉到撤回过的经历，分不清归属。', 'IMPORT_STORE_INDEX_CONFLICT')
     }
-    if (!doomedRowids.length && !doomedSeqs.length) return { records: 0, events: 0 }
-
-    db.exec('PRAGMA secure_delete = ON')
-    beginImmediate(db)
-    try {
-      const delRec = db.prepare('DELETE FROM records WHERE rowid = ?')
-      for (const rid of doomedRowids) delRec.run(rid)
-      const delEv = db.prepare('DELETE FROM events WHERE seq = ?')
-      for (const seq of doomedSeqs) delEv.run(seq)
-      if (refreshSources) writeSources(db, sourceVersions(dir))
-      else invalidateSources(db)
-      db.exec('COMMIT')
-    } catch (error) {
-      try { db.exec('ROLLBACK') } catch { }
-      throw error
+    if (doomedRowids.length || doomedSeqs.length) {
+      db.exec('PRAGMA secure_delete = ON')
+      beginImmediate(db)
+      try {
+        const delRec = db.prepare('DELETE FROM records WHERE rowid = ?')
+        for (const rid of doomedRowids) delRec.run(rid)
+        const delEv = db.prepare('DELETE FROM events WHERE seq = ?')
+        for (const seq of doomedSeqs) delEv.run(seq)
+        if (refreshSources) writeSources(db, sourceVersions(dir))
+        else invalidateSources(db)
+        db.exec('COMMIT')
+      } catch (error) {
+        try { db.exec('ROLLBACK') } catch { }
+        throw error
+      }
     }
-    if (!rewriteStore(db)) throw coded('memory.sqlite 里的行删掉了，但没能把库重写一遍，撤回过的原话可能还留在文件的空闲处。', 'IMPORT_STORE_RESIDUE')
+    if (!rewriteStore(db)) throw coded('没能把 memory.sqlite 重写一遍，撤回过的原话可能还留在文件的空闲处。', 'IMPORT_STORE_RESIDUE')
     return { records: doomedRowids.length, events: doomedSeqs.length }
   } finally {
     try { db.close() } catch { }

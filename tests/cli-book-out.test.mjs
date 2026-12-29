@@ -75,7 +75,7 @@ for (const kind of ['junction', 'hard', 'file']) {
     ]) {
       const r = spawnSync(process.execPath, [fileURLToPath(new URL('../' + script, import.meta.url)), ...args], { encoding: 'utf8' })
       assert.equal(r.status, 1, script)
-      assert.match(r.stdout + r.stderr, /memory directory.*记忆目录/)
+      assert.match(r.stdout + r.stderr, /记忆目录之外/, script)
       assert.deepEqual(fs.readFileSync(main), before)
     }
   })

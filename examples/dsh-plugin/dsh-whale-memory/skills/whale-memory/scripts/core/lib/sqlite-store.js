@@ -7,6 +7,7 @@
 // 换容器不换内容：记录和事件的 JSON 形状一个字不改，库里存的就是 JSONL 里那一行。
 // 坏行口径也一样：事件用各自模块的 isValid 判，记录只看能不能解析——和读文件时完全同一条判据。
 import fs from 'node:fs'
+import { readLogText } from './jsonl-stream.js'
 import path from 'node:path'
 import * as laterEvents from './later-events.js'
 import * as sealEvents from './seal-events.js'
@@ -541,6 +542,48 @@ function statDatabase(dir) {
   if (!st.isFile()) throw coded(DB_FILE + ' 不是普通文件（是目录？）：不能当库用，先移走它。', 'STORAGE_UNREADABLE')
   if (st.size === 0) throw coded(DB_FILE + ' 是 0 字节的空文件，不是完整的库（先移走它重新迁移）。', 'STORAGE_INCOMPLETE')
   return st
+}
+
+const readers = { later: laterEvents, seal: sealEvents, recall: recallEvents, unfinished: unfinishedEvents, link: linkEvents, chapter: chapterEvents }
+
+// 审23-阻断3：两侧（JSONL 与库）都必须零坏行，才允许逐行比较。
+// 以前只看库那一侧的 bad：JSONL 多出坏行时被跳过，剩下的行和库一样，就会把库签成新鲜，随后 file 拒读、sqlite 照常返回。
+function same(label, english, file, store) {
+  const refuse = (why, reason) => new Error(label + why + '，不能重签（not re-signed: ' + english + ', ' + reason + '）')
+  if (file.bad) throw Object.assign(refuse('：JSONL 有 ' + file.bad + ' 行坏行', file.bad + ' bad line(s) in JSONL'), { code: 'RESIGN_BAD_LINES' })
+  if (store.bad) throw Object.assign(refuse('：库里有 ' + store.bad + ' 行坏行', store.bad + ' bad row(s) in the database'), { code: 'RESIGN_BAD_LINES' })
+  if (file.rows.length !== store.rows.length) throw refuse(' 条数不一致', 'JSONL and the database hold different numbers of rows')
+  for (let i = 0; i < file.rows.length; i += 1) {
+    if (JSON.stringify(file.rows[i]) !== JSON.stringify(store.rows[i])) throw refuse(' 第 ' + (i + 1) + ' 行不一致', 'row ' + (i + 1) + ' differs')
+  }
+}
+
+// 经历文件按行读：解析不了、或不是合格经历行的都算坏行（和库里 readRecords 的判据 classifyRow 对齐，想象抽屉的行也算坏）
+function readFileRecords(dir) {
+  let raw = ''
+  try { raw = readLogText(path.join(dir, 'self-experience.jsonl')) } catch (error) {
+    if (error?.code === 'ENOENT') return { rows: [], bad: 0 }
+    throw error
+  }
+  const rows = []
+  let bad = 0
+  for (const line of raw.split('\n')) {
+    if (!line.trim()) continue
+    try {
+      const row = JSON.parse(line)
+      if (classifyRow(row).ok) rows.push(row)
+      else bad += 1
+    } catch { bad += 1 }
+  }
+  return { rows, bad }
+}
+
+export function compareStorage(db, dir, suffix = '') {
+  same('经历' + suffix, 'experiences', readFileRecords(dir), readRecords(db))
+  for (const kind of KIND_NAMES) {
+    const got = readers[kind].readAll(dir, { includeSealed: true, reason: 'resign-storage' })
+    same(kind + ' 事件' + suffix, kind + ' events', got, readEvents(db, kind))
+  }
 }
 
 /** 撤回回滚后：库事务已回滚、JSONL 已恢复原内容，只刷新原子改名带来的新文件身份。 */

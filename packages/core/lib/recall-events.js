@@ -3,6 +3,7 @@
 // 参数是记忆目录本身（<data>/plugin-data/biomimetic-memory），与 self-experience 一致
 import { clipText } from './text-boundary.js'
 import fs from 'node:fs'
+import { readLogText } from './jsonl-stream.js'
 import path from 'node:path'
 import { appendLog } from './append-line.js'
 import { withFileLock } from './file-lock.js'
@@ -65,7 +66,7 @@ export function readAll(memDir, { includeSealed, reason } = {}) {
 function readRaw(memDir) {
   let raw = ''
   try {
-    raw = fs.readFileSync(eventsFile(memDir), 'utf8')
+    raw = readLogText(eventsFile(memDir))
   } catch (error) {
     // 只有"还没有这个文件"能当空；权限、是目录、坏盘必须报出来，不能当成 0 条。
     if (error && error.code === 'ENOENT') return { rows: [], bad: 0 }

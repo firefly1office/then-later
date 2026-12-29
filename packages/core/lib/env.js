@@ -15,6 +15,12 @@ export function readEnv(name, env = process.env) {
   return isSet(env[NOW + name]) ? env[NOW + name] : env[BEFORE + name]
 }
 
+/** 命令行、人读工具和提示共用这个顺序。每次调用时再读环境，宿主可逐次指定。 */
+export function resolveLang(lang) {
+  const locale = lang || readEnv('LANG') || process.env.LC_ALL || process.env.LANG || Intl.DateTimeFormat().resolvedOptions().locale
+  return /^zh/i.test(String(locale)) ? 'zh' : 'en'
+}
+
 // 同一个目录换个写法（大小写、末尾的斜杠、链接）还是同一个
 function sameDir(a, b) {
   const [x, y] = [path.resolve(a), path.resolve(b)]
@@ -34,11 +40,12 @@ export function envName(name, env = process.env) {
  * 环境变量里写的数据目录，没设是 undefined。只有它特别：新旧两个名字都设了、指的又不是同一个目录，就报错，请人留一个。
  * 猜错了会写进另一个人的库，或者备份错库。命令行里写了目录的不用问这里，照写的来。
  */
-export function envDataDir(env = process.env) {
+export function envDataDir(env = process.env, { lang } = {}) {
   const [now, before] = [env[NOW + 'DATA_DIR'], env[BEFORE + 'DATA_DIR']]
   if (isSet(now) && isSet(before) && !sameDir(now, before)) {
-    throw Object.assign(new Error('THEN_LATER_DATA_DIR (' + now + ') and its old name WHALE_DATA_DIR (' + before + ') point to different directories, so nothing was read or written. Keep the one you mean and unset the other.'
-      + '（THEN_LATER_DATA_DIR（' + now + '）和它以前的名字 WHALE_DATA_DIR（' + before + '）指的不是同一个目录，所以什么都没读、没写。留下要用的那个，去掉另一个。）'), { code: 'INVALID_DATA_DIR' })
+    const english = 'THEN_LATER_DATA_DIR (' + now + ') and its old name WHALE_DATA_DIR (' + before + ') point to different directories, so nothing was read or written. Keep the one you mean and unset the other.'
+    const chinese = '（THEN_LATER_DATA_DIR（' + now + '）和它以前的名字 WHALE_DATA_DIR（' + before + '）指的不是同一个目录，所以什么都没读、没写。留下要用的那个，去掉另一个。）'
+    throw Object.assign(new Error(lang === 'en' ? english : english + chinese), { code: 'INVALID_DATA_DIR' })
   }
   return readEnv('DATA_DIR', env)
 }
@@ -52,7 +59,11 @@ const dangling = (file) => fs.lstatSync(file, { throwIfNoEntry: false })?.isSymb
 // 里面有没有记忆：'yes'、'no'、'unclear'。有一个「记忆本身」那一类的文件、不是空的，才是 yes；光有文件夹、设置、醒来块给过没有的记号，都不算。
 // unclear 是东西多半在、这会儿够不着：没权限读，路上有一段是断了的链接，导入断在半路
 function memoriesIn(dir) {
-  const library = libraryOf(dir)
+  return memoryState(libraryOf(dir))
+}
+
+export function memoryState(library) {
+  const dir = path.dirname(path.dirname(library))
   try {
     if (importInterrupted(library) || [path.dirname(dir), dir, path.dirname(library), library].some(dangling)) return 'unclear'
     let entries
@@ -92,4 +103,25 @@ export function otherImportLibrary(target) {
   const state = memoriesIn(other)
   if (state === 'unclear') throw new Error('无法核对另一库（cannot check the other library）')
   if (state === 'yes' || isDir(library)) return library
+}
+
+export function checkImportSource(mem) {
+  if (importInterrupted(mem)) throw new Error('现库导入中断，请先完成上次恢复。Finish the interrupted import first: ' + mem)
+  const plugin = path.dirname(mem), root = path.dirname(plugin)
+  const broken = [path.dirname(root), root, plugin, mem, path.join(mem, 'tombstones.jsonl'), path.join(mem, 'seal-events.jsonl')].find(dangling)
+  if (broken) throw new Error('现库链接断开，请检查。Broken link: ' + broken)
+}
+
+export function importDataRoot() {
+  const found = []
+  for (const dir of [path.resolve('data'), ...homes()]) {
+    const state = memoriesIn(dir), mem = libraryOf(dir)
+    if (state === 'unclear') {
+      checkImportSource(mem)
+      throw new Error('无法核对，请检查路径或用 --data 指明现库。Check this path or use --data: ' + dir)
+    }
+    if (state === 'yes' && !found.some(root => sameDir(libraryOf(root), mem))) found.push(dir)
+  }
+  if (found.length > 1) throw new Error('找到多个库，请用 --data 指明现库。Choose one with --data: ' + found.join(' | '))
+  return found[0]
 }

@@ -1,6 +1,7 @@
 // 文件后端：就是现在的 self-experience.jsonl + 各类事件 JSONL。行为与既有实现一致，
 // 只是把「读整个文件」包成一个对象，方便和 SQLite 后端对拍。
 import fs from 'node:fs'
+import { readLogText } from '../jsonl-stream.js'
 import path from 'node:path'
 import { appendLine } from '../append-line.js'
 import { withFileLock } from '../file-lock.js'
@@ -15,7 +16,7 @@ const FILE = 'self-experience.jsonl'
 function readLines(file, valid = null) {
   let raw
   try {
-    raw = fs.readFileSync(file, 'utf8')
+    raw = readLogText(file)
   } catch (error) {
     if (error && error.code === 'ENOENT') return []
     throw error

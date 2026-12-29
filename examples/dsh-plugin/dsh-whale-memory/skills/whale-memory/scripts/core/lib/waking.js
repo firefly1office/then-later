@@ -1,9 +1,11 @@
 // 醒来块：每天第一次被唤醒时，给她一条自己的时间线
+import { localDay, writtenOn } from './as-of.js'
 import { clipText } from './text-boundary.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { appendLine } from './append-line.js'
-import { withFileLock } from './file-lock.js'
+import { readLogText } from './jsonl-stream.js'
+import { withFileLock, withWriteLock, writeFileAtomic } from './file-lock.js'
 import * as exp from './self-experience.js'
 import { assertSealReadable } from './visibility.js'
 import { isPrivateScope } from './scope-key.js'
@@ -52,7 +54,7 @@ function turnUnfinished(rows, now) {
 // strict：用户显式要看（CLI、MCP、本机服务）时传 true，封存日志坏行之类的读取错误照实抛出去。
 // 不传（自动醒来）：读不出来就保持空白——这是契约 §3.2-7 的明确例外（见 contract-v1-zh.md），
 // 但会把错误交给 onError(error)，上层据此知道「空」是因为坏行，不是没东西。
-export function buildWakingBlock(dataDir, chatKey, { now = new Date(), allowGroup = false, lang = 'zh', strict = false, onError = null } = {}) {
+export function buildWakingBlock(dataDir, chatKey, { now = new Date(), allowGroup = false, lang = 'zh', strict = false, onError = null, session } = {}) {
   const W = WAKE[lang === 'en' ? 'en' : 'zh']
   const key = String(chatKey || '').trim()
   if (!mayShow(key, allowGroup)) return ''
@@ -61,11 +63,14 @@ export function buildWakingBlock(dataDir, chatKey, { now = new Date(), allowGrou
   // 显式读取（strict）：在「今天已经醒来过」这类业务性提前返回之前，先确认封存状态读得出来
   if (strict) assertSealReadable(dir)
   const today = dayStr(now)
-  const flag = path.join(dir, 'waking-flags.json')
-  let flags = {}
-  try { flags = JSON.parse(fs.readFileSync(flag, 'utf8')) } catch {}
   const dedupeKey = key + '|' + today
-  if (flags[dedupeKey]) return ''
+  if (session) {
+    if (session.woken === dedupeKey) return ''
+  } else {
+    let flags = {}
+    try { flags = JSON.parse(fs.readFileSync(path.join(dir, 'waking-flags.json'), 'utf8')) } catch {}
+    if (flags[dedupeKey]) return ''
+  }
 
   // 整个醒来块只算无副作用的展示计划；自动醒来失败仍照契约保持空白。
   try {
@@ -75,6 +80,7 @@ export function buildWakingBlock(dataDir, chatKey, { now = new Date(), allowGrou
       const loaded = exp.loadAll(dir)
       const rows = loaded.filter((r) => !r.sealed).map((r) => ({
         day: r.day,
+        wrote: r.day || localDay(r.at),
         text: r.then.text,
         unfinished: r.then.unfinished,
         weight: r.weight,
@@ -96,7 +102,7 @@ export function buildWakingBlock(dataDir, chatKey, { now = new Date(), allowGrou
       if (lastNote && lastNote.text) lines.push(W.note + clipText(String(lastNote.text), 120))
       const unfinished = rows.filter((r) => r.unfinished && !(r.state && (r.state.choice === 'done' || r.state.choice === 'shelved')))
       const shown = turnUnfinished(unfinished, now)
-      for (const r of shown) lines.push(W.unfinished + clipText(String(r.unfinished), 50))
+      for (const r of shown) lines.push(W.unfinished + clipText(String(r.unfinished), 50) + writtenOn(r.wrote, lang))
       if (unfinished.length > shown.length) lines.push(W.more(unfinished.length - shown.length))
       lines.push(W.tail)
       return joinLines(lines)
@@ -109,18 +115,29 @@ export function buildWakingBlock(dataDir, chatKey, { now = new Date(), allowGrou
 }
 
 // 确认已展示：写入 flags，之后同一天同一会话不会再出
-export function consumeWaking(dataDir, chatKey, { now = new Date(), allowGroup = false } = {}) {
+export function consumeWaking(dataDir, chatKey, { now = new Date(), allowGroup = false, session } = {}) {
   const key = String(chatKey || '').trim()
   if (!mayShow(key, allowGroup)) return false
+  if (session) {
+    session.woken = key + '|' + dayStr(now)
+    return true
+  }
 
   const dir = path.join(dataDir, 'plugin-data', 'biomimetic-memory')
-  fs.mkdirSync(dir, { recursive: true })
-  const flag = path.join(dir, 'waking-flags.json')
-  let flags = {}
-  try { flags = JSON.parse(fs.readFileSync(flag, 'utf8')) } catch {}
-  flags[key + '|' + dayStr(now)] = new Date().toISOString()
-  fs.writeFileSync(flag, JSON.stringify(flags), 'utf8')
-  return true
+  return withWriteLock(dir, () => {
+    const flag = path.join(dir, 'waking-flags.json')
+    let flags = {}
+    try {
+      const saved = JSON.parse(readLogText(flag))
+      if (saved && typeof saved === 'object' && !Array.isArray(saved)) flags = saved
+    } catch (error) {
+      // 暂时读不到时不能拿空的盖掉别的会话。内容本来就坏了的，读的那一侧也当没有，重新记起，不然每次都会再出现一遍。
+      if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error
+    }
+    flags[key + '|' + dayStr(now)] = new Date().toISOString()
+    writeFileAtomic(flag, JSON.stringify(flags))
+    return true
+  }, { create: true })
 }
 
 export function leaveNote(dataDir, text) {

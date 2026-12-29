@@ -1,3 +1,4 @@
+import { writtenOn } from './as-of.js'
 import { readLayers } from './memory-layers.js'
 import { recallDual } from './dual-recall.js'
 import { isPrivateKey } from './waking.js'
@@ -24,45 +25,51 @@ export function createActiveMemory(dir, { chatKey, allows, port, embed, now = Da
   const seen = new Map()
   let lastWakeId = null
   let latestTurn = -1
-  return async function onEvent({ turn, trigger, text = '', context = '' }) {
+  return async function onEvent({ turn, trigger, text = '', context = '' }, signal) {
     const quiet = reason => ({ block: '', reason })
     if (!isPrivateKey(chatKey)) return quiet('not-private')
     if (!['wake', 'message'].includes(trigger)) throw Error('unknown memory trigger')
     if (!Number.isSafeInteger(turn) || turn < 0) throw Error('turn must be a nonnegative integer')
     if (turn <= latestTurn) return quiet('already-processed')
-    const options = { allows, port, embed, context, deep: false }
+    // 直接交给数组 map 的，第二个参数是下标，不是取消信号
+    if (typeof signal?.throwIfAborted !== 'function') signal = undefined
+    const options = { allows, port, embed, context, signal, deep: false }
     // 重试期间只读 seen / lastWakeId，不推进轮次。核验通过后才统一提交一次。
     const planned = await withConsistentReadAsync(dir, async () => {
       const time = now()
-      const visibleSeen = new Map()
-      for (const [id, at] of seen) if (time - at < DAY) visibleSeen.set(id, at)
+      const recent = id => seen.has(id) && time - seen.get(id) < DAY
       let item
       if (trigger === 'wake') {
         const open = readLayers(dir, { ...options, layer: 'working' })
         const start = open.findIndex(r => r.id === lastWakeId) + 1
-        const row = open.slice(start).concat(open.slice(0, start)).find(r => !visibleSeen.has(r.id))
+        const row = open.slice(start).concat(open.slice(0, start)).find(r => !recent(r.id))
         if (row) item = { id: row.id, layer: 'working', passage: row.fields[0] }
       } else {
         const hit = (await recallDual(dir, text, options)).items[0]
         if (hit) item = { id: hit.id, layer: hit.layer, passage: hit.passages[0] }
       }
-      if (!item || visibleSeen.has(item.id)) return { result: quiet('nothing-due'), seen: visibleSeen, time }
-      const row = readLayers(dir, { ...options, layer: item.layer }).find(r => r.id === item.id)
-      if (!row?.fields.some(f => f.source === item.passage.source && f.text.includes(item.passage.text))) {
-        return { result: quiet('no-longer-open'), seen: visibleSeen, time }
+      if (!item || recent(item.id)) return { result: quiet('nothing-due') }
+      const row = readLayers(dir, { ...options, layer: item.layer, includeDay: true }).find(r => r.id === item.id)
+      const field = row?.fields.find(f => f.source === item.passage.source && f.text.includes(item.passage.text))
+      if (!field) {
+        return { result: quiet('no-longer-open') }
       }
       const labels = LABELS[lang === 'en' ? 'en' : 'zh']
-      const result = { block: joinLines([labels[item.layer] + item.passage.text]), id: item.id, source: item.passage.source,
+      const date = writtenOn(field.day, lang)
+      const result = { block: joinLines([labels[item.layer] + item.passage.text + date]), id: item.id, source: item.passage.source,
         layer: item.layer, reason: item.layer === 'working' ? 'open-item' : 'related-passage' }
-      return { result, item, seen: visibleSeen, time }
+      return { result, item }
     }, { retry: trigger === 'wake' })
     // 另一个异步轮次先完成时，旧轮次不能倒着覆盖新状态。
+    signal?.throwIfAborted()
     if (turn <= latestTurn) return quiet('superseded')
     latestTurn = turn
-    seen.clear()
-    for (const [id, at] of planned.seen) seen.set(id, at)
+    // 等待期间别的轮次可能已递出同一件事。按提交时的记录复核，不用旧快照覆盖它。
+    const delivered = now()
+    for (const [id, at] of seen) if (delivered - at >= DAY) seen.delete(id)
     if (planned.item) {
-      seen.set(planned.item.id, planned.time)
+      if (seen.has(planned.item.id)) return quiet('nothing-due')
+      seen.set(planned.item.id, delivered)
       if (trigger === 'wake') lastWakeId = planned.item.id
     }
     return planned.result

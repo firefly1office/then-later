@@ -17,7 +17,7 @@ export function append(memDir: string, event: { id: string; thought: string; rea
  * （属于看不见的经历的行不出现，坏封存日志抛 SEAL_EVENTS_CORRUPT）；原样读取要 includeSealed: true + reason，
  * 只用于备份、计坏行、迁移这类内部用途，**不得直接用于展示或提示词**。
  */
-export function readAll(memDir: string, opts?: { includeSealed?: boolean; reason?: string }): { rows: LaterEvent[]; bad: number }
+export function readAll(memDir: string, opts?: { includeSealed?: boolean; reason?: string; strictUtf8?: boolean }): { rows: LaterEvent[]; bad: number }
 
 /** until：只要这一刻（毫秒时间戳）之前（含）的后记 */
 /**
@@ -41,3 +41,15 @@ export function buildRow(event: { id: string; thought: string; reason?: string; 
 export function appendRow(memDir: string, row: LaterEvent, opts?: { timeoutMs?: number }): LaterEvent
 
 export const internals: { FILE: string }
+
+import type { ReadFields } from './read-fields.js'
+
+/** 新写的行用 LaterEvent，读含旧记录的日志用 LaterEventReader。 */
+export type ReadLaterEvent = ReadFields<LaterEvent, 'at' | 'day' | 'reason'>
+
+export interface LaterEventReader {
+  readAll(...args: Parameters<typeof readAll>): { rows: ReadLaterEvent[]; bad: number }
+  list(...args: Parameters<typeof list>): ReadLaterEvent[]
+  groupByExp(...args: Parameters<typeof groupByExp>): Map<string, ReadLaterEvent[]>
+  groupRows(rows: ReadLaterEvent[], opts?: Parameters<typeof groupRows>[1]): Map<string, ReadLaterEvent[]>
+}

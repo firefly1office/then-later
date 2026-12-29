@@ -657,13 +657,14 @@ export function readTimeline(dir, opts = {}) {
 }
 
 function readTimelineOnce(dir, { from, to, asOf, backend, limit = 8, id, includeSealed = false, reason } = {}) {
-  for (const day of [from, to]) {
+  for (const [field, day] of Object.entries({ from, to })) {
     if (day === undefined) continue
-    if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error('Expected YYYY-MM-DD')
-    const date = new Date(day + 'T00:00:00Z')
-    if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== day) throw new Error('Invalid calendar day')
+    const date = typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day) && new Date(day + 'T00:00:00Z')
+    if (!date || !Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== day) {
+      throw inputError(field + ' must be a valid date YYYY-MM-DD（请填写有效日期，如 2001-02-03）')
+    }
   }
-  if (from && to && from > to) throw new Error('from must not be after to')
+  if (from && to && from > to) throw inputError('from must not be after to（开始日期不能晚于结束日期）')
   if (!Number.isSafeInteger(limit) || limit < 0) throw new Error('limit must be a non-negative integer')
   const viewRows = loadView(dir, { asOf, backend, includeSealed, reason })
   const full = wantsFullView({ includeSealed, reason })
@@ -1256,7 +1257,7 @@ function buildExperienceRow(dir, { text, scene = '', feeling = [], thought = '',
   // 只拒绝会写成 [object Object] 的。null 当没给、数字转成字、认不得的权重当普通，都和以前一样：
   // 宿主多传一个 null，不能换来整条经历写不进去。
   if (typeof quote === 'string') quote = { text: quote }
-  for (const [name, value] of Object.entries({ text, scene, thought, unfinished, kind, source, 'quote.text': quote?.text, 'quote.source': quote?.source })) {
+  for (const [name, value] of Object.entries({ text, scene, thought, unfinished, kind, 'quote.text': quote?.text, 'quote.source': quote?.source })) {
     if (typeof value === 'object' && String(value).includes('[object ')) throw inputError(`${name} must be text, not an object.（${name} 要是一段文字，不能是对象。）`)
   }
   if (!String(text || '').trim()) throw inputError('text cannot be empty.（text 不能是空的。）')
@@ -1283,7 +1284,7 @@ function buildExperienceRow(dir, { text, scene = '', feeling = [], thought = '',
     at: now.toISOString(),
     day: now.toLocaleDateString('sv-SE'),
     author: 'self',
-    source,
+    source, // 给什么存什么：宿主靠它认是哪边来的，换了写法，它自己的判断就对不上了
     kind: safeKind,
     weight: WEIGHTS.has(weight) ? weight : 'normal',
     then: {
@@ -1531,6 +1532,20 @@ function recallInner(dir, query, { limit = 3, minOverlap = 1, mark = false, minR
   }
 
   const q = ctxText ? ctxText + ' ' + q0 : q0
+  const found = literalRank(rows, q, { limit, mode, gate, minOverlap, minRatio, onMeasure })
+  const picked = withExpand(found)
+
+  if (!mark || !found.length) return picked
+
+  // 记完就地 +1，不回读全量；下一次读取自然会对上。
+  // 只记基础命中：扩展补进来的不算"想起"（她没被问起，是顺着别的线索想到的）。
+  const pending = { found, hits: picked, query: q, backend }
+  if (deferMark) return { pendingRecallMarks: pending }
+  return commitRecallMarks(dir, pending)
+}
+
+// 只对已经过可见性过滤的行做字面召回，保留输入顺序用于同分同刻的记录。
+function literalRank(rows, q, { limit = 3, mode = 'strict', gate = 'cover', minOverlap = 1, minRatio = 0.6, onMeasure } = {}) {
   const parsed = queryTerms(q)
   const { terms } = parsed
   const required = requiredOverlap(parsed, { mode, minOverlap, minRatio })
@@ -1545,7 +1560,8 @@ function recallInner(dir, query, { limit = 3, minOverlap = 1, mark = false, minR
       if (!fields.includes(label)) fields.push(label)
     }
     // 最初写下的、原文锚、后来才明白的：都参与匹配；后记逐条看，记下是哪几条让它被想起
-    take(matchedTerms(terms, r.then.text + ' ' + r.then.thought + ' ' + (r.then.feeling || []).join(' ')), 'then')
+    // 旧记录可能没有「想法」这一栏。垫一个切不进词里的字符，免得正文末字和感受首字拼成一个词（「弹开」「心慌」不是「开心」）
+    take(matchedTerms(terms, r.then.text + ' ' + (r.then.thought ?? '\0') + ' ' + (r.then.feeling || []).join(' ')), 'then')
     if (r.then.quote) take(matchedTerms(terms, (r.then.quote.text || '') + ' ' + (r.then.quote.source || '')), 'quote')
     const matchedLater = []
     const laterText = (l) => String(l.thought || '') + ' ' + (Array.isArray(l.feeling) ? l.feeling.join(' ') : '')
@@ -1566,7 +1582,7 @@ function recallInner(dir, query, { limit = 3, minOverlap = 1, mark = false, minR
     return { matched, n: matched.size, size, matchedIn: fields, matchedLater, cover: coverage(units, fieldsText) }
   }
   const weightOf = (r) => (r.weight === 'important' ? 3 : r.weight === 'minor' ? 0.5 : 1)
-  const found = rows.map((r) => {
+  return rows.map((r) => {
     const { matched, n, size, matchedIn, matchedLater, cover } = measure(r)
     const legacy = gate === 'legacy'
     const s = (n / Math.sqrt(size)) * weightOf(r) * (legacy ? 1 : 0.5 + cover)
@@ -1580,15 +1596,6 @@ function recallInner(dir, query, { limit = 3, minOverlap = 1, mark = false, minR
     .filter((x) => (!q ? true : mode === 'loose' || gate === 'legacy' ? x.n >= required : x.n >= minOverlap && x.cover >= MIN_COVER))
     .sort((a, b) => b.s - a.s || String(b.r.at).localeCompare(String(a.r.at)))
     .slice(0, limit).map((x) => x.r)
-  const picked = withExpand(found)
-
-  if (!mark || !found.length) return picked
-
-  // 记完就地 +1，不回读全量；下一次读取自然会对上。
-  // 只记基础命中：扩展补进来的不算"想起"（她没被问起，是顺着别的线索想到的）。
-  const pending = { found, hits: picked, query: q, backend }
-  if (deferMark) return { pendingRecallMarks: pending }
-  return commitRecallMarks(dir, pending)
 }
 
 const laterDay = (l) => l.day || localDay(l.at)
@@ -1751,7 +1758,7 @@ export function renderTwoPart(entry, { now = new Date(), lang = 'zh', excerpt, i
 
 // 给擦除（阶段 4）复用的内部口径：一行原样 → 她的一条经历（含旧格式的 id 推导）
 const defaultNewExperienceId = ({ now }) => 'exp_' + now.getTime().toString(36) + Math.random().toString(36).slice(2, 6)
-export const internals = { WEIGHTS, FILE, normalize, legacyId, loadView, identitiesOf, identifyRaw, newExperienceId: defaultNewExperienceId, defaultNewExperienceId }
+export const internals = { literalRank, WEIGHTS, FILE, normalize, legacyId, loadView, identitiesOf, identifyRaw, newExperienceId: defaultNewExperienceId, defaultNewExperienceId }
 // 兼容旧调用：只要一句摘要的地方仍可用
 // 宿主拿用户的原话直接来召回、再自动塞进提示词：默认走 strict 的新口径（cover）。
 // 旧口径（legacy）在同批用例上编造率 27.8%（见 docs/reports/eval.md），自动递回不能默认用它；

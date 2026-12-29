@@ -31,7 +31,7 @@ export function generateTokenFile(tokenFile, platform = process.platform) {
   let acl = null
   try {
     if (platform === 'win32') acl = restrictWindowsAcl(tokenFile)
-    fs.writeSync(fd, token + '\n', null, 'utf8')
+    fs.writeFileSync(fd, token + '\n', 'utf8')
   } finally {
     fs.closeSync(fd)
   }

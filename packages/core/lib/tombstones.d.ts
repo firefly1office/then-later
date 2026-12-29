@@ -17,7 +17,7 @@ export interface Tombstone {
 export const eventsFile: (memDir: string) => string
 export function isValid(r: unknown): r is Tombstone
 /** 读全部墓碑（文件不存在 = 还没撤回过任何一条） */
-export function readAll(memDir: string): { rows: Tombstone[]; bad: number }
+export function readAll(memDir: string, opts?: { strictUtf8?: boolean }): { rows: Tombstone[]; bad: number }
 export function append(memDir: string, row: Tombstone): Tombstone
 export function byId(memDir: string, id: string): Tombstone | null
 /** 已撤回的全部 id */

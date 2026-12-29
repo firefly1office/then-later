@@ -222,19 +222,20 @@ for (const lang of LANGS) {
     assert.ok(name.startsWith('memory-backup-'), name)
 
     const there = add('my-ai-2')
+    const folder = restore.at(-1).replace(/<[^<>]+>$/, '') // 教程里的 <备份目录名> 由人换成真的名字
     const from = (place) => run(there, [...restore.slice(0, -1), place])
     const refused = async (place, why) => {
       const { status, screen } = await from(place)
       assert.equal(status, 1, screen)
       assert.match(screen, why)
     }
-    await refused(restore.at(-1), /Not a then-later export directory/) // 没按 Tab 就回车
+    await refused(folder, /Not a then-later export directory|不是 then-later 导出目录/) // 没按 Tab 就回车
     copyTree(path.join(backups, name), path.join(there, 'half'))
     fs.unlinkSync(path.join(there, 'half', 'later-events.jsonl'))
-    await refused('half', /WRITE_FAILED[\s\S]*File missing from export/)
+    await refused('half', /INVALID_INPUT[\s\S]*(File missing from export|导出缺少文件)/)
     assert.ok(!fs.existsSync(path.join(there, 'data')), '没拷全的备份不该留下半份记忆')
-    good(await from(restore.at(-1) + name))
-    await refused(restore.at(-1) + name, /Target already has data/)
+    good(await from(folder + name))
+    await refused(folder + name, /Target already has data|目标已有数据/)
 
     // 真的换电脑：备份跟程序放在一起，只写它的名字
     const moved = add('new computer')

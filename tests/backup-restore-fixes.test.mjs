@@ -288,7 +288,10 @@ test('备份、恢复演练的命令：看帮助、开关写错都不动手，�
     assert.equal(r.status, 1, extra.join(' '))
     assert.equal(JSON.parse(r.stdout).ok, false)
   }
-  assert.match(JSON.parse(go('backup.mjs', ...base, '--quiet').stdout).error, /remove it.*--keep.*去掉它再跑/)
+  for (const [lang, said] of [['zh', /去掉它再跑.*--keep/], ['en', /remove it.*--keep/i]]) {
+    const r = spawnSync(process.execPath, [path.join(root, 'tools/backup.mjs'), ...base, '--quiet'], { encoding: 'utf8', env: { ...process.env, THEN_LATER_LANG: lang } })
+    assert.match(JSON.parse(r.stdout).error, said)
+  }
   assert.deepEqual(fs.readdirSync(out), before)
   assert.equal(go('restore-check.mjs', '--help').status, 0)
   assert.equal(go('restore-check.mjs', '--from', path.join(out, before[0]), '--json').status, 0)
@@ -317,13 +320,13 @@ sq('导入时剔掉了撤回过的行、库却重写不了：不装上去，说�
 
 test('每日备份按启动目录定位，拒绝放进原数据目录', t => {
   const { data, out } = layout(t)
-  // 用 node 模拟 7z，按子进程的工作目录解释输出路径。旁边放一个 package.json：上级目录里标了 "type": "module" 的也管不到它。
-  fs.writeFileSync(path.join(data, 'package.json'), '{}')
-  fs.writeFileSync(path.join(data, 'a'), "const fs = require('node:fs'); fs.mkdirSync(require('node:path').dirname(process.argv[2]), { recursive: true }); fs.writeFileSync(process.argv[2], '7z')")
+  // 在每日备份子进程内模拟 7z，仍按传给它的工作目录解释输出路径，不再启动第三个 Node。
+  const fakeZip = "function execFileSync(_, args, { cwd }) { const file = path.resolve(cwd, args[1]); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, '7z') }"
   const script = path.join(out, 'daily.mjs')
   fs.writeFileSync(script, fs.readFileSync(path.join(root, 'tools/daily-backup.mjs'), 'utf8')
     .replace("'C:/Users/USER/QQAgentData'", JSON.stringify(data))
-    .replace("'C:/Program Files/7-Zip/7z.exe'", JSON.stringify(process.execPath))
+    .replace("'C:/Program Files/7-Zip/7z.exe'", "'unused-test-7z'")
+    .replace("import { execFileSync } from 'node:child_process'", fakeZip)
     .replace("'../packages/core/lib/archive.js'", JSON.stringify(new URL('../packages/core/lib/archive.js', import.meta.url).href)))
   const run = cwd => spawnSync(process.execPath, [script], { cwd, encoding: 'utf8' })
   const made = run(out)

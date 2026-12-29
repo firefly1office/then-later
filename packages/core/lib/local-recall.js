@@ -54,12 +54,29 @@ export function candidatesFor(rows, query, context, review = 'grounded') {
   return ids.map(id => ({ id, fields: fields(byId.get(id)) }))
 }
 
+// Node 20.0–20.2 没有 AbortSignal.any。
+export function modelSignal(signal, ms) {
+  const timeout = AbortSignal.timeout(ms)
+  if (!(signal instanceof AbortSignal)) return timeout
+  if (AbortSignal.any) return AbortSignal.any([signal, timeout])
+  signal.throwIfAborted()
+  const controller = new AbortController()
+  const abort = () => {
+    signal.removeEventListener('abort', abort)
+    timeout.removeEventListener('abort', abort)
+    controller.abort()
+  }
+  signal.addEventListener('abort', abort)
+  timeout.addEventListener('abort', abort)
+  return controller.signal
+}
+
 async function chat(endpoint, system, input, decoding) {
   // Older callers of the judge helpers pass just the loopback port.
-  const { port, model } = typeof endpoint === 'number' ? { port: endpoint } : endpoint
+  const { port, model, signal } = typeof endpoint === 'number' ? { port: endpoint } : endpoint
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('invalid loopback port')
   const res = await fetch('http://127.0.0.1:' + port + '/v1/chat/completions', {
-    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(120000), headers: modelHeaders(port),
+    method: 'POST', redirect: 'error', signal: modelSignal(signal, 120000), headers: modelHeaders(port),
     body: JSON.stringify({ ...(model ? { model } : {}), messages: [{ role: 'system', content: system }, { role: 'user', content: JSON.stringify(input) }],
       temperature: 0, seed: 42, ...decoding, chat_template_kwargs: { enable_thinking: false } })
   })
@@ -347,7 +364,7 @@ async function locateEvent(visible, query, context, endpoint) {
   return { status: 'related', items: [{ id: candidate.id, method: 'local-model', passages: [evidence] }] }
 }
 
-export async function recallLocal(dir, query, { port, model = readEnv('LOCAL_RECALL_MODEL'), context = '', asOf = null, limit = 3, review = 'grounded', deep = false } = {}) {
+export async function recallLocal(dir, query, { port, model = readEnv('LOCAL_RECALL_MODEL'), context = '', asOf = null, limit = 3, review = 'grounded', deep = false, signal } = {}) {
   if (!['grounded', 'contrast', 'premise', 'event'].includes(review)) throw Error('unknown local recall review mode')
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('an explicit local model port is required')
   if (typeof query !== 'string' || typeof context !== 'string' || query.length > 500 || context.length > 500) throw Error('expected query and context of up to 500 characters')
@@ -356,7 +373,7 @@ export async function recallLocal(dir, query, { port, model = readEnv('LOCAL_REC
   if (typeof dir !== 'function') assertSealReadable(dir)
   if (!limit || !query.trim()) return { status: 'unmatched', items: [] }
   const visible = () => (typeof dir === 'function' ? dir() : loadAll(dir, { asOf })).filter(r => !r.sealed)
-  const endpoint = { port, model }
+  const endpoint = { port, model, signal }
   if (review === 'event') return locateEvent(visible, query, context, endpoint)
   const candidates = candidatesFor(visible(), query, context, review)
   const unchanged = (c, rows) => {

@@ -65,15 +65,17 @@ test('写下两条、问一句命中、最后能看到自己改过的主意', ()
   safeRemove(dir)
 })
 
-test('群聊会话不递记忆', () => {
+test('群聊会话不递记忆，也不能给私聊写入经历', t => {
   const dir = tmpDir('refhost-group-')
+  t.after(() => safeRemove(dir))
   const input = ['/write 夜里翻完灯塔那章', '灯塔那章你记得吗', '/quit'].join('\n')
   const r = spawnSync(process.execPath, [decodeURIComponent(host), '--data', dir, '--chat', 'group:10001'], { input, encoding: 'utf8' })
   const out = (r.stdout || '') + (r.stderr || '')
   assert.equal(r.status, 0, out)
   assert.ok(out.includes('not-private'), out)
+  assert.doesNotMatch(out, /已写下|条经历/)
+  assert.equal(fs.existsSync(path.join(dir, 'plugin-data/biomimetic-memory/self-experience.jsonl')), false, out)
   assert.ok(!out.includes('会把这一段递进上下文'))
-  safeRemove(dir)
 })
 
 test('群聊里 /changed 不打印任何原文', () => {

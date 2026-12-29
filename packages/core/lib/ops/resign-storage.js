@@ -11,60 +11,13 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { cliLang, cliMessage } from '../cli-language.js'
+import { languageArgs } from './language.js'
 import { parseFlags } from './flags.js'
 import { cleanStaleCopies } from './temp-copies.js'
 import { packageAround } from '../archive.js'
-import { classifyRow } from '../identity.js'
-import { openDatabase, requireSqlite, readRecords, readEvents, readSnapshot, writeSources, sourceVersions, KIND_NAMES, DB_FILE } from '../sqlite-store.js'
+import { openDatabase, requireSqlite, readSnapshot, writeSources, sourceVersions, compareStorage, DB_FILE } from '../sqlite-store.js'
 import { withWriteLock } from '../file-lock.js'
-import * as laterEvents from '../later-events.js'
-import * as sealEvents from '../seal-events.js'
-import * as recallEvents from '../recall-events.js'
-import * as unfinishedEvents from '../unfinished-events.js'
-import * as linkEvents from '../link-events.js'
-import * as chapterEvents from '../chapter-events.js'
-
-const readers = { later: laterEvents, seal: sealEvents, recall: recallEvents, unfinished: unfinishedEvents, link: linkEvents, chapter: chapterEvents }
-
-// 审23-阻断3：两侧（JSONL 与库）都必须零坏行，才允许逐行比较。
-// 以前只看库那一侧的 bad：JSONL 多出坏行时被跳过，剩下的行和库一样，就会把库签成新鲜，随后 file 拒读、sqlite 照常返回。
-function same(label, english, file, store) {
-  const refuse = (why, reason) => new Error(label + why + '，不能重签（not re-signed: ' + english + ', ' + reason + '）')
-  if (file.bad) throw Object.assign(refuse('：JSONL 有 ' + file.bad + ' 行坏行', file.bad + ' bad line(s) in JSONL'), { code: 'RESIGN_BAD_LINES' })
-  if (store.bad) throw Object.assign(refuse('：库里有 ' + store.bad + ' 行坏行', store.bad + ' bad row(s) in the database'), { code: 'RESIGN_BAD_LINES' })
-  if (file.rows.length !== store.rows.length) throw refuse(' 条数不一致', 'JSONL and the database hold different numbers of rows')
-  for (let i = 0; i < file.rows.length; i += 1) {
-    if (JSON.stringify(file.rows[i]) !== JSON.stringify(store.rows[i])) throw refuse(' 第 ' + (i + 1) + ' 行不一致', 'row ' + (i + 1) + ' differs')
-  }
-}
-
-// 经历文件按行读：解析不了、或不是合格经历行的都算坏行（和库里 readRecords 的判据 classifyRow 对齐，想象抽屉的行也算坏）
-function readFileRecords(dir) {
-  let raw = ''
-  try { raw = fs.readFileSync(path.join(dir, 'self-experience.jsonl'), 'utf8') } catch (error) {
-    if (error?.code === 'ENOENT') return { rows: [], bad: 0 }
-    throw error
-  }
-  const rows = []
-  let bad = 0
-  for (const line of raw.split('\n')) {
-    if (!line.trim()) continue
-    try {
-      const row = JSON.parse(line)
-      if (classifyRow(row).ok) rows.push(row)
-      else bad += 1
-    } catch { bad += 1 }
-  }
-  return { rows, bad }
-}
-
-function compare(db, dir, suffix = '') {
-  same('经历' + suffix, 'experiences', readFileRecords(dir), readRecords(db))
-  for (const kind of KIND_NAMES) {
-    const got = readers[kind].readAll(dir, { includeSealed: true, reason: 'resign-storage' })
-    same(kind + ' 事件' + suffix, kind + ' events', got, readEvents(db, kind))
-  }
-}
 
 // 备份包里的库不能签：改一个字节，整包就和清单对不上。库是链接、指到包里去的也一样。
 function refusePackage(dir) {
@@ -82,7 +35,7 @@ function refusePackage(dir) {
 // 核对用拷出来的那一份：WAL 模式的库就算只读，一打开旁边也会多出 -shm、-wal。拷的时候库变了就重拷。
 function withCopy(dir, fn) {
   const file = path.join(dir, DB_FILE)
-  if (!fs.existsSync(file)) throw new Error('没有 memory.sqlite，不能重签（no memory.sqlite in this directory）')
+  if (!fs.existsSync(file)) throw Object.assign(new Error('没有 memory.sqlite，不能重签（no memory.sqlite in this directory）'), { invalidDir: true })
   // 库是链接时，旁文件在链接旁边还是在真文件旁边，各系统不一样：哪边有用哪边的
   const real = fs.realpathSync(file)
   const from = (tail) => fs.existsSync(file + tail) ? file + tail : real + tail
@@ -119,7 +72,7 @@ export async function resignStorage(dir, { write = false } = {}) {
   cleanStaleCopies(dir, path.join(dir, DB_FILE))
   requireSqlite()
   refusePackage(dir)
-  withCopy(dir, (db) => compare(db, dir))
+  withCopy(dir, (db) => compareStorage(db, dir))
   if (!write) return { ok: true, write: false }
   const db = openDatabase(dir, { readOnly: true })
   const backup = path.join(dir, '.' + DB_FILE + '.resign-backup-' + new Date().toISOString().replace(/[:.]/g, '-') + '-' + process.pid)
@@ -136,7 +89,7 @@ export async function resignStorage(dir, { write = false } = {}) {
         target.exec('BEGIN IMMEDIATE')
         try {
           // 上面核过以后，到拿住锁为止，中间也不能放过变化：在写事务里再逐行核一次。
-          compare(target, dir, '（重签前复核）')
+          compareStorage(target, dir, '（重签前复核）')
           writeSources(target, sourceVersions(dir))
           target.exec('COMMIT')
         } catch (error) {
@@ -164,9 +117,9 @@ const USAGE = `用法：then-later resign-storage <记忆目录> [--write]
 用 sqlite 后端的，搬家、恢复备份以后读库报 STORAGE_STALE 时用它，不必重新迁移。先停掉所有在用这个目录的程序。
 <记忆目录> 是你在用的那一份（通常是 <数据根目录>/plugin-data/biomimetic-memory），不是备份包。指到备份包会停下：先 import 到新目录，再对新目录重签。
 不加 --write 只核对，什么都不改；库里和 JSONL 逐行一致，加了 --write 才重签。
-退出码：0 一致（加了 --write 就是已经重签好）；1 没做成，看报错；2 用法不对，什么都没做。
+退出码：0 一致（加了 --write 就是已经重签好）；1 没做成，看报错；2 用法不对，什么都没做。`
 
-Usage: then-later resign-storage <memory-dir> [--write]
+const USAGE_EN = `Usage: then-later resign-storage <memory-dir> [--write]
 For the sqlite backend: use it when a copied or restored database reports STORAGE_STALE. Stop every program that uses the directory first.
 <memory-dir> is the directory in use (usually <data-root>/plugin-data/biomimetic-memory), not a backup package. It stops at a package: import that into a new directory first, then re-sign the new directory.
 Without --write it only compares the database with the JSONL files. With --write it re-signs the database if they match row by row.
@@ -174,28 +127,34 @@ Exit codes: 0 they match (and with --write, the database is re-signed); 1 not do
 
 async function run(argv) {
   const isFlag = (arg) => arg.startsWith('--') || arg === '-h'
-  const [dir = '', ...more] = argv.filter((arg) => !isFlag(arg))
-  let args
+  const lang = cliLang(argv)
+  const usage = lang === 'en' ? USAGE_EN : USAGE
+  let args, dir
   try {
+    argv = languageArgs(argv).args
+    const [directory = '', ...more] = argv.filter(arg => !isFlag(arg))
+    dir = directory
     args = parseFlags(argv.filter(isFlag), { switches: ['write'] })
     if (!args.help && more.length) throw new Error('One directory only; nothing was done. Quote a path that contains spaces. Extra: ' + more.join(' ') + '（只能给一个目录，什么都没做；路径里有空格的，用引号括起来。多出来的：' + more.join(' ') + '）')
   } catch (error) {
-    console.error(error.message)
+    console.error(cliMessage(error.message, lang))
     return 2
   }
   if (args.help) {
-    console.log(USAGE)
+    console.log(usage)
     return 0
   }
   if (!dir.trim()) {
-    console.error(USAGE)
+    console.error(usage)
     return 2
   }
   try {
     console.log(JSON.stringify(await resignStorage(dir, { write: Boolean(args.write) })))
     return 0
   } catch (error) {
-    console.error(String(error?.message || error))
+    if (error.invalidDir || error.code === 'RESIGN_IN_PACKAGE') console.error(cliMessage(error.message, lang))
+    else if (lang === 'en' && error.code === 'SQLITE_UNAVAILABLE') console.error('This command needs node:sqlite. Use Node 22.13 or newer with SQLite enabled.')
+    else console.error(String(error?.message || error))
     return 1
   }
 }

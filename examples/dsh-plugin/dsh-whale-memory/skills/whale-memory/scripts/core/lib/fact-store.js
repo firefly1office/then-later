@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { withFileLock, withWriteLock, writeFileAtomic } from './file-lock.js';
 import { classifyEntry } from './storage-files.js';
+import { readWhole } from './jsonl-stream.js';
 import { decodeUtf8 } from './entry-input.js';
 
 const FILE = 'fact-cards.jsonl';
@@ -94,8 +95,11 @@ function serializeFacts(rows, bad = []) {
 function readFacts(file) {
   const rows = [];
   const bad = [];
-  if (!fs.existsSync(file)) return { rows, bad };
-  const buf = fs.readFileSync(file);
+  let buf;
+  try { buf = readWhole(file); } catch (error) {
+    if (error.code === 'ENOENT') return { rows, bad };
+    throw error;
+  }
   for (let start = 0; start < buf.length;) {
     const nl = buf.indexOf(10, start);
     let line = buf.subarray(start, nl < 0 ? buf.length : nl);

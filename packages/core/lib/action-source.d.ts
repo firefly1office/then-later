@@ -19,7 +19,7 @@ export interface ClassifySourceInput {
   tool?: string
   /**
    * 这一轮的外部触发，必须是结构化描述：
-   * - null：这一轮没有外部输入（唯一能得到 self 的入口）
+   * - null 或 {kind:'none'}：这一轮没有外部输入，可得到 self
    * - {kind:'user-request', action?, tool?}：用户要求
    * - {kind:'user-mention'}：提到但不是要求
    * - {kind:'system'}：定时器 / 空闲窗口 / 提醒（不是 self）
@@ -30,4 +30,4 @@ export interface ClassifySourceInput {
 
 export declare function classifySource(input?: ClassifySourceInput | null): ActionSource
 export declare function noExternalInput(): null
-export declare function describeSource(source: string, opts?: { system?: boolean }): string
+export declare function describeSource(source: string, opts?: { lang?: 'en' | 'zh'; system?: boolean }): string

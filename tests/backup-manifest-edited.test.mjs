@@ -23,6 +23,8 @@ function whale(...args) {
   const r = spawnSync(process.execPath, [bin, ...args], { encoding: 'utf8' })
   return { status: r.status, out: JSON.parse(r.stdout), text: r.stdout }
 }
+// 命令行报错只说一种语言。被拒绝的命令什么都不动，换英文再跑一遍看英文那句
+const refusal = (...args) => whale(...args, '--lang', 'en').out.error
 
 function seeded(t) {
   const dir = tmpDir('whale-manifest-')
@@ -81,9 +83,11 @@ for (const [how, change] of Object.entries(EDITS)) {
     assert.equal(refused.status, 1, shown(refused))
     assert.equal(fs.existsSync(target), false, '没导就什么都不留')
     assert.equal(refused.out.code, 'ARCHIVE_MANIFEST_MISMATCH')
-    assert.ok(refused.out.error.includes('Checksum mismatch: manifest.json') && refused.out.error.includes(DOUBT(n)), shown(refused))
+    assert.ok(refused.out.error.includes('文件校验不通过：manifest.json') && refused.out.error.includes(DOUBT(n)), shown(refused))
     assert.match(refused.out.error, /在同一条命令后面加 --force true/)
-    assert.match(refused.out.error, /run the same command again with --force true/)
+    const english = refusal('import', '--data', target, '--from', pkg)
+    assert.match(english, /Checksum mismatch: manifest[.]json.*run the same command again with --force true/)
+    assert.doesNotMatch(english, /[\u4e00-\u9fff]/)
     assert.ok(!/pre-import/.test(refused.out.error), '目标是空的，不提要挪走什么：' + refused.out.error)
 
     // 照提示：同一条命令后面加 --force true
@@ -106,7 +110,8 @@ test('包里有清单没列的文件：演练和导入都点名，不带进来�
   fs.writeFileSync(path.join(pkg, 'more', 'deep.txt'), '又一个')
   const intact = whale('import', '--data', path.join(dir, 'x'), '--from', pkg, '--force', 'true')
   assert.equal(intact.status, 1, shown(intact))
-  assert.match(intact.out.error, /not in manifest[.]json: more\/deep[.]txt, stray[.]txt/)
+  assert.match(intact.out.error, /有 2 个文件不在清单里：more\/deep[.]txt、stray[.]txt/)
+  assert.match(refusal('import', '--data', path.join(dir, 'x'), '--from', pkg, '--force', 'true'), /not in manifest[.]json: more\/deep[.]txt, stray[.]txt/)
   assert.equal(whale('restore-check', '--from', pkg).out.verdict, '不可恢复')
   assert.equal(fs.existsSync(path.join(dir, 'x')), false)
 
@@ -166,7 +171,8 @@ for (const [name, zh, en] of [['tombstones.jsonl', '撤回过的经历会重新�
       const target = path.join(dir, 'new')
       const r = whale('import', '--data', target, '--from', pkg, ...force)
       assert.equal(r.status, 1, shown(r))
-      for (const said of [r.out.error, check(drill, '备份包完整').detail]) assert.ok(said.includes('没有 ' + name + '，' + zh) && said.includes('Without ' + name + ', ' + en) && !/--force/.test(said), said)
+      const english = refusal('import', '--data', target, '--from', pkg, ...force)
+      for (const said of [r.out.error + english, check(drill, '备份包完整').detail]) assert.ok(said.includes('没有 ' + name + '，' + zh) && said.includes('Without ' + name + ', ' + en) && !/--force/.test(said), said)
       assert.equal(fs.existsSync(target), false)
     }
     assert.deepEqual(digest(pkg), before)
@@ -224,9 +230,9 @@ test('目标目录里已经有数据：报错先说清会把它挪到旁边；�
   const refused = whale('import', '--data', data, '--from', pkg)
   assert.equal(refused.status, 1, shown(refused))
   assert.match(refused.out.error, /已经有数据.*[.]pre-import-/)
-  assert.match(refused.out.error, /already has data.*[.]pre-import-/)
+  assert.match(refusal('import', '--data', data, '--from', pkg), /already has data.*[.]pre-import-/)
   assert.deepEqual(digest(there), old, '没加就一个字节不动')
-  const done = whale('import', '--data', data, '--from', pkg, '--force', 'true')
+  const done = whale('import', '--data', data, '--from', pkg, '--force', 'true', '--drop-newer', 'true')
   assert.equal(done.status, 0, shown(done))
   assert.ok(done.out.backup.includes('.pre-import-') && done.out.manifestMismatch === true, shown(done))
   assert.deepEqual(digest(done.out.backup), old)
@@ -241,7 +247,8 @@ test('记忆目录里有自己的 manifest.json 的包：动过的是包的清�
   fs.writeFileSync(manifest, fs.readFileSync(manifest, 'utf8').replaceAll('\n', '\r\n'))
   assert.equal(whale('restore-check', '--from', pkg).status, 2)
   const target = path.join(dir, 'new')
-  assert.match(whale('import', '--data', target, '--from', pkg).out.error, /Checksum mismatch: whale-memory-export[.]json.*--force true/)
+  assert.match(whale('import', '--data', target, '--from', pkg).out.error, /文件校验不通过：whale-memory-export[.]json.*--force true/)
+  assert.match(refusal('import', '--data', target, '--from', pkg), /Checksum mismatch: whale-memory-export[.]json.*--force true/)
   assert.equal(whale('import', '--data', target, '--from', pkg, '--force', 'true').status, 0)
   assert.deepEqual(digest(path.join(target, MEM)), digest(mem))
 })

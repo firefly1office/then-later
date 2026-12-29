@@ -171,6 +171,16 @@ test('体检：追加一行坏 JSON，退出 1，--json 指出「坏行」', (t)
   assert.equal(named(json, '迁移状态').ok, true)
 })
 
+test('体检：fact-events.jsonl 中结构无效的行也计入坏行', (t) => {
+  const dir = makeHealthy(t)
+  fs.writeFileSync(path.join(dir, 'fact-events.jsonl'), '{}\n', 'utf8')
+  const r = run(dir, '--json')
+  assert.equal(r.status, 1)
+  const bad = named(JSON.parse(r.stdout), '坏行')
+  assert.equal(bad.ok, false)
+  assert.match(bad.detail, /fact-events\.jsonl 1 行无法解析或不合格/)
+})
+
 test('体检：事件文件还没出现是正常状态（按需创建），不算失败', (t) => {
   const dir = makeHealthy(t)
   fs.rmSync(path.join(dir, 'link-events.jsonl'))

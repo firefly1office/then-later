@@ -43,4 +43,19 @@ export function buildRow(event: { id: string; query?: string; chatKey?: string; 
 /** 追加一行**已经造好**的事件（双写用） */
 export function appendRow(memDir: string, row: RecallEvent, opts?: { timeoutMs?: number }): RecallEvent
 
-export const internals: { FILE: string }
+export const internals: {
+  FILE: string
+  appendRows(memDir: string, rows: RecallEvent[], opts?: { timeoutMs?: number; pollMs?: number; staleMs?: number }): void
+}
+
+import type { ReadFields } from './read-fields.js'
+
+/** 新写的行用 RecallEvent，读含旧记录的日志用 RecallEventReader。 */
+export type ReadRecallEvent = ReadFields<RecallEvent, 'at' | 'query' | 'chatKey'>
+
+export interface RecallEventReader {
+  readAll(...args: Parameters<typeof readAll>): { rows: ReadRecallEvent[]; bad: number }
+  list(...args: Parameters<typeof list>): ReadRecallEvent[]
+  countByExp: typeof countByExp
+  countRows(rows: ReadRecallEvent[], opts?: Parameters<typeof countRows>[1]): ReturnType<typeof countRows>
+}

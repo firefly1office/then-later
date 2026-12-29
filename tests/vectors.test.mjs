@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { copyTree } from '../tools/lib/copy-tree.mjs'
 import { exportArchive, importArchive } from '../packages/core/lib/archive.js'
 import { internals as consistent } from '../packages/core/lib/consistent-read.js'
 import { eraseExperience } from '../packages/core/lib/erase.js'
@@ -26,7 +27,15 @@ const erase = (dir, id) => eraseExperience(dir, { id, actor: 'self', reason: '�
 const counts = ({ languages, left, truncated, ...rest }) => truncated ? { ...rest, truncated } : rest
 const refresh = async (dir, embed, more = {}) => counts(await refreshVectors(dir, { embed, embedKind: KIND, ...more }))
 const fill = async (dir, embed, more = {}) => counts(await fillVectors(dir, { embed, embedKind: KIND, ...more }))
-const days = (dir, count) => writeStore(dir, { exp: Array.from({ length: count }, (_, i) => rec('exp_' + i, '第' + i + '天，下雨', { min: i })) })
+// 只共享序列化后的原文。封存、撤回和换库都在独立目录里做。
+const dayLines = []
+function days(dir, count) {
+  while (dayLines.length < count) {
+    const i = dayLines.length
+    dayLines.push(JSON.stringify(rec('exp_' + i, '第' + i + '天，下雨', { min: i })))
+  }
+  return writeStore(dir, { exp: dayLines.slice(0, count) })
+}
 // 收到过的，去掉认模型的那句：补之前、写之前各问一声
 const texts = (embed) => embed.sent.filter((text) => text !== PROBE)
 const failsWith = (code) => (error) => { assert.equal(error.code, code, error.stack); return true }
@@ -175,7 +184,7 @@ test('补到一半导入一个更大的库，两边都没封存过：换走的�
   let sent = null
   await fillVectors(dir, { embedKind: KIND, embed: async (texts) => {
     if (!sent && texts.length > 1 && !texts.some(isQuiz)) {
-      importArchive(pack, dir, { force: true })
+      importArchive(pack, dir, { force: true, dropNewer: true })
       sent = base.sent.length + texts.length
     }
     return base(texts)
@@ -321,9 +330,11 @@ test('换了模型：名字换了全部重算；名字没换、底下换了，�
 })
 
 test('补到一半，服务底下换了模型：换过以后算的不存，报服务没给出能用的；下回全部用新的重算', async (t) => {
+  const source = tmp(t)
+  for (let i = 0; i < 40; i++) add(source, '第' + i + '天，下雨')
   for (const stored of [0, 1]) {
     const dir = tmp(t), old = fakeEmbed(), other = fakeEmbed({ salt: '另一个' })
-    for (let i = 0; i < 40; i++) add(dir, '第' + i + '天，下雨')
+    copyTree(source, dir)
     if (stored) await refresh(dir, old, { max: 3 })
     let batches = 0
     const swapped = async (list) => (list.length > 1 && !list.some(isQuiz) ? ++batches > 1 : batches > 1) ? other(list) : old(list)
@@ -578,4 +589,19 @@ test('归在运行时文件里：备份不带，恢复以后能重算；体检�
   const { checks } = runDoctor(dir)
   assert.deepEqual(checks.filter((check) => !check.ok), [])
   assert.doesNotMatch(checks.find((check) => check.name === '文件分类').detail, /认不出/)
+})
+
+test('清理失效向量时，其余向量行保留原字节', async (t) => {
+  const dir = tmp(t), embed = fakeEmbed()
+  const a = add(dir, '将封存')
+  add(dir, '留着')
+  await refresh(dir, embed)
+  const file = vectorsFile(dir)
+  const [probe, first, other] = vectorLines(dir)
+  const kept = Buffer.from(JSON.stringify({ ...other, note: '#' }) + '\r\n')
+  kept[kept.indexOf('#')] = 0xff
+  fs.writeFileSync(file, Buffer.concat([Buffer.from(JSON.stringify(probe) + '\n' + JSON.stringify(first) + '\n'), kept]))
+  seal(dir, a)
+  assert.equal((await refresh(dir, embed)).removed, 1)
+  assert.ok(fs.readFileSync(file).subarray(-kept.length).equals(kept))
 })

@@ -43,7 +43,7 @@ const oneLine = (text) => String(text || '').replace(/[\s\u001c-\u001e\u0085]+/g
 /**
  * 生成开局短卡。默认返回空串（默认关）。
  *
- * @param {{ enabled?: boolean, name?: string, memoryDir?: string, today?: string, extra?: string }} opts
+ * @param {{ lang?: 'en'|'zh', enabled?: boolean, name?: string, memoryDir?: string, today?: string, extra?: string }} opts
  *   enabled   不传就返回空串。这是唯一的开关，宿主不加分支。
  *   name      她现在的名字（认人用）；空就不写这一行。
  *   memoryDir 记忆目录（只写进卡里当提示，函数本身不去读）。
@@ -56,23 +56,27 @@ export function sessionCard(input) {
   if (input === null || input === undefined) return ''
   const { enabled = false, name = '', memoryDir = '', today = '', extra = '' } = input
   if (enabled !== true) return ''
+  const en = input.lang === 'en'
   const lines = []
   const who = clipHead(oneLine(name), NAME_LIMIT)
-  if (who) lines.push('你是' + who + '。')
-  const dir = clipTail(oneLine(memoryDir), DIR_LIMIT)
-  if (dir) lines.push('记忆在 ' + dir + '：读得到才算数。')
-  // 这一行是这张卡的骨头，任何情况下都不截断、不省略
-  lines.push('读不到别编——没记录的事就说没有，别补。')
+  if (who) lines.push(en ? 'You are ' + who + '.' : '你是' + who + '。')
+  const rule = en ? "If you can't read the record, say so. Never make it up." : '读不到别编——没记录的事就说没有，别补。'
   // today 只取前 10 个码点（YYYY-MM-DD），不加省略号：日期被截成"2026-11-2…"像坏字（复审抓到的）
   const day = Array.from(oneLine(today)).slice(0, 10).join('')
-  if (day) lines.push('今天：' + day + '。')
   const more = clipHead(oneLine(extra).replace(/\n/g, ' '), EXTRA_LIMIT)
-  if (more) lines.push(more + '。')
+  const date = day && (en ? 'Today: ' + day + '.' : '今天：' + day + '。')
+  const note = more && more + (en ? '.' : '。')
+  // 英文较长。先给纪律和其余三行留足位置，必要时只缩短路径的开头。
+  const tail = [rule, date, note].filter(Boolean)
+  const room = MAX_CHARS - [...lines, 'Memory: ', ...tail].join('\n').length
+  const dir = clipTail(oneLine(memoryDir), en ? Math.min(room, DIR_LIMIT) : DIR_LIMIT)
+  if (dir) lines.push(en ? 'Memory: ' + dir : '记忆在 ' + dir + '：读得到才算数。')
+  lines.push(...tail)
   const card = lines.join('\n')
   // 上限是承诺，两种口径都要站得住：码点（"字"）与 UTF-16 长度（宿主按 length/token 计时）
   const size = Math.max(Array.from(card).length, card.length)
-  // 真超了宁可报错，也不悄悄截掉（截掉可能正好截在"别编"上）。按当前四个上限，最坏 215，这里是兜底。
-  if (size > MAX_CHARS) throw new Error('开局短卡超过 ' + MAX_CHARS + ' 字（' + size + '）：把 name / memoryDir / extra 缩短。（session card is too long）')
+  // 真超了宁可报错，也不悄悄截掉（截掉可能正好截在"别编"上）。调上限或改文案时也要守住长度。
+  if (size > MAX_CHARS) throw new Error(en ? 'Session card exceeds 220 characters.' : '开局短卡超过 ' + MAX_CHARS + ' 字（' + size + '）：把 name / memoryDir / extra 缩短。（session card is too long）')
   return card
 }
 

@@ -24,7 +24,13 @@ export const CUE_SHORT_UNITS = 6
 // 同分时按固定的中文排序（拼音）定先后。不传语言的话，先后会跟着运行环境的默认语言变：
 // 中文系统按拼音，英文系统按另一套，同一个库在不同机器上给出的线索不一样。
 const CUE_COLLATION = 'zh'
-export const CUE_HINT_LINE = '（这件事我好像有点印象，但不一定对得上；你要是想听，我再往下想。）'
+export function cueHintLine({ lang = 'zh' } = {}) {
+  return lang === 'en'
+    ? '(This may be related, but it might not be the same thing.)'
+    : '（这件事我好像有点印象，但不一定对得上；你要是想听，我再往下想。）'
+}
+// 老入口一直是中文。要英文用 cueHintLine({ lang: 'en' })。
+export const CUE_HINT_LINE = cueHintLine()
 
 // 一段文本里"能当线索"的词：英文整词（≥2 字符）+ 中文两字组。
 // 直接复用召回那套切词（contentUnits）：单字太泛、整句太长，两字组是召回本身就在用的粒度。

@@ -8,7 +8,7 @@
 adapters/cli/memory-cli.mjs
 ```
 
-任何能执行命令的 agent（DSH、自建、别的框架）都能调用，输出 JSON。
+有 Node.js 20+、能执行命令的 agent（DSH、自建、别的框架）都能调用，输出 JSON。
 示例与命令表见 [`dsh/SKILL.md`](dsh/SKILL.md)。
 
 在仓库根目录运行。把 `exp_xxx` 换成第一条写入返回的 `id`，把 `<at>` 换成同一次返回的 `at`。
@@ -43,7 +43,7 @@ npx -y then-later mcp --data /path/to/data
 npx -y then-later serve --data /path/to/data --token-file /path/to/serve.token
 ```
 
-只听回环地址、必须带令牌、零依赖。工具基于 MCP 完整档，守的边界一条不少（不提供导入、导出、删除、改提示词、改设置）；
+只听回环地址、除 `GET /healthz` 外必须带令牌、零依赖。工具基于 MCP 完整档，守的边界一条不少（不提供导入、导出、删除、改提示词、改设置）；
 多出来的是传输层该管的事：探活、参数校验（拼错的字段直接 400）、写入幂等键、不含正文的日志与指标。
 路由、错误码、安全模型见 [`http/README.md`](http/README.md)。
 
@@ -63,12 +63,14 @@ adapters/python/then_later.py
 adapters/python/smoke.py
 ```
 
-`then_later.ThenLater(数据根)` 把每个动作转成一次 `node adapters/cli/memory-cli.mjs ...` 子进程，
+第一段的 `then_later.ThenLater(数据根)` 把每个动作转成一次 `node adapters/cli/memory-cli.mjs ...` 子进程，
 结果解析成 dict；只用 CPython 标准库。自查：`python adapters/python/smoke.py`。
 想看一个完整的小故事，跑 [`examples/python-lighthouse/`](../examples/python-lighthouse/README.md)：写下当时的想法，添一条后记，再翻回写下那一刻。
 
+下面两段在仓库根目录的 Python 交互窗口中运行。换成自己的路径，Windows 可写成 `r'D:\我的 记忆\data'`。
+
 ```python
-from then_later import ThenLater
+from adapters.python.then_later import ThenLater
 mem = ThenLater('/path/to/data')          # 库在 <数据根>/plugin-data/biomimetic-memory
 made = mem.write('今天把柜子修好了', weight='important')
 hits = mem.recall('柜子', limit=3)
@@ -77,11 +79,11 @@ mem.seal(made['id'], note='先不提这件事')
 
 走 HTTP 的版本在 `adapters/python/then_later_http.py`（同样零依赖，用 `urllib`）：不起子进程，对着本机服务说话；
 自查：先不用起服务，`python adapters/python/smoke_http.py` 会自己起一个临时的。
-它总是直接连你给的地址：不走系统或环境变量里的代理，也不跟重定向，令牌和正文不会交给别人。
+它总是直接连你给的地址：不走系统或环境变量里的代理，也不跟重定向，只填可信的本机服务地址，令牌和正文会发往这个地址。
 
 ```python
 from uuid import uuid4
-from then_later_http import ThenLaterHTTP
+from adapters.python.then_later_http import ThenLaterHTTP
 mem = ThenLaterHTTP('http://127.0.0.1:7411', token_file='/path/to/serve.token')
 key = uuid4().hex  # 每笔写入生成一次，超时重试时只重跑下一行，参数不变
 made = mem.write('今天把柜子修好了', idempotency_key=key)

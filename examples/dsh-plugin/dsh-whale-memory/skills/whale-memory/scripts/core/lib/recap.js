@@ -2,7 +2,7 @@
 // 只列事实——写下了什么、改过什么想法、感觉怎么变的、哪些事想通或放下了、哪些还没弄完
 // 不调模型、不下结论、不替她归纳；她封存了的不列。要不要写回想、从哪几件事想到的，由她定
 import { loadAll } from './self-experience.js'
-import { parseAsOf, dayOf, localDay } from './as-of.js'
+import { parseAsOf, dayOf, localDay, writtenOn } from './as-of.js'
 import { joinLines } from './stored-lines.js'
 
 const snippet = (s, n = 40) => { const c = [...String(s || '')]; return c.length > n ? c.slice(0, n).join('') + '…' : c.join('') }
@@ -17,7 +17,7 @@ export function recap(dir, { days = 7, asOf = null, now = new Date() } = {}) {
   const start = new Date(e.getFullYear(), e.getMonth(), e.getDate() - (days - 1)).getTime() - 1
   const within = (at) => { const t = Date.parse(String(at || '')); return Number.isFinite(t) && t > start && t <= end }
   const rows = loadAll(dir, { asOf: cut === null ? null : asOf }).filter((r) => !r.sealed)
-  const head = (r) => ({ id: r.id, day: r.day, text: snippet(r.then.text) })
+  const head = (r) => ({ id: r.id, day: r.day || localDay(r.at), text: snippet(r.then.text) })
 
   const written = rows.filter((r) => within(r.at)).map((r) => ({ ...head(r), kind: r.kind, feeling: r.then.feeling || [], refs: r.then.refs || [] }))
   const revised = []
@@ -89,15 +89,15 @@ export function renderRecap(rc, { lang = 'zh' } = {}) {
   }
   if (rc.settled.length) {
     lines.push(L.settled)
-    for (const x of rc.settled) lines.push('- ' + L.state(x.unfinished, x.choice === 'done' ? L.done : L.shelved, x.stateDay, x.id))
+    for (const x of rc.settled) lines.push('- ' + L.state(x.unfinished, x.choice === 'done' ? L.done : L.shelved, x.stateDay, x.id) + writtenOn(x.day, lang))
   }
   if (rc.reopened.length) {
     lines.push(L.reopened)
-    for (const x of rc.reopened) lines.push('- ' + L.state(x.unfinished, '', x.stateDay, x.id))
+    for (const x of rc.reopened) lines.push('- ' + L.state(x.unfinished, '', x.stateDay, x.id) + writtenOn(x.day, lang))
   }
   if (rc.stillOpen.length) {
     lines.push(L.open)
-    for (const x of rc.stillOpen) lines.push('- ' + L.item(x.unfinished, x.id))
+    for (const x of rc.stillOpen) lines.push('- ' + L.item(x.unfinished, x.id) + writtenOn(x.day, lang))
     if (rc.stillOpenMore) lines.push('- ' + L.more(rc.stillOpenMore))
   }
   lines.push(L.tail)

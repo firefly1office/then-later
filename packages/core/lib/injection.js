@@ -15,15 +15,13 @@
 //   9. （可选，默认关）线索表旁路：传了 cueTable 就先查线索，一个都对不上就不跑全库检索；
 //      覆盖率过门槛时在 block 前面插一行迟疑提醒，并用 cueGate 做频控（同标题连贴 ≤3 次、间隔 ≥2 轮）
 import { recall, renderTwoPart, markRecalled } from './self-experience.js'
-import { CUE_HINT_COVER, CUE_HINT_LINE, CUE_SHORT_UNITS, cueHintFor, lookupCues } from './cue-table.js'
+import { CUE_HINT_COVER, cueHintLine, CUE_SHORT_UNITS, cueHintFor, lookupCues } from './cue-table.js'
 import { isPrivateKey } from './waking.js'
 import { openView, sealedSwitch } from './visibility.js'
 import { withConsistentRead } from './consistent-read.js'
 import { assertSealStorage } from './seal-storage.js'
 
 const DAY = 24 * 3600 * 1000
-// 迟疑提醒的英文版（中文那句是 CUE_HINT_LINE）
-const CUE_HINT_EN = '(This may be related, but it might not be the same thing.)'
 
 function alreadyInHistory(original, history) {
   const needle = original.trim()
@@ -123,7 +121,7 @@ function planSurface(memDir, { text, seen, history, now, mode, cueTable, cueGate
 function present(memDir, { hit, cue, decided, text, seen, now, excerptChars, lang }) {
   let confirmed = false
   return {
-    block: (decided && decided.hint ? (lang === 'en' ? CUE_HINT_EN : CUE_HINT_LINE) + '\n' : '') + renderTwoPart(hit, { lang, ...(excerptChars === undefined ? {} : { excerpt: { query: text, maxChars: excerptChars } }) }),
+    block: (decided && decided.hint ? cueHintLine({ lang }) + '\n' : '') + renderTwoPart(hit, { lang, ...(excerptChars === undefined ? {} : { excerpt: { query: text, maxChars: excerptChars } }) }),
     id: hit.id,
     reason: 'ok',
     ...(cue ? { cue } : {}),

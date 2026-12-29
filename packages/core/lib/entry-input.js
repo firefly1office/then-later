@@ -72,8 +72,11 @@ export function validateArgs(schema, value, where = 'arguments') {
     return ''
   }
   if (want === 'integer') {
-    if (!Number.isSafeInteger(value)) return where + ' must be an integer（要是整数）'
-    if (value < schema.minimum || value > schema.maximum) return where + ' is out of range（整数超出范围）'
+    if (!Number.isInteger(value) || value < schema.minimum || value > schema.maximum) {
+      const min = schema.minimum ?? Number.MIN_SAFE_INTEGER
+      if (schema.maximum === undefined) return where + ' must be an integer of ' + min + ' or more（请填不小于 ' + min + ' 的整数）'
+      return where + ' must be an integer from ' + min + ' to ' + schema.maximum + '（请填 ' + min + ' 到 ' + schema.maximum + ' 之间的整数）'
+    }
     return ''
   }
   if (want === 'number') return typeof value === 'number' && Number.isFinite(value) ? '' : where + ' must be a number（要是数字）'
@@ -142,7 +145,7 @@ export const CLI_FLAGS = Object.freeze({
   changed: ['days', 'limit'],
   revise: ['id', 'thought', 'reason', 'feeling'],
   export: ['out'],
-  import: ['from', 'force', 'allow-restoring-withdrawn-or-sealed'],
+  import: ['from', 'into', 'force', 'drop-newer', 'allow-restoring-withdrawn-or-sealed'],
   purge: ['yes'],
   doctor: [],
   unfinished: ['id', 'state', 'note'],
@@ -161,7 +164,7 @@ export const CLI_FLAGS = Object.freeze({
 })
 export const CLI_GLOBAL_FLAGS = Object.freeze(['data', 'lang'])
 const WITH_SUBCOMMAND = new Set(['chapter', 'unsaid', 'imagined', 'prompt', 'settings'])
-const CLI_BOOLEAN = new Set(['mark', 'explain', 'sealed', 'force', 'allow-restoring-withdrawn-or-sealed', 'yes', 'dry-run', 'all', 'peek', 'diary'])
+const CLI_BOOLEAN = new Set(['mark', 'explain', 'sealed', 'force', 'drop-newer', 'allow-restoring-withdrawn-or-sealed', 'yes', 'dry-run', 'all', 'peek', 'diary'])
 
 // 两个入口找命令、子命令时也得用同一条分词规则。
 function takesNext(name, next, expectingWord) {
@@ -210,7 +213,7 @@ export function checkCliArgs(argv, cmd) {
     if (a.includes('=')) value = a.slice(name.length + 3)
     else if (takesNext(name, argv[i + 1], words > 0)) value = argv[++i]
     // 清库和允许已撤回的经历重新可见都要写明 true，免得误按。
-    else if (CLI_BOOLEAN.has(name) && name !== 'yes' && name !== 'allow-restoring-withdrawn-or-sealed') value = 'true'
+    else if (CLI_BOOLEAN.has(name) && name !== 'yes' && name !== 'drop-newer' && name !== 'allow-restoring-withdrawn-or-sealed') value = 'true'
     else throw new Error(missingValue(name))
     if (options.has(name) && options.get(name) !== value) {
       throw new Error('--' + name + ' has conflicting values（--' + name + ' 的值前后不一致）')

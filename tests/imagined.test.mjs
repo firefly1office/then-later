@@ -505,7 +505,7 @@ test('T13 MCP：工具表里一直有它；只有 --owner + --imagined 才是真
   const tool = buildTools({ data, mem, owner: true, imagined: true, readonly: false }).find((x) => x.name === 'memory_imagined')
   assert.equal(tool.description, withTestNote(IMAGINED_TOOL_DESCRIPTION))
   assert.match(tool.description, /^Test feature. Keep the futures.*（测试功能。放你想象的以后/)
-  assert.equal(IMAGINED_TOOL_DESCRIPTION, 'Keep the futures you imagine: what you hope for, what you fear, what you just wonder about. leave = write one down, list = open and look, letgo = let it go. It never comes up by itself; you have to open it. Nothing in it can show that something happened. The text is stored as plain text on this machine. Something you let go of is hidden by default but still there when you list all. Single items cannot be deleted yet.（放你想象的以后：盼的、怕的、随便想想的。leave=写下，list=打开看，letgo=放下。不会自己出现，要你自己打开；不能拿来证明事情发生过。原文以明文存在本机；放下后默认不显示，查看全部时还在；目前不能单条删除。）')
+  assert.equal(IMAGINED_TOOL_DESCRIPTION, 'Keep the futures you imagine: what you hope for, what you fear, what you just wonder about. leave requires text, list needs no other field, letgo requires id. It never comes up by itself; you have to open it. Nothing in it can show that something happened. The text is stored as plain text on this machine. Something you let go of is hidden by default but still there when you list all. Single items cannot be deleted yet.（放你想象的以后：盼的、怕的、随便想想的。leave 写下需 text，list 查看无需其他参数，letgo 放下需 id。不会自己出现，要你自己打开；不能拿来证明事情发生过。原文以明文存在本机；放下后默认不显示，查看全部时还在；目前不能单条删除。）')
   assert.equal(tool.annotations.destructiveHint, false, '放下不是删除')
   assert.equal(tool.annotations.readOnlyHint, false)
   assert.deepEqual(tool.inputSchema.properties.action.enum, ['leave', 'list', 'letgo'])

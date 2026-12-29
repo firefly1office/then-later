@@ -36,7 +36,7 @@ function py(code, { args = [], env = {} } = {}) {
   child.stderr.on('data', (d) => err.push(d))
   return new Promise((resolve, reject) => {
     child.on('error', reject)
-    child.on('close', (status) => resolve({ status, out: Buffer.concat(out).toString('utf8').trim(), err: Buffer.concat(err).toString('utf8') }))
+    child.on('close', (status) => resolve({ status, out: Buffer.concat(out).toString('utf8').replaceAll('\r\n', '\n').trim(), err: Buffer.concat(err).toString('utf8') }))
   })
 }
 
@@ -62,6 +62,32 @@ async function fake(t, reply) {
   t.after(() => new Promise((resolve) => { server.close(resolve); server.closeAllConnections() }))
   return { seen, url: 'http://127.0.0.1:' + server.address().port }
 }
+
+test('MCP 接入页给 Python 客户端指向本机服务说明', () => {
+  for (const [file, guide] of [['docs/connect-zh.md', 'adapters/http/README.md'], ['docs/en/connect.md', 'docs/en/service.md']]) {
+    const link = fs.readFileSync(path.join(root, file), 'utf8').match(/ThenLaterHTTP[^\n]*?\]\(([^)]+)\)/)?.[1]
+    assert.equal(link && path.resolve(root, path.dirname(file), link), path.join(root, guide))
+  }
+})
+test('Python 自查说明区分 CLI 和 HTTP 对空正文的处理', () => {
+  const intro = name => fs.readFileSync(path.join(ADAPTER, name + '.py'), 'utf8').split('"""')[1]
+  assert.match(intro('smoke'), /空正文[^；\n]*ok:\s*false/)
+  assert.match(intro('smoke_http'), /空正文[^、\n]*400/)
+})
+
+test('两个 Python recall 都说明空查询随排序方式变化', () => {
+  for (const name of ['then_later.py', 'then_later_http.py']) {
+    const source = fs.readFileSync(path.join(ADAPTER, name), 'utf8')
+    const doc = source.match(/def recall\([^\n]+\n\s+"""([^"]+)/)?.[1] || ''
+    for (const ranker of ['literal', 'hybrid', 'verified']) assert.ok(doc.includes(ranker), name + ' 缺少 ' + ranker)
+  }
+})
+
+test('仓库根目录能找到指南两段 Python 示例导入的模块', () => {
+  const doc = fs.readFileSync(path.join(root, 'adapters', 'README.md'), 'utf8')
+  const files = [...doc.matchAll(/^from ([\w.]+) import ThenLater(?:HTTP)?$/gm)].map(m => path.resolve(root, ...m[1].split('.')) + '.py')
+  assert.deepEqual(files, ['then_later.py', 'then_later_http.py'].map(f => path.join(ADAPTER, f)))
+})
 
 // ── HTTP 客户端：令牌和正文只到本机服务 ─────────────────────────────────
 pyTest('HTTP：电脑设了代理，发给本机服务的令牌和正文也不经过它', async (t) => {
@@ -194,4 +220,41 @@ for root in ['', '   ', chr(9)]:
 assert ThenLater().data_root == Path(sys.argv[2]).resolve()
 `, { args: [dir], env: { THEN_LATER_DATA_DIR: dir } })
   assert.equal(r.status, 0, r.err)
+})
+pyTest('CLI：THEN_LATER_NODE 指向不存在文件时不可用', async () => {
+  const r = await py(`from then_later import available
+print(available())`, { env: { THEN_LATER_NODE: 'Z:/definitely-missing/node.exe' } })
+  assert.equal(r.out, 'False', r.err)
+})
+
+pyTest('HTTP：异常 Retry-After 当作没有，错误响应被关闭', async () => {
+  const r = await py(`
+import io
+import urllib.error
+import then_later_http as mod
+from then_later_http import ThenLaterHTTP, ThenLaterHTTPError
+headers = {'Retry-After': '1e999'}
+body = io.BytesIO(b'{"error":{}}')
+exc = urllib.error.HTTPError('http://127.0.0.1/x', 503, 'busy', headers, body)
+class Opener:
+    def open(self, req, timeout=None): raise exc
+mod._OPENER = Opener()
+try:
+    ThenLaterHTTP(token='x').health()
+except ThenLaterHTTPError as e:
+    print(e.retry_after, body.closed)
+`)
+  assert.equal(r.out, 'None True', r.err)
+})
+
+pyTest('HTTP：200 信封缺 result 或 result 类型不对就抛错', async (t) => {
+  const front = await fake(t, (got, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(got.url.endsWith('/missing') ? '{"ok":true}' : '{"ok":true,"result":[]}') })
+  const r = await py(`
+from then_later_http import ThenLaterHTTP, ThenLaterHTTPError
+mem = ThenLaterHTTP(sys.argv[2], token='x')
+for method in ('missing', 'wrong'):
+    try: mem._result(mem._request('GET', '/' + method))
+    except ThenLaterHTTPError: print(method, 'error')
+`, { args: [front.url] })
+  assert.equal(r.out, 'missing error\nwrong error', r.err)
 })

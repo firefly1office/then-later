@@ -15,6 +15,8 @@ for (const name of ['self-experience', 'later-events', 'recall-events', 'link-ev
     const bad = runDoctor(dir).checks.find(c => c.name === '坏行')
     assert.equal(bad.ok, false)
     assert.equal(bad.badLines[path.basename(file)], 1)
+    const types = fs.readFileSync(new URL('../packages/core/lib/ops/doctor.d.ts', import.meta.url), 'utf8')
+    assert.match(types, /badLines\?: Record<string, number>/)
     assert.ok(bad.detail.includes(path.basename(file)))
     assert.match(bad.detail, /停写.*另存.*备份/)
     assert.doesNotMatch(bad.detail, /虚构海鸟/)

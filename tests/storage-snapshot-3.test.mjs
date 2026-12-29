@@ -451,7 +451,10 @@ test('③-3.4 恢复按前缀合并两个方向，时钟回拨也不按时间重
     const archive = archiveOf(t, root, direction === 'live-longer' ? [s1] : [s1, u2])
     const got = importArchive(archive, target, { force: true })
     assert.equal(got.ok, true)
-    assert.deepEqual(readJsonl(target, 'seal-events.jsonl'), [s1, u2])
+    const history = readJsonl(target, 'seal-events.jsonl')
+    assert.deepEqual(history.slice(0, 2), [s1, u2])
+    assert.equal(history.length, direction === 'live-longer' ? 2 : 3)
+    if (direction === 'backup-longer') assert.equal(history[2].note, 'import:keep-current-seal')
   }
 })
 
@@ -506,7 +509,7 @@ test('③-3.4 业务写先拿目录外兄弟锁', (t) => {
 test('③-3.4 换目录前复核封存日志，并发动作不被吞掉', (t) => {
   const root = tmp(t)
   const target = path.join(root, 'target')
-  writeRows(target, 'self-experience.jsonl', [row('exp_a'), row('exp_b')])
+  writeRows(target, 'self-experience.jsonl', [row('exp_a', '经历 A'), row('exp_b', '经历 B')])
   writeRows(target, 'seal-events.jsonl', [sealRow('exp_a')])
   const archive = archiveOf(t, root, [sealRow('exp_a')])
   archiveHook.beforeInstall = (live) => appendJsonl(live, 'seal-events.jsonl', sealRow('exp_b'))

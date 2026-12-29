@@ -14,6 +14,7 @@ export interface DoctorCheck {
   ok: boolean
   /** 只有文件名、行数、id 和错误码，不带任何正文 */
   detail: string
+  badLines?: Record<string, number>
 }
 
 export interface DoctorReport {
@@ -30,8 +31,8 @@ export interface DoctorReport {
 
 /** 对一个记忆目录（self-experience.jsonl 所在那一层）跑一遍八项体检。不改数据（有 memory.sqlite 时 SQLite 关库可能合并 -wal，内容不变）。 */
 export function runDoctor(dir: string): DoctorReport
-/** 人读版本：一行一项，带 ✓ / ✗ 和中文说明 */
-export function renderReport(report: DoctorReport): string
+/** 人读版本：一行一项，带 ✓ / ✗。传 runDoctor 原报告可选语言，JSON 读回的只有原文 */
+export function renderReport(report: DoctorReport, opts?: { lang?: 'en' | 'zh' }): string
 /**
  * 命令行入口：解析参数、打印、设置 process.exitCode 并返回它。
  * 0 全部通过 / 1 有一项没过 / 2 用法错误。opts.usage 只换用法说明。

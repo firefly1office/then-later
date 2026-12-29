@@ -45,6 +45,10 @@ test('ranker=embed：能返回、带向量分数字段', () => {
   assert.ok(hits.length >= 1, '应至少命中一条')
   assert.equal(typeof hits[0].embedScore, 'number')
   assert.equal(typeof hits[0].embedCover, 'number')
+  const types = fs.readFileSync(new URL('../packages/core/lib/self-experience.d.ts', import.meta.url), 'utf8')
+  const [hybrid] = exp.recall(dir, '外婆晒橘子皮', { ranker: 'hybrid' })
+  for (const key of ['embedScore', 'embedCover', 'embedKind', 'hybridScore', 'hybridCover'])
+    assert.ok(types.includes(key + '?: ' + typeof (hits[0][key] ?? hybrid[key])), key)
 })
 
 test('ranker=embed：空查询返回空；负例不放行', () => {
@@ -70,4 +74,12 @@ test('embedRank：覆盖率不够的不放行（防编造口径不变）', () =>
   assert.equal(embedRank({ rows, query: '灯塔里的猫' }).length, 0)
   assert.equal(embedRank({ rows, query: '猫呢？', context: '外婆晒橘子皮' }).length, 0)
   assert.equal(embedRank({ rows, query: '橘子皮' }).length, 1)
+})
+
+test('召回可以指定同步向量函数和来源', () => {
+  const dir = fresh()
+  seed(dir)
+  const [hit] = exp.recall(dir, '外婆晒橘子皮', { ranker: 'embed', embed: () => [1], embedKind: 'test' })
+  assert.equal(hit.embedKind, 'test')
+  assert.match(fs.readFileSync(new URL('../packages/core/lib/self-experience.d.ts', import.meta.url), 'utf8'), /embed\?: \(text: string\) => ArrayLike<number>\s+embedKind\?: string/)
 })

@@ -69,8 +69,8 @@ for (const cliPath of CLIS) {
 
     const again = cli(cliPath, ['import', '--data', data, '--from', e.dir])
     assert.notEqual(again.status, 0)
-    assert.match(again.json.error, /目标已有数据/)
-    assert.match(again.json.error, /^Target already has data: .*--force true/)
+    assert.match(again.json.error, /^目标已有数据：.*--force true/)
+    assert.match(cli(cliPath, ['import', '--data', data, '--from', e.dir, '--lang', 'en']).json.error, /Target already has data: .*--force true/)
 
     const forced = cli(cliPath, ['import', '--data', data, '--from', e.dir, '--force', 'true'])
     assert.equal(forced.status, 0, forced.stdout + forced.stderr)
@@ -199,11 +199,11 @@ test('purge 删后复核：删除没有生效时不能报成功', (t) => {
   const mem = path.join(data, 'plugin-data', 'biomimetic-memory')
   fs.mkdirSync(mem, { recursive: true })
   fs.writeFileSync(path.join(mem, 'self-experience.jsonl'), '残留正文')
-  for (const failure of ["", "throw Object.assign(new Error('残留正文'), { code: 'EPERM' })"]) {
+  for (const failure of ["", "throw Object.assign(new Error('残留正文'), { code: 'EPERM' })"]) for (const [lang, said] of [['zh', /没有清干净/], ['en', /Purge incomplete/]]) {
     const code = "import fs from 'node:fs'; fs.rmSync = () => {" + failure + "}; await import('./packages/core/bin/memory-cli.mjs')"
-    const r = spawnSync(process.execPath, ['--input-type=module', '-e', code, 'cli', 'purge', '--data', data, '--yes', 'true'], { cwd: root, encoding: 'utf8' })
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', code, 'cli', 'purge', '--data', data, '--yes', 'true', '--lang', lang], { cwd: root, encoding: 'utf8' })
     assert.equal(r.status, 1)
-    assert.match(JSON.parse(r.stdout).error, /Purge incomplete.*没有清干净/)
+    assert.match(JSON.parse(r.stdout).error, said)
     assert.doesNotMatch(r.stdout, /残留正文/)
   }
 })

@@ -107,6 +107,9 @@ test('overlap detection resolves directory junctions before export and import', 
 test('repeated forced imports retain distinct backups and leave no staging files', (t) => {
   const { root, target, archive } = fixture(t)
   const first = importArchive(archive, target, { force: true })
+  const types = fs.readFileSync(new URL('../packages/core/lib/archive.d.ts', import.meta.url), 'utf8')
+  const receipt = types.split('interface ImportReceipt {')[1].split('\n}')[0]
+  for (const key of Object.keys(first)) assert.match(receipt, new RegExp('\\b' + key + '\\??:'))
   const second = importArchive(archive, target, { force: true })
   assert.notEqual(first.backup, second.backup)
   assert.equal(fs.readFileSync(path.join(first.backup, 'original.txt'), 'utf8'), 'old-memory')

@@ -266,7 +266,7 @@ test('归档导入：同一个库的旧备份恢复回来，链完整、不另�
   const xs = exportArchive(x, path.join(root, 'out-x')).dir
   const y = lib('y')
   note(y, 2)
-  importArchive(xs, y, { force: true })
+  importArchive(xs, y, { force: true, dropNewer: true })
   const v = audit.verifyChain(y)
   assert.deepEqual([v.ok, v.chained, v.restarts], [true, 4, 1])
   assert.equal(runDoctor(y).checks.find((c) => c.name === '坏行').ok, true)

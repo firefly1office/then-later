@@ -29,6 +29,40 @@ async function server(t, handler) {
   t.after(() => new Promise(resolve => srv.close(resolve)))
   return { port: srv.address().port, requests }
 }
+test('旧事项和后记分别保留自己的写入日，中英文都可见', async t => {
+  const data = memory(t)
+  const mem = path.join(data, 'plugin-data', 'biomimetic-memory')
+  exp.addExperience(mem, { text: '到站', unfinished: '明天见凯' })
+  const file = path.join(mem, 'self-experience.jsonl')
+  const row = JSON.parse(fs.readFileSync(file, 'utf8'))
+  row.day = '2001-02-03'
+  row.at = row.day + 'T12:00:00Z'
+  row.later = [{ day: '2003-04-05', at: '2003-04-05T12:00:00Z', thought: '改到周末' }]
+  // 旧后记只有时间戳，不能套用原文的日期。
+  row.later.push({ at: new Date(2004, 5, 7, 12).toISOString(), thought: '又改了' })
+  fs.writeFileSync(file, JSON.stringify(row) + '\n')
+  const fields = memoryLayers.readLayers(mem, { layer: 'later', includeDay: true })[0].fields
+  assert.equal(fields[1].day, '2004-06-07')
+  const prev = process.env.THEN_LATER_LOCAL_RECALL_PORT
+  process.env.THEN_LATER_LOCAL_RECALL_PORT = '8081'
+  t.after(() => {
+    if (prev === undefined) delete process.env.THEN_LATER_LOCAL_RECALL_PORT
+    else process.env.THEN_LATER_LOCAL_RECALL_PORT = prev
+  })
+  for (const lang of ['zh', 'en']) {
+    const tools = buildTools({ mem, data, lang, owner: true })
+    const run = (name, args = {}) => tools.find(x => x.name === 'memory_' + name).run(args)
+    const tag = lang === 'en' ? '(written 2001-02-03)' : '（2001-02-03 写的）'
+    for (const text of [run('waking', { peek: true }).block, run('recap').text,
+      (await run('attention', { trigger: 'wake', turn: 1 })).block]) {
+      assert.ok(text.split('\n').some(line => line.includes('明天见凯') && line.includes(tag)), text)
+    }
+    assert.deepEqual(run('read').items[0].later, ['改到周末', '又改了'])
+    assert.deepEqual(run('read').items[0].laterDays, ['2003-04-05', '2004-06-07'])
+    assert.deepEqual(run('read', { asOf: '2002-01-01' }).items[0].laterDays, [])
+  }
+})
+
 function reply(body) {
   const schema = body.response_format?.json_schema.name
   let content = body.grammar?.includes('AB') ? 'B' : '1'
@@ -120,6 +154,21 @@ test('sealing a source while embedding or judging suppresses subsequent disclosu
     assert.deepEqual((await dualRecall.recallDual(dir, '航行方向', { port: judge.port, embed, layer: 'episodic' })).items, [])
     assert.equal(judge.requests.length, phase === 'judge' ? 1 : 0)
   }
+})
+
+test('并发 wake 只递出一次同一事项，满 24 小时后才再递', async t => {
+  const dir = memory(t)
+  const { id } = exp.addExperience(dir, { text: '车票', unfinished: '去车站' })
+  let time = 0
+  const handle = activeMemory.createActiveMemory(dir, { chatKey: 'local:owner', allows: () => true, now: () => time })
+  const wake = turn => handle({ trigger: 'wake', turn })
+  const replies = await Promise.all([wake(1), wake(2)])
+  assert.deepEqual(replies.filter(r => r.block).map(r => r.id), [id])
+  assert.equal((await wake(2)).reason, 'already-processed')
+  time = 86400000 - 1
+  assert.equal((await wake(3)).reason, 'nothing-due')
+  time++
+  assert.equal((await wake(4)).id, id)
 })
 
 test('wake and message hooks share one budget, reject groups and retry after model failure', async t => {

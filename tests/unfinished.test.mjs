@@ -240,9 +240,9 @@ function backlog(t, n) {
 const blockOn = (dataDir, day, options = {}) => waking.buildWakingBlock(dataDir, 'local:owner', { now: new Date(2026, 11, day, 9), ...options })
 const openLines = (block) => block.split('\n').filter((l) => l.includes('没弄完'))
 
-test('没弄完的不到三件：两件都给，跟以前一字不差', (t) => {
-  assert.equal(blockOn(backlog(t, 2), 1), ['【醒来】今天是 2026-12-01。', '昨天你没有留下自己的记录。', '- 你还没弄完：尾巴1', '- 你还没弄完：尾巴2', '（这些是记录，不是别人告诉你的。要不要接着想，你自己定。）'].join('\n'))
-  assert.deepEqual(openLines(blockOn(backlog(t, 1), 1)), ['- 你还没弄完：尾巴1'])
+test('没弄完的不到三件：两件都给，后面写着哪天写的', (t) => {
+  assert.equal(blockOn(backlog(t, 2), 1), ['【醒来】今天是 2026-12-01。', '昨天你没有留下自己的记录。', '- 你还没弄完：尾巴1（2026-11-01 写的）', '- 你还没弄完：尾巴2（2026-11-02 写的）', '（这些是记录，不是别人告诉你的。要不要接着想，你自己定。）'].join('\n'))
+  assert.deepEqual(openLines(blockOn(backlog(t, 1), 1)), ['- 你还没弄完：尾巴1（2026-11-01 写的）'])
   assert.deepEqual(openLines(blockOn(backlog(t, 0), 1)), [])
 })
 
@@ -253,7 +253,7 @@ test('没弄完的三件以上：最新的天天在，更早的一天换一件�
   for (let day = 1; day <= 8; day += 1) {
     const lines = openLines(blockOn(dataDir, day))
     assert.equal(lines.length, 3)
-    assert.equal(lines[1], '- 你还没弄完：尾巴5', '最新的那件每天都在')
+    assert.equal(lines[1], '- 你还没弄完：尾巴5（2026-11-05 写的）', '最新的那件每天都在')
     assert.equal(lines[2], '- 没弄完的还有 3 件，这里没列出。')
     older.push(lines[0])
     for (const at of [new Date(2026, 11, day, 0, 0, 1), new Date(2026, 11, day, 23, 59, 59)]) assert.deepEqual(openLines(blockOn(dataDir, day, { now: at })), lines, '同一天看几次都一样')
@@ -264,7 +264,7 @@ test('没弄完的三件以上：最新的天天在，更早的一天换一件�
   const three = openLines(blockOn(backlog(t, 3), 1))
   assert.equal(three.length, 3)
   assert.equal(three[2], '- 没弄完的还有 1 件，这里没列出。')
-  assert.match(blockOn(dataDir, 1, { lang: 'en' }), /\n- Still unfinished: 尾巴5\n- 3 more unfinished, not listed here\.\n/)
+  assert.match(blockOn(dataDir, 1, { lang: 'en' }), /\n- Still unfinished: 尾巴5 \(written 2026-11-05\)\n- 3 more unfinished, not listed here\.\n/)
 })
 
 test('想通了、封存了的不轮，也不算进「还有几件」', (t) => {
@@ -272,12 +272,12 @@ test('想通了、封存了的不轮，也不算进「还有几件」', (t) => {
   exp.setUnfinishedState(memOf(dataDir), { id: 'exp_b2', choice: 'done' })
   exp.setSealed(memOf(dataDir), { id: 'exp_b3', sealed: true })
   const seen = [1, 2, 3, 4].flatMap((day) => openLines(blockOn(dataDir, day)))
-  assert.deepEqual([...new Set(seen)].sort(), ['- 你还没弄完：尾巴1', '- 你还没弄完：尾巴4', '- 你还没弄完：尾巴5', '- 没弄完的还有 1 件，这里没列出。'].sort())
+  assert.deepEqual([...new Set(seen)].sort(), ['- 你还没弄完：尾巴1（2026-11-01 写的）', '- 你还没弄完：尾巴4（2026-11-04 写的）', '- 你还没弄完：尾巴5（2026-11-05 写的）', '- 没弄完的还有 1 件，这里没列出。'].sort())
   exp.setUnfinishedState(memOf(dataDir), { id: 'exp_b1', choice: 'shelved' })
-  assert.deepEqual(openLines(blockOn(dataDir, 1)), ['- 你还没弄完：尾巴4', '- 你还没弄完：尾巴5'])
+  assert.deepEqual(openLines(blockOn(dataDir, 1)), ['- 你还没弄完：尾巴4（2026-11-04 写的）', '- 你还没弄完：尾巴5（2026-11-05 写的）'])
 })
 
-test('回顾照旧给最新五件，多出来的说还有几件；不到六件一字不差', (t) => {
+test('回顾照旧给最新五件，多出来的说还有几件；不到六件就不提', (t) => {
   const now = new Date(2026, 11, 1, 9)
   const five = recap(memOf(backlog(t, 5)), { now })
   assert.equal(five.stillOpen.length, 5)
@@ -286,6 +286,6 @@ test('回顾照旧给最新五件，多出来的说还有几件；不到六件�
   const seven = recap(memOf(backlog(t, 7)), { now })
   assert.deepEqual(seven.stillOpen.map((x) => x.unfinished), ['尾巴3', '尾巴4', '尾巴5', '尾巴6', '尾巴7'])
   assert.equal(seven.stillOpenMore, 2)
-  assert.match(renderRecap(seven), /「尾巴7」（exp_b7）\n- 另有 2 件，这里没列出。\n/)
-  assert.match(renderRecap(seven, { lang: 'en' }), /"尾巴7" \(exp_b7\)\n- 2 more, not listed here\.\n/)
+  assert.match(renderRecap(seven), /「尾巴7」（exp_b7）（2026-11-07 写的）\n- 另有 2 件，这里没列出。\n/)
+  assert.match(renderRecap(seven, { lang: 'en' }), /"尾巴7" \(exp_b7\) \(written 2026-11-07\)\n- 2 more, not listed here\.\n/)
 })

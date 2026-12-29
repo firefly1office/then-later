@@ -94,7 +94,8 @@ def available() -> bool:
     """这个环境跑不跑得起来：找得到 node、也找得到 CLI 才算。"""
     node = _default_node()
     cli = default_cli_path()
-    return bool(node) and bool(cli) and Path(str(cli)).is_file()
+    node_found = bool(node) and (Path(str(node)).is_file() or shutil.which(str(node)) is not None)
+    return node_found and bool(cli) and Path(str(cli)).is_file()
 
 
 def _flag_name(name: str) -> str:
@@ -223,7 +224,7 @@ class ThenLater:
         return self.run("write", text=text, **fields)
 
     def recall(self, query: str = "", *, limit: int = 3, **opts: Any) -> Dict[str, Any]:
-        """召回（§3.3）。空 query = 最近 N 条。"""
+        """召回（§3.3）。空 query 在 literal 下列最近 N 条，在 hybrid 和 verified 下返回空列表。"""
         return self.run("recall", query=query, limit=limit, **opts)
 
     def read(self, **opts: Any) -> Dict[str, Any]:

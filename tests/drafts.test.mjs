@@ -390,3 +390,102 @@ test('now 传 0 时按 0 记录（不会被 || 吞成当前时间）', () => {
   assert.equal(res.at, 0)
   fs.rmSync(dir, { recursive: true, force: true })
 })
+
+test('文件中的作用域或稿件名错配时不能读写别人的版本', t => {
+  const dir = freshDir('keys')
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const key = { scopeKey: '人\ufffd', itemId: '稿\ufffd' }
+  saveDraft(dir, { ...key, text: '甲', baseRevision: 0 })
+  for (const input of [{ ...key, scopeKey: '人\ud800' }, { ...key, itemId: '稿\udfff' }]) {
+    assert.equal(readDraft(dir, input).code, 'unreadable')
+    assert.equal(listHistory(dir, input).code, 'unreadable')
+    assert.equal(saveDraft(dir, { ...input, baseRevision: 1, text: '乙' }).code, 'unreadable')
+  }
+  assert.equal(readDraft(dir, key).text, '甲')
+})
+
+test('基线必须是版本号，布尔值和空文字不能冒充已读版本', t => {
+  const dir = freshDir('base')
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const save = baseRevision => saveDraft(dir, { scopeKey: SCOPE, itemId: ITEM, text: '稿', baseRevision })
+  for (const base of [undefined, '', false, [], '1x', -1]) assert.equal(save(base).code, 'invalid_input')
+  assert.equal(save(0).revision, 1)
+  assert.equal(save(true).code, 'invalid_input')
+  assert.equal(save(null).code, 'conflict', '已有版本时，null 不能当成读过')
+  assert.equal(save('1').revision, 2)
+})
+
+test('数字会话号、作品号和 Date 照旧能存，跟同样的文字是同一份', t => {
+  const dir = freshDir('numbers')
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const at = 1767000000000
+  assert.equal(saveDraft(dir, { scopeKey: 42, itemId: 7, text: '甲', baseRevision: null, operationId: 9, now: new Date(at) }).at, at)
+  assert.equal(saveDraft(dir, { scopeKey: '42', itemId: '7', text: '甲', baseRevision: 0, operationId: '9' }).replayed, true)
+  assert.equal(saveDraft(dir, { scopeKey: 42, itemId: 7, text: '乙', baseRevision: 1, operationId: null, now: null }).revision, 2)
+  assert.equal(readDraft(dir, { scopeKey: 42, itemId: 7 }).text, '乙')
+  assert.equal(listHistory(dir, { scopeKey: '42', itemId: 7 }).versions.length, 2)
+  assert.equal(saveDraft(dir, { scopeKey: 2 ** 60, itemId: 7, text: '丙', baseRevision: 0 }).field, 'scopeKey', '写不准的整数会把两个会话混成一个')
+})
+
+test('残缺版本和重复行不顶替好稿，也不占历史页', t => {
+  const dir = freshDir('rows')
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const key = { scopeKey: SCOPE, itemId: ITEM }
+  saveDraft(dir, { ...key, baseRevision: 0, text: '原稿' })
+  const file = onlyDraftFile(dir)
+  const row = JSON.parse(fs.readFileSync(file, 'utf8'))
+  for (const patch of [{ text: '同版' }, { revision: 2, baseRevision: 1, at: undefined }])
+    fs.appendFileSync(file, JSON.stringify({ ...row, ...patch }) + '\n')
+  assert.equal(readDraft(dir, key).corrupt, 2)
+  assert.equal(listHistory(dir, key).versions.length, 1)
+  assert.equal(readDraft(dir, key).text, '原稿')
+})
+
+test('对象键不能串稿或冒充重试', t => {
+  const dir = freshDir('object')
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const key = { scopeKey: SCOPE, itemId: ITEM, text: '甲', baseRevision: 0 }
+  for (const field of ['scopeKey', 'itemId', 'operationId']) {
+    const input = { ...key, [field]: {} }
+    assert.equal(saveDraft(dir, input).code, 'invalid_input')
+    if (field === 'operationId') continue
+    assert.equal(readDraft(dir, input).code, 'invalid_input')
+    assert.equal(listHistory(dir, input).code, 'invalid_input')
+  }
+})
+
+test('正文坏字节不能替换成正常字符交给读者', t => {
+  const dir = freshDir('bytes')
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const key = { scopeKey: SCOPE, itemId: ITEM }
+  saveDraft(dir, { ...key, baseRevision: 0, text: '甲�' })
+  const file = onlyDraftFile(dir)
+  const row = JSON.parse(fs.readFileSync(file, 'utf8'))
+  const bytes = Buffer.from(JSON.stringify({ ...row, baseRevision: 1, revision: 2, text: '乙' }))
+  bytes[bytes.indexOf('乙')] = 255
+  fs.appendFileSync(file, bytes)
+  assert.equal(readDraft(dir, key).corrupt, 1)
+  assert.equal(readDraft(dir, key).text, '甲�')
+})
+
+test('非法保存时间不能悄悄变成当前时刻或零点', t => {
+  const dir = freshDir('time')
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const key = { scopeKey: SCOPE, itemId: ITEM }
+  for (const now of [NaN, Infinity, '', 'x', new Date(NaN)]) {
+    const result = saveDraft(dir, { ...key, baseRevision: 0, text: '稿', now })
+    assert.equal(result.code, 'invalid_input')
+    assert.equal(result.field, 'now')
+  }
+  assert.equal(readDraft(dir, key).empty, true)
+})
+
+test('空稿查询也要区分版本不存在和查询时间无效', t => {
+  const dir = freshDir('empty-query')
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const read = opts => readDraft(dir, { scopeKey: SCOPE, itemId: ITEM, ...opts })
+  assert.equal(read({ revision: 9 }).code, 'revision_missing')
+  assert.equal(read({ asOf: NaN }).code, 'invalid_input')
+  assert.equal(read({ asOf: 0 }).empty, true)
+  assert.equal(read({ revision: 0 }).empty, true)
+})

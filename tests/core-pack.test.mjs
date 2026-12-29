@@ -93,7 +93,9 @@ test('从空目录打包：README 能打开中英文教程，教程互通，其�
   for (const guide of guides) {
     const file = path.join(pkg, guide)
     assert.ok(fs.existsSync(file), '包里缺：' + guide)
-    assert.ok(readme.includes(`](./${guide})`), 'README 没指到：' + guide)
+    // npm 网页上相对链接会落到仓库的 packages/core 下，那里没有教程，所以链接写全；不联网的人照旁边写的包内路径打开
+    assert.ok(readme.includes(`](https://github.com/firefly1office/then-later/blob/main/${guide})`), 'README 没指到：' + guide)
+    assert.ok(readme.includes('`' + guide + '`'), 'README 没说包里也有：' + guide)
     const text = fs.readFileSync(file, 'utf8')
     assert.equal(text, fs.readFileSync(path.join(root, guide), 'utf8'))
     const local = []

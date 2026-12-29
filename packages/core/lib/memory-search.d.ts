@@ -75,7 +75,7 @@ export function searchError(code: SearchErrorCode): Error & { code: SearchErrorC
 export function searchablePassages(dir: string): Array<{ id: string; text: string }>
 
 /** 实验层：随时可能改名、改参数。出错时抛带 code（SearchErrorCode）的 Error。 */
-export function searchMemory(dir: string, query: string, options?: SearchMemoryOptions): SearchRowsResult & {
+export function searchMemory(dir: string, query: string, options: SearchMemoryOptions): SearchRowsResult & {
   basis?: DirectBasis
   current?: CurrentEvidence
 }

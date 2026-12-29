@@ -76,7 +76,7 @@ for (const text of IMAGINED_MARKERS) {
 const POS = ['exact', 'paraphrase', 'combo', 'attr', 'long', 'premise', 'filler']
 // 垫话包装：把开发集的正例套进聊天里常见的说法（"说说X""X怎么样了""记不记得X"…），自动生成
 const WRAPS = ['说说X', '上次说的X', 'X怎么样了', '记不记得X', '之前的X', '聊聊X', '你还记得X吗', '最近X了吗', '跟我讲讲X']
-const fillerCases = cases.recall.filter((c) => ['exact', 'paraphrase', 'combo', 'long'].includes(c.type) && !/s/.test(c.query))
+const fillerCases = cases.recall.filter((c) => ['exact', 'paraphrase', 'combo', 'long'].includes(c.type) && !/[sS]/.test(c.query))
   .flatMap((c) => WRAPS.map((w) => ({ type: 'filler', query: w.replace('X', c.query), expect: c.expect })))
 function scoreRecall(mode, list = cases.recall, gate = 'cover') {
   const by = {}

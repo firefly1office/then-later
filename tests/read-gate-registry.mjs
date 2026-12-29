@@ -339,6 +339,7 @@ export const REGISTRY = Object.freeze({
   'root:cueTable.buildCueTable': '纯函数',
   'root:cueTable.createCueGate': '纯函数',
   'root:cueTable.cueHintFor': '纯函数',
+  'root:cueTable.cueHintLine': '纯函数',
   'root:cueTable.lookupCues': '纯函数',
   'root:dualRecall.localEmbedder': '纯函数',
   'root:dualRecall.recallDual': '展示读取',

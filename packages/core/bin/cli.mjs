@@ -16,6 +16,7 @@
 //   - doctor 永远是「对某个记忆目录体检」，而且必须写出目录；记忆 CLI 的能力自检在这里叫 selftest（或 cli doctor）。
 // 其余参数和输出不经过这里加工：记忆命令的 stdout / stderr / 退出码与 node adapters/cli/memory-cli.mjs 完全一样。
 // 自己的用法错误（没给子命令、不认识的子命令、子命令位置不对、doctor 没给目录、serve 不在）退出码 2，说明写 stderr。
+import { cliLang, unknownCommand } from '../lib/cli-language.js'
 import { positionalArgs } from '../lib/entry-input.js'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -44,7 +45,7 @@ const HELP = `then-later ${VERSION}：给 AI 角色用的自传体记忆（then 
   then-later cli --help 看每个命令的参数；不认识的开关会报错，不会悄悄忽略。
 
 体检与运维：
-  doctor <记忆目录> [--json]       对一个记忆目录做八项体检（不改数据）；记忆目录 = <数据根>/plugin-data/biomimetic-memory
+  doctor <记忆目录> [--json]       对一个记忆目录做八项体检（也可填数据根，不改数据）；记忆目录 = <数据根>/plugin-data/biomimetic-memory
   selftest [--data <数据根>]       能力自检：临时目录里写入→读回、导出→导入、抽屉不外露……（即记忆 CLI 的 doctor）
   backup --data <数据根> --out <备份目录> [--keep 7]
   restore-check --from <备份包目录> [--data <原数据根>]
@@ -58,14 +59,46 @@ const HELP = `then-later ${VERSION}：给 AI 角色用的自传体记忆（then 
   demo [--lang zh|en]   一分钟演示：写一条、改主意、翻回以前（只用临时目录，跑完就删）
   cli <参数…>       原样交给记忆 CLI，不做任何判断（then-later cli doctor 与 selftest 相同）
   --version, -v     打印版本
-  --help, -h        打印这一页
+  --help, -h        打印这一页，可加 --lang zh|en 选择语言
 
-两个 doctor：then-later doctor 只做「对某个记忆目录体检」，必须写出目录；
+两个 doctor：then-later doctor 只做「对某个记忆目录体检」，必须写出记忆目录或数据根；
 记忆 CLI 自带的能力自检在这里叫 selftest。then-later 自己的子命令必须写在第一个。`
+
+const HELP_EN = `then-later ${VERSION} — Append-only autobiographical memory for AI characters
+
+Usage: then-later <command> [options]
+
+Memory commands (JSON):
+  ${MEMORY_COMMANDS.join(' ')}
+  --data <data-root> points to the directory containing plugin-data/.
+  Defaults to THEN_LATER_DATA_DIR, then ./data. Unknown options are rejected.
+  then-later write --data ./data --text "I finished the lighthouse chapter"
+  then-later recall --data ./data --query lighthouse
+  then-later cli --help lists all memory options.
+
+Checks and maintenance:
+  doctor <memory-dir> [--json]   Eight read-only checks. Also accepts a data root.
+  selftest [--data <data-root>]  Test writes, reads, export, import and privacy in a temporary directory.
+  backup --data <data-root> --out <backup-dir> [--keep 7]
+  restore-check --from <export-dir> [--data <original-data-root>]
+  resign-storage <memory-dir> [--write]   Compare a copied SQLite store after STORAGE_STALE.
+  The memory directory is <data-root>/plugin-data/biomimetic-memory.
+
+Services:
+  mcp [--data <data-root>] [--http [host:]port] [--owner true] [--readonly true] [--profile compact|full]
+  serve   Local HTTP with a required token. See serve --help.
+
+Other commands and options:
+  demo [--lang zh|en]   Write, revise and look back in a temporary store.
+  cli <args...>         Pass arguments directly to the memory CLI. cli doctor runs selftest.
+  --version, -v         Print version.
+  --help, -h            Show help. Use --lang en or --lang zh to choose a language.
+
+Put maintenance and service commands first. doctor requires an explicit directory.`
 
 const DOCTOR_USAGE = '用法：then-later doctor <memory-dir> [--json]\n'
   + '       then-later doctor --data=<memory-dir> [--json]\n'
-  + '<memory-dir> 是记忆目录本身（self-experience.jsonl 所在那一层，通常是 <数据根>/plugin-data/biomimetic-memory）；\n'
+  + '<memory-dir> 可以填记忆目录（通常是 <数据根>/plugin-data/biomimetic-memory）或数据根；\n'
   + '不针对某个目录的能力自检是 then-later selftest。'
 
 const fail = (msg) => { process.stderr.write('then-later: ' + msg + '\n'); process.exitCode = 2 }
@@ -75,15 +108,6 @@ const fail = (msg) => { process.stderr.write('then-later: ' + msg + '\n'); proce
 async function runMemoryCli(args) {
   process.argv.splice(2, process.argv.length - 2, ...args)
   await import('./memory-cli.mjs')
-}
-
-// doctor 必须写出目录：不给目录时 tools/doctor.mjs 会退回 THEN_LATER_DATA_DIR / 当前目录，
-// 而这两个在记忆 CLI 里指的是数据根，不是记忆目录——拿错一层会被当成「全新目录」静默通过。
-function namesDir(args) {
-  return args.some((a, i) => a === '--help' || a === '-h' ||
-    (a.startsWith('--data=') && a.slice(7).trim() !== '') ||
-    (a === '--data' && String(args[i + 1] || '').trim() !== '') ||
-    (!a.startsWith('--') && a.trim() !== '' && args[i - 1] !== '--data'))
 }
 
 // 演示也是「一 import 就执行」的脚本
@@ -110,13 +134,15 @@ async function runServe(args) {
 /** then-later 自己的子命令；只认第一个参数 */
 export const COMMANDS = Object.freeze({
   doctor: async (args) => {
-    if (!namesDir(args)) return fail('doctor 要写出记忆目录：then-later doctor <memory-dir> [--json]（不针对目录的能力自检用 then-later selftest）')
     const { main } = await import('../lib/ops/doctor.js')
-    main(args, { usage: DOCTOR_USAGE })
+    main(args, { usage: DOCTOR_USAGE, requireDir: true })
   },
   selftest: (args) => runMemoryCli(['doctor', ...args]),
   backup: async (args) => { (await import('../lib/ops/backup.js')).main(args) },
-  'restore-check': async (args) => (await import('../lib/ops/restore-check-cli.js')).runCli(args),
+  'restore-check': async (args) => {
+    if (args.includes('--help') || args.includes('-h')) return (await import('../lib/ops/restore-check.js')).main(args)
+    return (await import('../lib/ops/restore-check-cli.js')).runCli(args)
+  },
   'resign-storage': async (args) => { await (await import('../lib/ops/resign-storage.js')).main(args) },
   mcp: runMcp,
   serve: runServe,
@@ -126,21 +152,34 @@ export const COMMANDS = Object.freeze({
 
 /** 统一入口：argv 是去掉 node 与脚本路径之后的参数。退出码写在 process.exitCode（记忆命令出错时由记忆 CLI 自己退出）。 */
 export async function main(argv) {
+  const lang = cliLang(argv)
+  const en = lang === 'en'
+  // 帮助也允许全局语言写在命令前。执行运维动作时仍要求命令在最前。
+  if (argv.includes('--help') && (argv[0] === '--lang' || argv[0]?.startsWith('--lang='))) {
+    const i = argv[0] === '--lang' ? 2 : 1
+    if (Object.hasOwn(COMMANDS, argv[i])) argv = [argv[i], ...argv.slice(0, i), ...argv.slice(i + 1)]
+  }
   const head = argv[0]
-  if (head === undefined || head === '--help' || head === '-h' || head === 'help') { console.log(HELP); return }
+  if (head === 'demo' && (argv.includes('--help') || argv.includes('-h'))) {
+    console.log(en ? 'Usage: then-later demo [--lang en|zh] [--keep] [--no-color]\nRun a short example. --keep retains the temporary directory.'
+      : '用法：then-later demo [--lang zh|en] [--keep] [--no-color]\n演示写入、改主意和回看。加 --keep 保留临时目录。')
+    return
+  }
+  if (head === undefined || head === '--help' || head === '-h' || head === 'help') { console.log(en ? HELP_EN : HELP); return }
   if (head === '--version' || head === '-v') { console.log(VERSION); return }
   if (Object.hasOwn(COMMANDS, head)) return COMMANDS[head](argv.slice(1))
 
   const cmd = positionalArgs(argv)[0]
+  if (cmd === 'help' || cmd === '-h') { console.log(en ? HELP_EN : HELP); return }
   if (cmd === undefined) {
-    if (argv.includes('--help')) { console.log(HELP); return }
+    if (argv.includes('--help')) { console.log(en ? HELP_EN : HELP); return }
     if (argv.includes('--version')) { console.log(VERSION); return }
-    return fail('缺少子命令（看 then-later --help）')
+    return fail(en ? 'Missing command. See then-later --help.' : '缺少子命令（看 then-later --help）')
   }
   if (Object.hasOwn(COMMANDS, cmd)) {
-    return fail('子命令 ' + cmd + ' 要写在第一个：then-later ' + cmd + ' …' + (cmd === 'doctor' ? '（对记忆目录体检：then-later doctor <memory-dir>；能力自检：then-later selftest --data <数据根>）' : ''))
+    return fail(en ? 'Put the command first: then-later ' + cmd + ' ... See then-later --help.' : '子命令 ' + cmd + ' 要写在第一个：then-later ' + cmd + ' …' + (cmd === 'doctor' ? '（对记忆目录体检：then-later doctor <memory-dir>；能力自检：then-later selftest --data <数据根>）' : ''))
   }
-  if (!MEMORY_COMMANDS.includes(cmd)) return fail('不认识的子命令：' + cmd + '（看 then-later --help；想原样交给记忆 CLI 用 then-later cli …）')
+  if (!MEMORY_COMMANDS.includes(cmd)) return fail(unknownCommand(cmd, [...MEMORY_COMMANDS, ...Object.keys(COMMANDS)], lang))
   return runMemoryCli(argv)
 }
 

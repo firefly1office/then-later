@@ -7,13 +7,25 @@ import { jsonText } from './stored-lines.js'
 import { BASIS_LIMITS } from './direct-basis.js'
 
 const label = s => typeof s === 'string' && s.trim() !== ''
+export function currentProblem(request, asOf) {
+  if (!parseTime(asOf)) return ['asOf', 'a full timestamp with time zone for current', '查询 current 时需要带时区的完整时间']
+  if (!request || typeof request !== 'object' || Array.isArray(request)) return ['current', 'an object', '对象']
+  for (const key of ['scope', 'subject', 'slot']) {
+    if (!label(request[key])) return ['current.' + key, 'a nonblank string', '非空白字符串']
+  }
+  if (request.chatKey != null && typeof request.chatKey !== 'string') return ['current.chatKey', 'a string or null', '字符串或 null']
+  if (!['complete', 'partial'].includes(request.coverage)) return ['current.coverage', 'complete or partial', 'complete 或 partial']
+  if (!Array.isArray(request.events)) return ['current.events', 'an array', '数组']
+  if (request.validAt !== undefined && !parseTime(request.validAt)) return ['current.validAt', 'a full timestamp with time zone', '带时区的完整时间']
+  if (!Number.isSafeInteger(request.maxChars) || request.maxChars < BASIS_LIMITS.min || request.maxChars > BASIS_LIMITS.max) {
+    const range = BASIS_LIMITS.min + '–' + BASIS_LIMITS.max
+    return ['current.maxChars', 'an integer in ' + range, range + ' 之间的整数']
+  }
+  return null
+}
+
 export function validCurrent(request, asOf) {
-  return Boolean(parseTime(asOf) && request && typeof request === 'object' &&
-    !Array.isArray(request) && label(request.scope) && label(request.subject) && label(request.slot) &&
-    (request.chatKey == null || typeof request.chatKey === 'string') &&
-    ['complete', 'partial'].includes(request.coverage) && Array.isArray(request.events) &&
-    (request.validAt === undefined || parseTime(request.validAt)) &&
-    Number.isSafeInteger(request.maxChars) && request.maxChars >= BASIS_LIMITS.min && request.maxChars <= BASIS_LIMITS.max)
+  return !currentProblem(request, asOf)
 }
 
 const unknown = reason => ({ status: 'unknown', reason, evidence: [] })

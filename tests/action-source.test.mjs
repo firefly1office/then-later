@@ -45,7 +45,7 @@ test('定时器 / 空闲窗口 / 提醒 → unknown，不是 self', () => {
 })
 
 test('系统触发的描述会写清"不计入自己发起"', () => {
-  assert.match(describeSource('unknown', { system: true }), /系统触发/)
+  assert.match(describeSource('unknown', { system: true, lang: 'zh' }), /系统触发/)
   assert.doesNotMatch(describeSource('unknown', { system: true }), /自己发起（/)
 })
 
@@ -163,13 +163,16 @@ test('常量与文档一致', () => {
 })
 
 test('describeSource 只用于展示，不参与判定', () => {
-  assert.equal(describeSource('asked'), '用户要求')
-  assert.match(describeSource('self'), /自己发起/)
-  assert.equal(describeSource('unknown'), '判不出来源')
-  assert.equal(describeSource('nonsense'), '未知来源值')
+  assert.equal(describeSource('asked', { lang: 'zh' }), '用户要求')
+  assert.match(describeSource('self', { lang: 'zh' }), /自己发起/)
+  assert.equal(describeSource('unknown', { lang: 'zh' }), '判不出来源')
+  assert.equal(describeSource('nonsense', { lang: 'zh' }), '未知来源值')
 })
 
 test('包入口也能拿到（actionSource 命名空间）', () => {
   assert.equal(typeof core.actionSource.classifySource, 'function')
   assert.equal(core.actionSource.classifySource({ action: 'draft_read', trigger: null }), 'self')
+})
+test('数组输入即使带 trigger:null 也不是结构化来源', () => {
+  assert.equal(classifySource(Object.assign([], { trigger: null })), 'unknown')
 })

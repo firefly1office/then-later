@@ -20,3 +20,16 @@ console.log(same, back, search)
 addExperience('/tmp/then-later', { text: 1 })
 // @ts-expect-error 从包入口拿的也一样
 selfExperience.addExperience('/tmp/then-later', { text: 1 })
+
+import { openBackend } from '../packages/whale-memory-core/lib/storage/backend.js'
+import { FileBackend } from '../packages/whale-memory-core/lib/storage/file-backend.js'
+import { SqliteBackend } from '../packages/whale-memory-core/lib/storage/sqlite-backend.js'
+import { createApp } from '../packages/whale-memory-core/bin/whale-memory-serve.mjs'
+
+const file: FileBackend = await openBackend({ dir: 'sample' })
+const sqlite: SqliteBackend = await openBackend({ dir: 'sample', kind: 'sqlite' })
+const service: typeof import('then-later/serve').createApp = createApp
+// @ts-expect-error 旧包也会检查后端名
+openBackend({ dir: 'sample', kind: 'memory' })
+// @ts-expect-error 旧包也要求令牌
+createApp({ mem: 'sample' })

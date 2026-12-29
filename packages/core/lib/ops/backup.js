@@ -13,6 +13,7 @@
 // 不改记忆目录里的数据内容（有 memory.sqlite 时，SQLite 打开库读一遍、关库可能合并 -wal、按回滚日志恢复，内容不变）
 import fs from 'node:fs'
 import path from 'node:path'
+import { isConflictCopy } from '../storage-files.js'
 import * as archive from '../archive.js'
 import * as tombstones from '../tombstones.js'
 import { buildIdentityTable, classifyRow, sealState } from '../identity.js'
@@ -23,6 +24,8 @@ import { readLines } from '../jsonl-stream.js'
 import { lineHash, ownersOf, withdrawnCurs } from '../withdrawal-plan.js'
 import { damageIn, readableInPlace } from './damage.js'
 import { eventsWithoutRecords } from './inventory.js'
+import { languageArgs } from './language.js'
+import { cliLang, cliMessage } from '../cli-language.js'
 import { parseFlags } from './flags.js'
 import { envDataDir } from '../env.js'
 import { RECORDS_FILE, DB_FILE, EVENT_KINDS, STORE_EVENT_OWNERS, openDatabase } from '../sqlite-store.js'
@@ -78,7 +81,14 @@ function experienceIds(dir, records) {
 // 那一条的原文还得对得上撤回时记下的哈希。认不准的当作没撤回，旧包就留着
 function erasedSince(now, old) {
   const table = buildIdentityTable([...new Map(old.records.map((row) => [row.cur, row])).values()], old.marks)
-  const erased = new Set(old.records.filter(({ cur, line }) => now.marks.some((t) => t.hash === line && withdrawnCurs([t]).has(cur))).map(({ cur }) => cur))
+  // 同一行哈希可能对应多条墓碑，仍要由同一条墓碑同时证明哈希和身份。
+  const byHash = new Map()
+  for (const mark of now.marks) {
+    const ids = byHash.get(mark.hash) || new Set()
+    for (const id of withdrawnCurs([mark])) ids.add(id)
+    byHash.set(mark.hash, ids)
+  }
+  const erased = new Set(old.records.filter(({ cur, line }) => byHash.get(line)?.has(cur)).map(({ cur }) => cur))
   return (id) => erased.has(table.resolve(id).cur)
 }
 
@@ -159,31 +169,35 @@ function damageOf(dir) {
 }
 
 export function backup({ data, out, keep = 7 }) {
-  if (!data) throw new Error('需要 --data <数据根目录>（下面有 plugin-data/ 的那一层）')
-  if (!out) throw new Error('需要 --out <备份目录>')
-  if (!Number.isInteger(keep) || keep < 0 || keep > 365) throw new Error('--keep 要是 0 到 365 之间的整数（0 = 全部留着，不删）')
+  if (!data) throw new Error('Provide --data <data-root> containing plugin-data/.（需要 --data <数据根目录>（下面有 plugin-data/ 的那一层））')
+  if (!out) throw new Error('Provide --out <backup-dir>.（需要 --out <备份目录>）')
+  if (!Number.isInteger(keep) || keep < 0 || keep > 365) throw new Error('--keep must be an integer from 0 to 365. Use 0 to keep all.（--keep 要是 0 到 365 之间的整数（0 = 全部留着，不删））')
   const root = path.resolve(data)
   const memDir = path.join(root, 'plugin-data', 'biomimetic-memory')
   const outDir = path.resolve(out)
-  if (archive.inside(outDir, root)) throw new Error('备份目录不能放在数据根里面：' + outDir)
-  if (archive.inside(root, outDir)) throw new Error('数据根不能在备份目录里面：' + root)
-  if (!fs.existsSync(memDir)) throw new Error('没有找到记忆目录：' + memDir)
+  if (archive.inside(outDir, root)) throw new Error('--out and --data must not overlap（备份目录不能放在数据根里面）: ' + outDir)
+  if (archive.inside(root, outDir)) throw new Error('--out and --data must not overlap（数据根不能在备份目录里面）: ' + root)
+  if (!fs.existsSync(memDir)) throw new Error('Memory directory not found（没有找到记忆目录）: ' + memDir)
 
   fs.mkdirSync(outDir, { recursive: true })
   const name = PREFIX + new Date().toISOString().replace(/[:.]/g, '-')
   const made = archive.exportArchive(memDir, outDir, { name })
-  archive.verifyArchive(made.dir) // 打完就校验一遍：写盘出错的话现在就知道
+  const manifest = archive.verifyArchive(made.dir) // 打完就校验一遍：写盘出错的话现在就知道
 
   // 轮换：只碰名字一个字不差是这里生成的格式（memory-backup-<ISO 时间>）、而且整包校验通过（包括「包里没有清单外的文件」）的目录。
   // 你手工起的别的名字、往备份目录里放了自己东西的，都不会被删；但你手工起成一模一样格式的名字，没法和这里建的区分开，会被一起轮换。
   // 刚打的这一份永远留着（哪怕目录里有个时间更晚的同格式目录）；再按名字（即时间）从新到旧留 keep - 1 份，其余删掉。
   const madeName = path.basename(made.dir)
+  const copies = new Map(manifest.files.filter(f => isConflictCopy(f.name)).map(f => [f.name, f.sha256]))
+  const keepCopies = new Set()
   const ours = fs.readdirSync(outDir, { withFileTypes: true })
     .filter((e) => e.isDirectory() && !e.isSymbolicLink() && OURS.test(e.name) && e.name !== madeName)
     .flatMap((e) => {
       if (keep === 0) return [e.name]
       try {
-        return archive.verifyArchive(path.join(outDir, e.name)).format === archive.FORMAT ? [e.name] : []
+        const old = archive.verifyArchive(path.join(outDir, e.name))
+        if (old.files.some(f => isConflictCopy(f.name) && copies.get(f.name) !== f.sha256)) keepCopies.add(e.name)
+        return old.format === archive.FORMAT ? [e.name] : []
       } catch { return [] }
     })
     .sort()
@@ -198,7 +212,7 @@ export function backup({ data, out, keep = 7 }) {
   let sealWarning = false
   let events, keptForEvents = 0
   const replaceable = (n) => {
-    if (!now || orphaned.length) return false
+    if (!now || orphaned.length || keepCopies.has(n)) return false
     const old = covered(path.join(outDir, n))
     if (!old) return false
     if (!coversSeals(now, old)) {
@@ -238,6 +252,8 @@ export function backup({ data, out, keep = 7 }) {
   }
   if (keptForEvents) warning += ' 有 ' + keptForEvents + ' 份旧备份没删。新包缺少旧包里的后记、想起、关联或章节事件，或无法核对这些事件。请先核对搬家前后的库。'
     + '（Kept ' + keptForEvents + ' older backup(s) because later notes, recalls, links or chapter events were missing or could not be verified. Compare the two libraries before deleting them.）'
+  if (expired.some(n => keepCopies.has(n))) warning += ' 旧包里的冲突副本在新包里缺失或不同，已保留旧包。请先核对。（Older backups with missing or changed conflict copies were kept.）'
+  if (copies.size) warning += ' 疑似冲突副本已备份，未计入经历。请用 doctor 查看文件名，逐份核对。（Possible conflict copies backed up but not counted. Check them with doctor.）'
   if (sealWarning) warning += ' 封存状态或日志核不上，已保留相关旧备份。请核对 seal-events.jsonl 和库里的封存记录。（Seal history or state could not be verified. Affected backups were kept.）'
   return { ok: true, dir: made.dir, files: made.files, bytes: made.bytes, counts: made.counts, kept: [madeName, ...others], removed, ...(keptForEvents ? { keptForEvents } : {}), ...(warning ? { warning: warning.trim() } : {}) }
 }
@@ -247,16 +263,17 @@ export function backup({ data, out, keep = 7 }) {
  * argv 是去掉 node 与脚本路径之后的参数（process.argv.slice(2)）。--help 只打印用法，不备份、不轮换。
  */
 export function main(argv) {
+  const lang = cliLang(argv)
   try {
-    const args = parseFlags(argv, { values: ['data', 'out', 'keep'], switches: ['json'] })   // 输出本来就是 JSON，写不写 --json 都一样
+    const args = parseFlags(languageArgs(argv).args, { values: ['data', 'out', 'keep'], switches: ['json'] })   // 输出本来就是 JSON，写不写 --json 都一样
     if (args.help) {
-      console.log('用法：then-later backup --data <数据根目录> --out <备份目录> [--keep 7]\n每次都会真打一份；超过 --keep 份的旧备份会删掉，--keep 0 一份都不删，旧备份只按名字列，不校验。要核对某一份，跑 restore-check --from <备份包目录>。')
+      console.log(lang === 'en' ? 'Usage: then-later backup --data <data-root> --out <backup-dir> [--keep 7] [--lang en|zh]\nCreates a backup and rotates older copies. Use --keep 0 to keep all. To verify one, run restore-check --from <export-dir>.' : '用法：then-later backup --data <数据根目录> --out <备份目录> [--keep 7]\n每次都会真打一份；超过 --keep 份的旧备份会删掉，--keep 0 一份都不删，旧备份只按名字列，不校验。要核对某一份，跑 restore-check --from <备份包目录>。')
       return 0
     }
     console.log(JSON.stringify(backup({ data: args.data || envDataDir() || '', out: args.out, keep: Number(args.keep ?? 7) }), null, 2))
     return 0
   } catch (e) {
-    console.log(JSON.stringify({ ok: false, error: String(e && e.message ? e.message : e) }, null, 2))
+    console.log(JSON.stringify({ ok: false, error: cliMessage(e.message || e, lang) }, null, 2))
     process.exitCode = 1
     return 1
   }

@@ -242,7 +242,7 @@ test('MCP：--readonly 裸写是显式错误，不会静默放开写工具', asy
   // 写错值也一样拒绝，不猜
   const typo = run(['--readonly=maybe'])
   assert.notEqual(typo.status, 0)
-  assert.match(typo.stderr + typo.stdout, /only accepts true or false/)
+  assert.match(typo.stderr + typo.stdout, /only accepts true or false|只接受 true 或 false/)
   // 仓库里的入口也走同一个 parseArgs，不能从另一条路悄悄绕过去
   const wrapped = spawnSync(process.execPath, [path.join(root, ENTRIES[1]), '--data', data, '--readonly'], { encoding: 'utf8', timeout: 30000 })
   assert.notEqual(wrapped.status, 0, 'adapters 入口同样拒绝裸写')

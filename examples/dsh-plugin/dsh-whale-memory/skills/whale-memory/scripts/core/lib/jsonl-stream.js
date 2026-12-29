@@ -16,9 +16,19 @@ export const READ_CHUNK = 64 * 1024
 
 // 取证时在原来的那次读取上严格解码。不能从解码后的 U+FFFD 反推文件有坏字节。
 export const strictDecoder = () => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+// 撤回、合并都是写好新文件再换名，路径随时可能换成另一份。大小和内容要从同一个句柄取，否则会拿旧文件的大小去量新文件。
+export function readWhole(file) {
+  const fd = fs.openSync(file, 'r')
+  try {
+    const size = fs.fstatSync(fd).size
+    const bytes = fs.readFileSync(fd)
+    if (bytes.length < size) throw incomplete()
+    return bytes
+  } finally { fs.closeSync(fd) }
+}
 export const readLogText = (file, strict) => strict === true
-  ? strictDecoder().decode(fs.readFileSync(file))
-  : fs.readFileSync(file, 'utf8')
+  ? strictDecoder().decode(readWhole(file))
+  : readWhole(file).toString('utf8')
 
 // 字节块 → 行。onLine(text, offset, bytes)：
 //   text   这一行的原样文本（不含换行符；行尾的 \r 保留，和 split('\n') 一致）
@@ -57,6 +67,7 @@ export function lineSplitter(onLine, decoder) {
 // 同步逐行：调用方自己 open / close（这样"文件不存在"在打开那一步就能报出来，
 // 不会等第一次 next() 才冒出来）。一次只留 64KB 的读缓冲和一行文本。
 export function* readLines(fd, decoder) {
+  const size = fs.fstatSync(fd).size
   const buf = Buffer.allocUnsafe(READ_CHUNK)
   let lines = []
   const split = lineSplitter((text, offset, bytes) => lines.push({ text, offset, bytes }), decoder)
@@ -69,12 +80,16 @@ export function* readLines(fd, decoder) {
     for (const line of lines) yield line
     lines = []
   }
+  if (at < size) throw incomplete()
   split.end()
   for (const line of lines) yield line
 }
 
+const incomplete = () => Object.assign(new Error('文件没读完，请停写后重试。（Incomplete read. Stop writers and retry.）'), { code: 'EIO' })
+
 // 异步逐行：同上，块读走 fs/promises，不把事件循环卡住。
 export async function* readLinesAsync(fh) {
+  const size = (await fh.stat()).size
   const buf = Buffer.allocUnsafe(READ_CHUNK)
   let lines = []
   const split = lineSplitter((text, offset, bytes) => lines.push({ text, offset, bytes }))
@@ -87,6 +102,7 @@ export async function* readLinesAsync(fh) {
     for (const line of lines) yield line
     lines = []
   }
+  if (at < size) throw incomplete()
   split.end()
   for (const line of lines) yield line
 }

@@ -490,3 +490,8 @@ for (const ranker of ['hybrid', 'verified']) {
     for (const n of ['5', '3', '3.6']) assert.deepEqual(find(run, '跑了' + n + '公里'), [])
   })
 }
+
+test('语义补查的向量、门槛和回调都有声明', () => {
+  const types = fs.readFileSync(new URL('../packages/core/lib/hybrid-recall.d.ts', import.meta.url), 'utf8')
+  for (const name of ['embed', 'semanticMin', 'semanticMargin', 'onSemantic']) assert.ok(types.includes(name + '?:'), name)
+})

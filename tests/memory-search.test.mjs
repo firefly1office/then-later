@@ -114,7 +114,8 @@ test('报错对象：message 固定，不带路径、原文和 cause', (t) => {
     let error = null
     try { fn() } catch (e) { error = e }
     assert.ok(error instanceof Error)
-    assert.equal(error.message, error.code + '：' + SEARCH_ERROR_MESSAGES[error.code])
+    if (error.code === 'SEARCH_ARG_INVALID') assert.match(error.message, /^SEARCH_ARG_INVALID：options .*allows, limit, maxChars/)
+    else assert.equal(error.message, error.code + '：' + SEARCH_ERROR_MESSAGES[error.code])
     assert.ok(!('cause' in error))
     assert.deepEqual(Object.keys(error), ['code', 'publicMessage'])
     assert.equal(error.publicMessage, true)
@@ -287,4 +288,33 @@ test('空库、目录不存在：查空是 none', (t) => {
   const dir = tmp(t)
   assert.equal(run(dir, COMMON).status, 'none')
   assert.equal(run(path.join(dir, 'missing'), COMMON).status, 'none')
+})
+
+test('SEARCH_ARG_INVALID names the field and allowed range without echoing values', t => {
+  const dir = store(t)
+  const current = { scope: 's', subject: 'a', slot: 'b', events: [], coverage: 'complete', maxChars: 127 }
+  for (const [opts, pattern] of [
+    [{}, /allows.*function/],
+    [{ allows: ALL, limit: 21 }, /limit.*1.*20/],
+    [{ allows: ALL, maxChars: 1999 }, /maxChars.*2000.*null/],
+    [{ allows: ALL, lang: 'secret' }, /lang.*zh.*en/],
+    [{ allows: ALL, asOf: 'secret' }, /asOf.*YYYY-MM-DD/],
+    [{ allows: ALL, limitByOrigin: 1 }, /limitByOrigin.*true.*false/],
+    [{ allows: ALL, basisChars: 99 }, /basisChars.*128.*8000/],
+    [{ allows: ALL, vector: [0], embedKind: 'secret' }, /vector.*nonzero/],
+    [{ allows: ALL, vector: [1] }, /embedKind.*string/],
+    [{ allows: ALL, current, asOf: '2026-03-01T10:00:00Z' }, /current.maxChars.*128.*8000/],
+    [{ allows: ALL, ['secret/' + dir]: 1 }, /options.*limit/]
+  ]) {
+    assert.throws(() => rawSearch(dir, 'secret', opts), error => {
+      assert.equal(error.code, 'SEARCH_ARG_INVALID')
+      assert.match(error.message, pattern)
+      assert.doesNotMatch(error.message, /secret/)
+      assert.ok(!error.message.includes(dir))
+      return true
+    })
+  }
+  assert.throws(() => rawSearch(dir, ' '), /query.*1.*500/)
+  assert.throws(() => rawSearch('', 'test'), /dir.*string/)
+  assert.throws(() => rawSearch(dir, 'test', []), /options.*object/)
 })

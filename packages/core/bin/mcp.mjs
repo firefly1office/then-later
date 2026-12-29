@@ -38,11 +38,13 @@ import * as book from '../lib/book.js'
 import * as unsaid from '../lib/unsaid.js'
 import * as imagined from '../lib/imagined.js'
 import { carriesImagined, NOT_AN_EXPERIENCE } from '../lib/imagined-mark.js'
-import { parseAsOf } from '../lib/as-of.js'
+import { parseAsOf, localDay } from '../lib/as-of.js'
+import { cliLang, cliMessage } from '../lib/cli-language.js'
 import { inputError, writeFailure } from '../lib/write-receipt.js'
 import { jsonText } from '../lib/stored-lines.js'
 import { BASIS_LIMITS } from '../lib/direct-basis.js'
 import { refsUpdatedOf } from '../lib/refs-updated.js'
+import { parseTime } from '../lib/instant.js'
 import { searchError, searchMemory } from '../lib/memory-search.js'
 import { DB_FILE } from '../lib/sqlite-store.js'
 import { createMeaningSearch } from '../lib/search-by-meaning.js'
@@ -91,9 +93,9 @@ export function parseDataOptions(options, defaultData) {
   const http = get('http')
   if (given('http')) parseAddress(http)
   const tokenFile = get('token-file')
-  if (given('token-file') && !tokenFile) throw new Error('--token-file needs a path')
+  if (given('token-file') && !tokenFile) throw new Error('--token-file needs a path（--token-file 需要文件路径）')
   const profile = given('profile') ? get('profile') : 'full'
-  if (!['full', 'compact'].includes(profile)) throw new Error('--profile must be full or compact')
+  if (!['full', 'compact'].includes(profile)) throw new Error('--profile must be full or compact（--profile 只能是 full 或 compact）')
   const owner = bool('owner')
   const imaginedOn = bool('imagined')
   if (imaginedOn && !owner) throw new Error('--imagined true needs --owner true: the imagined drawer only opens for the owner.（--imagined true 要和 --owner true 一起用：想象抽屉只给主人自己打开。）')
@@ -104,7 +106,9 @@ export function parseDataOptions(options, defaultData) {
 // ── 工具 ────────────────────────────────────────────────────────────────
 const S = (props, required = []) => ({ type: 'object', properties: props, required, additionalProperties: false })
 const str = (description) => ({ type: 'string', description })
-const num = (description) => ({ type: 'number', description })
+const count = (maximum, description) => ({ type: 'integer', minimum: 0, maximum, description })
+// 填多了按上限算，不报错（模型常常顺手填 100），所以不写 maximum，上限写在说明里
+const atMost = (description) => ({ type: 'integer', minimum: 0, description })
 const strs = (description) => ({ type: 'array', items: { type: 'string' }, description })
 // 标题和参数说明跟着 lang 走，不给就是中文。description 和报错一直是「English（中文）」，不在这里换
 const sayIn = (lang) => (zh, en) => (lang === 'en' ? en : zh)
@@ -114,9 +118,9 @@ const WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: fal
 
 const SET_STATE = { ...WRITE, idempotentHint: true }
 
-const limitOf = (v, d, max = 50) => { const n = v === undefined ? d : Number(v); if (!Number.isInteger(n) || n < 0) throw new Error('limit must be a non-negative integer（limit 要是非负整数）'); return Math.min(n, max) }
+const limitOf = (v, d, max = 50) => { const n = v === undefined ? d : Number(v); if (!Number.isInteger(n) || n < 0) throw inputError('limit must be a non-negative integer（limit 要是非负整数）'); return Math.min(n, max) }
 const list = (v) => (Array.isArray(v) ? v.map(String).map((s) => s.trim()).filter(Boolean) : typeof v === 'string' ? v.split(',').map((s) => s.trim()).filter(Boolean) : [])
-const need = (v, name) => { if (typeof v !== 'string' || !v.trim()) throw new Error('Missing ' + name + ' (it cannot be blank)（缺少 ' + name + '（不能是空白））'); return v }
+const need = (v, name) => { if (typeof v !== 'string' || !v.trim()) throw inputError('Missing ' + name + ' (it cannot be blank)（缺少 ' + name + '（不能是空白））'); return v }
 const feelingNow = (r) => { const l = [...(r.later || [])].reverse().find((x) => Array.isArray(x.feeling) && x.feeling.length); return l ? l.feeling : [] }
 
 // 0.40.2：想象抽屉是测试功能。工具表里一直有它，默认是关着的那一版；打开后说明前面也带这句测试提示。
@@ -147,7 +151,7 @@ export const imaginedOffTool = (lang = 'zh') => ({
 })
 
 // 想象抽屉工具的说明：一句事实，不引导。改它要同时改测试（tests/imagined.test.mjs）
-export const IMAGINED_TOOL_DESCRIPTION = 'Keep the futures you imagine: what you hope for, what you fear, what you just wonder about. leave = write one down, list = open and look, letgo = let it go. It never comes up by itself; you have to open it. Nothing in it can show that something happened. The text is stored as plain text on this machine. Something you let go of is hidden by default but still there when you list all. Single items cannot be deleted yet.（放你想象的以后：盼的、怕的、随便想想的。leave=写下，list=打开看，letgo=放下。不会自己出现，要你自己打开；不能拿来证明事情发生过。原文以明文存在本机；放下后默认不显示，查看全部时还在；目前不能单条删除。）'
+export const IMAGINED_TOOL_DESCRIPTION = 'Keep the futures you imagine: what you hope for, what you fear, what you just wonder about. leave requires text, list needs no other field, letgo requires id. It never comes up by itself; you have to open it. Nothing in it can show that something happened. The text is stored as plain text on this machine. Something you let go of is hidden by default but still there when you list all. Single items cannot be deleted yet.（放你想象的以后：盼的、怕的、随便想想的。leave 写下需 text，list 查看无需其他参数，letgo 放下需 id。不会自己出现，要你自己打开；不能拿来证明事情发生过。原文以明文存在本机；放下后默认不显示，查看全部时还在；目前不能单条删除。）'
 
 // memory_recall 查空时给模型的话。英文那句在 LongMemEval 的 335 道查空题上比较过四种写法：采用这版后，
 // 23 道拒答题全部答对，25 道偏好题里有 20 道仍给出一般性建议（更强硬的「none means none」写法只有 14 道）。
@@ -190,7 +194,10 @@ function searchEmbedder() {
 export function meaningNote() {
   const embed = searchEmbedder()
   if (embed) return '，memory_search 也按意思找（127.0.0.1:' + readEnv('EMBED_PORT') + '，' + readEnv('EMBED_MODEL') + '）'
-  return embed === null ? '，memory_search 只按字面找（THEN_LATER_EMBED_PORT 和 THEN_LATER_EMBED_MODEL 要一起设，端口要对）' : ''
+  if (embed !== null) return ''
+  const problem = !readEnv('EMBED_PORT')?.trim() ? '缺少 THEN_LATER_EMBED_PORT'
+    : !readEnv('EMBED_MODEL')?.trim() ? '缺少 THEN_LATER_EMBED_MODEL' : 'THEN_LATER_EMBED_PORT 应是 1 到 65535 的整数'
+  return '，memory_search 只按字面找（' + problem + '）'
 }
 
 function searchTool(cfg) {
@@ -210,7 +217,7 @@ function searchTool(cfg) {
     name: 'memory_search', title: say('查以前的对话', 'Search past conversations'), annotations: READ,
     description: SEARCH_TOOL_DESCRIPTION,
     inputSchema: S({
-      query: str(say('想查什么，一句话', 'What to look for, in one sentence')),
+      query: str(say('想查什么，最多 500 字', 'What to look for, up to 500 characters')),
       limit: { type: 'integer', minimum: 1, maximum: 20, description: say('最多给几组，默认 10', 'At most how many groups, default 10') },
       maxChars: { type: 'integer', minimum: SEARCH_MAX_CHARS.min, maximum: SEARCH_MAX_CHARS.max, description: say('交回的文字最多多少字，默认中文 16000、英文 32000，最多 64000', 'Most characters to return: default 16000 for Chinese, 32000 for English, up to 64000') },
       asOf: asOfArg(say),
@@ -219,7 +226,7 @@ function searchTool(cfg) {
           description: 'Extra characters for direct sources only. Total with maxChars ≤ 64000. A partial basis cannot support a conclusion.' + say(' 直接引用的原文与后记，另计预算。partial 表示依据不全，勿原样重试。完整交付也不代表已确认。', ' Do not repeat the same call when it is partial; a complete one is not proof either.') }
       } : {})
     }, ['query']),
-    run: (a) => {
+    run: (a, signal) => {
       if (Object.keys(a).some((key) => !allowed.has(key))) throw invalid()
       if (typeof a.query !== 'string') throw invalid()
       if (a.maxChars !== undefined && (!Number.isSafeInteger(a.maxChars) || a.maxChars < SEARCH_MAX_CHARS.min || a.maxChars > SEARCH_MAX_CHARS.max)) throw invalid()
@@ -231,7 +238,7 @@ function searchTool(cfg) {
         options.basisChars = a.basisChars
       }
       // 接了算向量的服务要等它，回的是 Promise；没接的照旧当场就回
-      if (byMeaning) return byMeaning(a.query, options).then(reply, fail)
+      if (byMeaning) return byMeaning(a.query, options, signal).then(reply, fail)
       try { return reply(searchMemory(M, a.query, options)) } catch (e) { return fail(e) }
     }
   }
@@ -251,17 +258,17 @@ export function buildTools(cfg) {
     {
       name: 'memory_detail', title: say('回想一件事的细节', 'Look up a detail'), annotations: READ,
       description: 'Look up a detail in visible experiences. Only supported supplies a value. Related gives excerpts to check, ambiguous gives alternatives, unmatched means this search found nothing.（查经历的细节，只有 supported 提供值。related 给原文待核对，ambiguous 有多条可能，unmatched 表示本次没查到。）',
-      inputSchema: S({ query: str(say('完整问题，保留人物、时间和否定', 'The full question, keeping who, when and any negation')), context: str(say('可选，同一会话上轮话题，用于省略主语的结果追问', 'Optional: the previous topic in the same conversation, for follow-ups that leave out the subject')), asOf: ASOF }, ['query']),
+      inputSchema: S({ query: str(say('完整问题，保留人物、时间和否定，最多 500 字', 'Full question including names, dates and negation, up to 500 characters')), context: str(say('可选，同一会话上轮话题，用于省略主语的结果追问', 'Optional: the previous topic in the same conversation, for follow-ups that leave out the subject')), asOf: ASOF }, ['query']),
       run: (a) => recallDetail(M, a.query, { asOf: a.asOf || null, context: a.context })
     },
     {
       name: 'memory_recall', title: say('想起', 'Recall'), annotations: READ,
       description: recallIs.en + ' For paraphrases choose hybrid. For follow-ups supply the previous topic as context. An empty result means this search found nothing: you can say you are unsure or ask for more context, but do not invent details. Sealed experiences are never recalled. Empty queries list recent experiences only with the literal ranker. Optional candidates are unconfirmed textual matches; read their sources before using them.（' + recallIs.zh + '换说法可用 hybrid，追问可带上一轮的话题。查空只说明这次没找到：可以说不确定或请对方补充，但不要编。封存的经历不召回。字面检索时空查询列出最近几条。可选候选只表示字面相关，使用前请翻原文核实。）',
       inputSchema: S({
-        query: str(say('想找什么，一句话', 'What to look for, in one sentence')), candidates: { type: 'boolean', description: say('附上字面相关、尚待查证的记录', 'Also return records that only share wording and still need checking') }, excerptChars: { type: 'integer', minimum: 80, description: say('每段原文的节选字数', 'Characters to excerpt from each original') }, limit: num(say('最多几条，默认 3', 'At most how many, default 3')),
+        query: str(say('想找什么，一句话', 'What to look for, in one sentence')), candidates: { type: 'boolean', description: say('附上字面相关、尚待查证的记录', 'Also return records that only share wording and still need checking') }, excerptChars: { type: 'integer', minimum: 80, maximum: Number.MAX_SAFE_INTEGER, description: say('每段原文的节选字数', 'Characters to excerpt from each original') }, limit: atMost(say('最多几条，默认 3，超过 50 按 50 算', 'At most how many, default 3. Anything over 50 counts as 50')),
         mode: { type: 'string', enum: ['strict', 'loose'], description: say('字面检索的门槛，默认 strict', 'Threshold for literal search, default strict') },
         ranker: { type: 'string', enum: ['literal', 'hybrid', 'verified'], description: say('可选 verified 实验模式，用原文核对额外候选。hybrid 和 verified 遇空查询返回空。', 'verified is experimental and checks extra candidates against the originals. hybrid and verified return nothing for an empty query.') },
-        context: str(say('可选，同一会话上一轮的话题。提供时默认 hybrid。', 'Optional: the previous topic in the same conversation. When given, the default is hybrid.')), asOf: ASOF
+        context: str(say('可选，同一会话上一轮的话题。只配合 hybrid（默认）或 verified。', 'Optional: the previous topic. Use with hybrid (default) or verified.')), asOf: ASOF
       }),
       run: (a) => {
         if (a.excerptChars !== undefined && (!Number.isSafeInteger(a.excerptChars) || a.excerptChars < 80)) throw new Error('excerptChars must be an integer >= 80')
@@ -272,7 +279,7 @@ export function buildTools(cfg) {
         const ranker = a.ranker ?? (a.context ? 'hybrid' : 'literal')
         if (!['literal', 'hybrid', 'verified'].includes(ranker)) throw new Error('ranker must be literal, hybrid or verified')
         if (a.context !== undefined && typeof a.context !== 'string') throw new Error('context must be a string')
-        if (a.context && ranker === 'literal') throw new Error('context requires hybrid or verified')
+        if (a.context && ranker === 'literal') throw inputError('context requires hybrid or verified（传 context 时请用 hybrid 或 verified）')
         if (a.candidates !== undefined && typeof a.candidates !== 'boolean') throw new Error('candidates must be a boolean')
         const query = String(a.query || '')
         const options = { limit: n, mode, asOf: a.asOf || null, ranker, context: a.context }
@@ -298,7 +305,7 @@ export function buildTools(cfg) {
     {
       name: 'memory_read', title: say('翻经历', 'Browse experiences'), annotations: READ,
       description: 'Browse your own experiences in time order: what was written then, later thoughts, unfinished things and their state. Sealed ones are not returned, not even by id (sealing is judged by the current state, also when looking back with asOf).（按时间翻自己的经历：当时写下的、后来的想法、没弄完的事和它的状态。封存着的不给，用 id 点名也不给（按现在的封存状态算，翻回那天也一样）。）',
-      inputSchema: S({ id: str(say('可选：只看这一条', 'Optional: only this one')), from: str(say('起始日 YYYY-MM-DD，含当天', 'Start day YYYY-MM-DD, inclusive')), to: str(say('截止日 YYYY-MM-DD，含当天', 'End day YYYY-MM-DD, inclusive')), limit: num(say('看几条，默认 8', 'How many, default 8')), asOf: ASOF }),
+      inputSchema: S({ id: str(say('可选：只看这一条', 'Optional: only this one')), from: str(say('起始日 YYYY-MM-DD，含当天', 'Start day YYYY-MM-DD, inclusive')), to: str(say('截止日 YYYY-MM-DD，含当天', 'End day YYYY-MM-DD, inclusive')), limit: atMost(say('看几条，默认 8，超过 50 按 50 算', 'How many, default 8. Anything over 50 counts as 50')), asOf: ASOF }),
       run: (a) => {
         const asOf = a.asOf || null
         const only = String(a.id || '')
@@ -309,14 +316,15 @@ export function buildTools(cfg) {
             id: r.id, day: r.day, weight: r.weight, text: r.then.text, thought: r.then.thought,
             feeling: r.then.feeling || [], feelingNow: feelingNow(r),
             unfinished: r.then.unfinished || '', unfinishedState: r.unfinishedState || null,
-            later: (r.later || []).map((x) => x.thought), refs: r.then.refs || [],
+            later: (r.later || []).map((x) => x.thought),
+            laterDays: (r.later || []).map(x => x.day || localDay(x.at) || null), refs: r.then.refs || [],
             ...(refsUpdatedOf(r).length ? { refsUpdated: refsUpdatedOf(r) } : {}),
             ...(r.sealed ? { sealed: r.sealed } : {}), ...(only ? { view: exp.renderTwoPart(r, { lang: cfg.lang }) } : {})
           }))
         }
         if (sealedHidden) res.sealedHidden = sealedHidden
         // 点名找不到时的 note 跟着 lang 走（中文原文不变）
-        if (only && !rows.length) res.note = cfg.lang === 'en'
+        if (only && !rows.length && a.limit !== 0 && !a.from && !a.to) res.note = cfg.lang === 'en'
           ? (asOf ? 'There is no such experience as of ' + asOf + '.' : 'No experience found with this id: ' + only)
           : (asOf ? '截至 ' + asOf + ' 还没有这条经历。' : '找不到这条经历：' + only)
         return res
@@ -325,8 +333,8 @@ export function buildTools(cfg) {
     {
       name: 'memory_recap', title: say('这几天', 'The last few days'), annotations: READ,
       description: 'The last few days: what was written, where you changed your mind, feelings that changed, things figured out or set aside, things still unfinished. Facts only, for writing your own look-back; no conclusions.（这几天写下的、改过主意的、感觉变了的、想通或放下的、还没弄完的。只列事实，给自己写回想用，不下结论。）',
-      inputSchema: S({ days: num(say('看最近几天，默认 7', 'How many recent days, default 7')), asOf: ASOF }),
-      run: (a) => { const rc = recapLib.recap(M, { days: Number(a.days || 7), asOf: a.asOf || null }); return { ok: true, text: recapLib.renderRecap(rc, { lang: cfg.lang }), recap: rc } }
+      inputSchema: S({ days: { type: 'integer', minimum: 1, maximum: 366, default: 7, description: say('看最近几天，默认 7', 'How many recent days, default 7') }, asOf: ASOF }),
+      run: (a) => { const rc = recapLib.recap(M, { days: a.days ?? 7, asOf: a.asOf || null }); return { ok: true, text: recapLib.renderRecap(rc, { lang: cfg.lang }), recap: rc } }
     },
     {
       name: 'memory_chapters', title: say('人生章节', 'Life chapters'), annotations: READ,
@@ -346,12 +354,15 @@ export function buildTools(cfg) {
     },
     {
       name: 'memory_waking', title: say('醒来', 'Waking up'), annotations: cfg.readonly ? READ : SET_STATE,
-      description: 'The passage to read when you first wake up today: what you left for yourself yesterday and what is still unfinished. Shown once per day; peek=true looks without using up the one showing for today.（今天第一次醒来时看的那一段：昨天留给自己的话、还没弄完的事。每天只出一次；peek=true 只看不占用今天的这一次。）',
-      inputSchema: S({ peek: { type: 'boolean', description: say('只看看，不算今天已经醒来', 'Only look; does not count as waking up today') } }),
+      description: cfg.readonly
+        ? 'Preview yesterday’s note and unfinished items as often as needed.（预览昨天的留言和未完事项，可重复查看。）'
+        : 'The passage to read when you first wake up today: what you left for yourself yesterday and what is still unfinished. Shown once per day; peek=true looks without using up the one showing for today.（今天第一次醒来时看的那一段：昨天留给自己的话、还没弄完的事。每天只出一次；peek=true 只看不占用今天的这一次。）',
+      inputSchema: S({ peek: { type: 'boolean', description: cfg.readonly ? say('只读时总是预览', 'Always previewed in read-only mode') : say('只看看，不算今天已经醒来', 'Only look; does not count as waking up today') } }),
       run: (a) => {
         // 这是她显式要看：读不出来（比如封存日志坏行）照实报错，不回成功的空白
-        const block = waking.buildWakingBlock(cfg.data, OWNER_KEY, { lang: cfg.lang, strict: true })
-        if (block && a.peek !== true && !cfg.readonly) waking.consumeWaking(cfg.data, OWNER_KEY)   // 只读模式只看不占用
+        if (!cfg.data) throw new Error('memory_waking needs cfg.data. Pass the data root or use <data>/plugin-data/biomimetic-memory as cfg.mem.（无法从记忆目录推断数据根，请传 cfg.data。）')
+        const block = waking.buildWakingBlock(cfg.data, OWNER_KEY, { lang: cfg.lang, strict: true, session: cfg.wakingSession })
+        if (block && a.peek !== true && !cfg.readonly) waking.consumeWaking(cfg.data, OWNER_KEY, { session: cfg.wakingSession })   // 只读模式只看不占用
         return { ok: true, block: block || '', ...(block ? {} : { note: cfg.lang === 'en'
           ? 'You have already woken up today, or there is nothing to remind you of.'
           : '今天已经醒来过了，或者没有要提醒的。' }) }
@@ -363,8 +374,8 @@ export function buildTools(cfg) {
       name: 'memory_write', title: say('记下一段经历', 'Write down an experience'), annotations: WRITE,
       description: 'Record what happened in your own time: what you read, thought or did. First person, written to yourself. One thing is written once; once written, the original text never changes, and if your view changes, append with memory_revise. If something similar was written in the last few minutes, the reply shows it and nothing is written yet; call again with confirm: true if it really is a separate thing or you want it twice.（把自己时间里发生的事记下来：读了什么、想了什么、做了什么。第一人称，写给自己。一件事记一次；写下以后原文永远不改，想法变了用 memory_revise 追加。最近几分钟记过相近的一条时，回执会把它摆出来、这次先不写；确实是另一件事或就想再记一次，带 confirm: true 再调。）',
       inputSchema: S({
-        text: str(say('做了什么、读了什么、想了什么', 'What was done, read or thought')), scene: str(say('当时的场景，可不填', 'Optional: the scene at the time')), thought: str(say('当时的想法，可不填', 'Optional: the thought at the time')),
-        feeling: strs(say('当时的感觉词，1–3 个', 'Words for the feeling at the time, 1–3')), unfinished: str(say('还没弄完的事，可不填', 'Optional: something not finished yet')),
+        text: str(say('做了什么、读了什么、想了什么，最多 2000 字', 'What was done, read or thought, up to 2000 characters')), scene: str(say('当时的场景，可不填', 'Optional: the scene at the time')), thought: str(say('当时的想法，可不填', 'Optional: the thought at the time')),
+        feeling: strs(say('当时的感觉词，建议 1–3 个，最多 8 个', 'Feelings at the time, ideally 1–3 words, up to 8')), unfinished: str(say('还没弄完的事，可不填', 'Optional: something not finished yet')),
         quote: { type: 'object', properties: { text: str(say('原文', 'The original text')), source: str(say('出处', 'Where it comes from')) }, required: ['text'], additionalProperties: false, description: say('当时读到的原文锚，可不填', 'Optional: the passage read at the time') },
         weight: { type: 'string', enum: ['important', 'normal', 'minor'] }, kind: str(say('读书 / 发呆 / 写东西 / 想事 / 回想 / 其它', 'reading / daydreaming / writing / thinking / look-back; leave it out for anything else')),
         refs: strs(say('这段是从哪几段经历想到的（id），可不填', 'Optional: ids of the experiences this one grew out of')),
@@ -433,7 +444,7 @@ export function buildTools(cfg) {
     },
     {
       name: 'memory_chapter', title: say('给一段日子起名字', 'Name a stretch of days'), annotations: WRITE,
-      description: 'open = start a chapter (give it a name, optionally start/end dates), rename = rename it (old names are kept), close = end the chapter. Experiences fall into chapters by date automatically.（open=开一章（起名字，可给起止日期），rename=改名（旧名保留），close=结束这一章。经历按日期自动落进章节。）',
+      description: 'open requires name, rename requires id and name, close requires id. Dates are optional. Experiences enter chapters by date.（open 开章需 name，rename 改名需 id 和 name，close 结束需 id。日期可选，经历按日期归入章节。）',
       inputSchema: S({ action: { type: 'string', enum: ['open', 'rename', 'close'] }, id: str(say('rename / close 时：章节 id', 'For rename / close: the chapter id')), name: str(say('open / rename 时：名字', 'For open / rename: the name')), from: str(say('open 时可选：开始日期', 'For open, optional: the start date')), to: str(say('可选：结束日期', 'Optional: the end date')), note: str(say('可选', 'Optional')) }, ['action']),
       run: (a) => {
         let res
@@ -452,8 +463,10 @@ export function buildTools(cfg) {
   if (cfg.profile !== undefined && cfg.profile !== 'full') throw new Error('--profile must be full or compact')
   if (cfg.owner) tools.push({
     name: 'memory_unsaid', title: say('没说出口的话', 'Left unsaid'), annotations: cfg.readonly ? READ : { ...WRITE, destructiveHint: true },
-    description: 'Put what you typed but did not send (draft), wanted to ask but did not (question), or held back (held) into the drawer. leave = put it in, list = open and look, spoken = you said it later after all, discard = no longer wanted (you will not see it either, but the original text is kept; to really delete it, ask a person to do it). Only you see it, and it is never brought up automatically.（打了没发的（draft）、想问没问的（question）、忍住了的（held）先放进抽屉。leave=放进去，list=打开看，spoken=后来说出口了，discard=不要了（之后自己也看不到，但原文还留着；真想删掉要找人来做）。只有自己会看到，不会被自动提起。）',
-    inputSchema: S({ action: { type: 'string', enum: cfg.readonly ? ['list'] : ['leave', 'list', 'spoken', 'discard'] }, kind: { type: 'string', enum: ['draft', 'question', 'held'] }, text: str(say('leave 时：那句话', 'For leave: the words')), reason: str(say('leave 时可选：为什么没说', 'For leave, optional: why it was not said')), id: str(say('spoken / discard 时：那一条的 id', 'For spoken / discard: the id of that item')), all: { type: 'boolean', description: say('list 时：连说出口了的也看', 'For list: include the ones said later') } }, ['action']),
+    description: cfg.readonly
+      ? 'list alone shows your unsent words. Set all=true to include words you later said.（只需 list 查看没说出口的话。all=true 也列出后来说了的。）'
+      : 'Put what you typed but did not send (draft), wanted to ask but did not (question), or held back (held) into the drawer. leave requires text, list needs no other field, spoken requires id, discard requires id (you will not see it either, but the original text is kept; to really delete it, ask a person to do it). Only you see it, and it is never brought up automatically.（打了没发的（draft）、想问没问的（question）、忍住了的（held）先放进抽屉。leave 放入需 text，list 查看无需其他参数，spoken 标记已说需 id，discard 丢弃需 id（之后自己也看不到，但原文还留着；真想删掉要找人来做）。只有自己会看到，不会被自动提起。）',
+    inputSchema: S({ action: { type: 'string', enum: cfg.readonly ? ['list'] : ['leave', 'list', 'spoken', 'discard'] }, kind: { type: 'string', enum: ['draft', 'question', 'held'] }, text: str(cfg.readonly ? say('只读时不用填', 'Unused in read-only mode') : say('leave 时：那句话', 'For leave: the words')), reason: str(cfg.readonly ? say('只读时不用填', 'Unused in read-only mode') : say('leave 时可选：为什么没说', 'For leave, optional: why it was not said')), id: str(cfg.readonly ? say('只读时不用填', 'Unused in read-only mode') : say('spoken / discard 时：那一条的 id', 'For spoken / discard: the id of that item')), all: { type: 'boolean', description: say('list 时：连说出口了的也看', 'For list: include the ones said later') } }, ['action']),
     run: (a) => {
       if (cfg.readonly && a.action !== 'list') throw new Error('Read-only mode: only list is allowed（只读模式下只能 list）')
       // 0.40：先看原始参数——下面重组时 imagined 标记会丢，想象抽屉的一条就这样被搬进别的抽屉
@@ -470,8 +483,10 @@ export function buildTools(cfg) {
   if (!(cfg.owner && cfg.imagined)) tools.push(imaginedOffTool(cfg.lang))
   else tools.push({
     name: 'memory_imagined', title: say('想象的以后（测试功能）', 'Imagined futures (test feature)'), annotations: cfg.readonly ? READ : WRITE,
-    description: withTestNote(IMAGINED_TOOL_DESCRIPTION),
-    inputSchema: S({ action: { type: 'string', enum: cfg.readonly ? ['list'] : ['leave', 'list', 'letgo'] }, text: str(say('leave 时：想象的内容', 'For leave: what is imagined')), id: str(say('letgo 时：那一条的 id', 'For letgo: the id of that item')), all: { type: 'boolean', description: say('list 时：连放下的也看', 'For list: include the ones let go') }, limit: { type: 'integer', minimum: 1, maximum: imagined.LIMITS.listMax, description: say('list 时：最多给几条，默认 ' + imagined.LIMITS.listDefault + '（给最近写下的）', 'For list: at most how many, default ' + imagined.LIMITS.listDefault + ' (the latest ones)') }, before: str(say('list 时：上一次结果里的 next，拿更早的一页', 'For list: the next value from the last result, to get an earlier page')) }, ['action']),
+    description: withTestNote(cfg.readonly
+      ? 'Use list alone to view imagined futures. These are not evidence of real events.（只需 list 查看想象的以后，不能拿来证明事情发生过。）'
+      : IMAGINED_TOOL_DESCRIPTION),
+    inputSchema: S({ action: { type: 'string', enum: cfg.readonly ? ['list'] : ['leave', 'list', 'letgo'] }, text: str(cfg.readonly ? say('只读时不用填', 'Unused in read-only mode') : say('leave 时：想象的内容', 'For leave: what is imagined')), id: str(cfg.readonly ? say('只读时不用填', 'Unused in read-only mode') : say('letgo 时：那一条的 id', 'For letgo: the id of that item')), all: { type: 'boolean', description: say('list 时：连放下的也看', 'For list: include the ones let go') }, limit: { type: 'integer', minimum: 1, maximum: imagined.LIMITS.listMax, description: say('list 时：最多给几条，默认 ' + imagined.LIMITS.listDefault + '（给最近写下的）', 'For list: at most how many, default ' + imagined.LIMITS.listDefault + ' (the latest ones)') }, before: str(say('list 时：上一次结果里的 next，拿更早的一页', 'For list: the next value from the last result, to get an earlier page')) }, ['action']),
     run: (a) => {
       if (cfg.readonly && a.action !== 'list') throw new Error('Read-only mode: only list is allowed（只读模式下只能 list）')
       if (a.action === 'leave') return imagined.leaveImagined(M, { chatKey: OWNER_KEY, text: a.text || '' })
@@ -480,38 +495,38 @@ export function buildTools(cfg) {
       throw new Error('action must be leave / list / letgo（action 只能是 leave / list / letgo）')
     }
   })
-  const port = Number(readEnv('LOCAL_RECALL_PORT'))
+  const port = cfg.httpModels?.port ?? Number(readEnv('LOCAL_RECALL_PORT'))
   if (Number.isInteger(port) && port > 0 && port <= 65535) tools.push({
     name: 'memory_recall_local', title: say('用本地模型找相关原文', 'Find related passages with a local model'), annotations: READ,
     description: 'Experimental read-only local model search. A related item is a lead. Check its passages before answering.',
-    inputSchema: S({ query: str(say('要查找的经历', 'The experience to look for')), context: str(say('同一会话上一轮话题', 'The previous topic in the same conversation')), limit: num(say('最多 10 条', 'At most 10')),
+    inputSchema: S({ query: str(say('要查找的经历，最多 500 字', 'The experience to look for, up to 500 characters')), context: str(say('同一会话上一轮话题', 'The previous topic in the same conversation')), limit: count(10, say('最多 10 条', 'At most 10')),
       review: { type: 'string', enum: ['grounded', 'contrast', 'premise', 'event'] }, asOf: ASOF }, ['query']),
-    run: a => recallLocal(M, a.query, { port, context: a.context, asOf: a.asOf, limit: a.limit, review: a.review })
+    run: (a, signal) => recallLocal(M, a.query, { port, signal, context: a.context, asOf: a.asOf, limit: a.limit, review: a.review })
   })
   if (cfg.owner && Number.isInteger(port) && port > 0 && port <= 65535) {
-    const embed = localEmbedder(Number(readEnv('EMBED_PORT')), readEnv('EMBED_MODEL'))
+    const embed = (cfg.httpModels ? cfg.httpModels.embed : searchEmbedder()) ?? undefined
     // An owner MCP server is bound to one private data root for its lifetime.
     const options = { port, embed, allows: row => !row.chatKey || recordInScope(row.chatKey, OWNER_KEY) }
     const onEvent = createActiveMemory(M, { ...options, chatKey: OWNER_KEY, lang: cfg.lang })
     tools.push({
       name: 'memory_recall_dual', title: say('查找可以核对的原文', 'Find passages that can be checked'), annotations: READ,
       description: 'Find an event by wording and semantic similarity, then verify its source passage.（从词面和向量两路找经历，再核对原文。）',
-      inputSchema: S({ query: str(say('当前问题', 'The current question')), layer: { type: 'string', enum: ['all', ...layers],
+      inputSchema: S({ query: str(say('当前问题，最多 500 字', 'The current question, up to 500 characters')), layer: { type: 'string', enum: ['all', ...layers],
         description: 'then searches original thoughts and feelings, later searches subsequent notes, reflective includes both.' }, context: str(say('上轮话题', 'The previous topic')), asOf: ASOF }, ['query']),
-      run: a => {
+      run: (a, signal) => {
         // 空查询也先开完整读取门，再由 recallDual 返回空；不能先在 need() 里变成参数错误。
         if (!String(a.query || '').trim()) exp.loadAll(M)
-        return recallDual(M, need(a.query, 'query'), { ...options, layer: a.layer, context: a.context, asOf: a.asOf })
+        return recallDual(M, need(a.query, 'query'), { ...options, signal, layer: a.layer, context: a.context, asOf: a.asOf })
       }
     }, {
       name: 'memory_attention', title: say('当前回合可以想起的经历或未完事项', 'What could come to mind this turn'), annotations: READ,
       description: 'Host turn hook. Call on wake or incoming owner messages with a monotonically increasing turn number. An empty block means stay quiet.（主人私聊来消息或唤醒时由宿主调用，每次传入递增回合号。空结果表示这一轮无需提醒。）',
-      inputSchema: S({ turn: num(say('本会话递增回合号', 'The turn number, increasing within this conversation')), trigger: { type: 'string', enum: ['wake', 'message'] }, text: str(say('新消息', 'The new message')), context: str(say('上一轮话题', 'The previous topic')) }, ['turn', 'trigger']),
-      run: a => onEvent(a)
+      inputSchema: S({ turn: count(Number.MAX_SAFE_INTEGER, say('本会话递增回合号', 'The turn number, increasing within this conversation')), trigger: { type: 'string', enum: ['wake', 'message'] }, text: str(say('新消息，最多 500 字', 'The new message, up to 500 characters')), context: str(say('上一轮话题', 'The previous topic')) }, ['turn', 'trigger']),
+      run: (a, signal) => onEvent(a, signal)
     })
   }
   // 主动查询档（实验层）：只在 full 档，放在工具表最末，别的工具的位置都不动
-  tools.push(searchTool(cfg))
+  tools.push(cfg.httpModels?.search ?? searchTool(cfg))
   return tools
 }
 
@@ -544,7 +559,13 @@ const stableJson = (v) => JSON.stringify(sortKeys(v))
 // ── 参数核对 ────────────────────────────────────────────────────────────
 // 按工具表核一遍再跑，和本机服务同一份核对。不核的话，类型给错、字段名拼错都会做成别的事还回成功：
 // sealed: "false" 封存了，peek: "true" 用掉了今天的醒来，as_of 查的是今天。
-function checkedArgs(tool, given) {
+function searchInput(problem) {
+  const error = searchError('SEARCH_ARG_INVALID')
+  error.message += ' ' + problem
+  return error
+}
+
+function checkedArgs(tool, given, lang) {
   const schema = tool.inputSchema
   // MCP 客户端常给可选字段补 null。查询档的 limit 和 maxChars 约定不收 null。
   const search = tool.name === 'memory_search'
@@ -561,9 +582,38 @@ function checkedArgs(tool, given) {
   const check = object && typeof args.feeling === 'string' && schema.properties.feeling?.type === 'array'
     ? { ...args, feeling: [args.feeling] } : args
   const problem = validateArgs(schema, check)
-  if (!problem) return args
+  if (!problem) {
+    const reject = message => { throw inputError(message, 'INVALID_ARGUMENTS') }
+    if (args.asOf) {
+      try { parseAsOf(args.asOf) } catch {
+        const message = 'asOf must be YYYY-MM-DD or an ISO timestamp（asOf 请填有效日期或 ISO 时间）'
+        if (search) throw searchInput(message)
+        reject(message)
+      }
+    }
+    if (search) {
+      if (!args.query.trim() || [...args.query].length > 500) {
+        throw searchInput('query needs 1–500 characters（query 请填 1–500 个字，不能全是空白）')
+      }
+      if (args.asOf && !/^\d{4}-\d{2}-\d{2}$/.test(args.asOf) && !parseTime(args.asOf)) {
+        throw searchInput('asOf needs YYYY-MM-DD or an ISO timestamp with timezone（asOf 请填日期或带时区的 ISO 时间）')
+      }
+      const budget = args.maxChars ?? SEARCH_MAX_CHARS.default[normalizeLang(lang, 'zh')]
+      if (args.basisChars + budget > SEARCH_MAX_CHARS.max) {
+        throw searchInput('basisChars + maxChars must be ≤ 64000（两项合计最多 64000）')
+      }
+    }
+    if (['memory_detail', 'memory_recall_local', 'memory_recall_dual', 'memory_attention'].includes(tool.name) && args.trigger !== 'wake') {
+      const field = tool.name === 'memory_attention' ? 'text' : 'query'
+      for (const key of [field, 'context']) {
+        if (args[key]?.length > 500) reject(key + ' allows up to 500 UTF-16 units（最多 500 个 UTF-16 单元）')
+      }
+      if (tool.name === 'memory_detail') need(args.query, 'query')
+    }
+    return args
+  }
   // 保留原来专用的拒绝说明，但任何参数错误都不能再交给工具执行。
-  if (search) throw searchError('SEARCH_ARG_INVALID')
+  if (search) throw searchInput(problem)
   if (object && tool.name === 'memory_imagined' && !Object.keys(schema.properties).length) {
     throw inputError(IMAGINED_OFF_RESULT.warning, IMAGINED_OFF_RESULT.code)
   }
@@ -577,8 +627,9 @@ function checkedArgs(tool, given) {
 }
 
 // ── 协议 ────────────────────────────────────────────────────────────────
-const INSTRUCTIONS = [
+const instructions = readonly => [
   'This is the autobiographical memory of an AI character, kept by herself. Four rules:（这是一个 AI 角色自己的自传体记忆。四条规矩：）',
+  readonly ? '1. Read only. Preserve the original wording.（1. 只读，保留当时的原话。）' :
   '1. What was written then is never changed; if a view changes, append with memory_revise.（1. 当时写下的永远不改；想法变了用 memory_revise 追加。）',
   '2. An empty result means this search found nothing; do not make anything up. For a specific detail use memory_detail; distinguish related events from support for an answer.（2. 查空只说明这次没找到，不要编。核对细节时用 memory_detail，按原文能支持的范围回答。）',
   '3. Do not bring up what she has sealed; only she opens the unsaid drawer and the imagined drawer, and nothing in the imagined drawer counts as having happened.（3. 她封存了的事不要主动提起；没说出口的抽屉和想象的抽屉只有她自己打开；想象抽屉里的不能当成发生过的事。）',
@@ -588,26 +639,30 @@ const INSTRUCTIONS = [
 export function createServer(cfg) {
   const tools = buildTools(cfg)
   const byName = new Map(tools.map((t) => [t.name, t]))
-  // 失败循环的计数跟着这个服务器走（stdio 连接、HTTP 服务各一份），不跟着单个请求走
+  // 每条 stdio 连接、每个 HTTP 会话单独计数。没带会话号的 HTTP 请求共用一份。
   const loop = createLoopGuard()
   const ok = (id, result) => ({ jsonrpc: '2.0', id, result })
   const err = (id, code, message) => ({ jsonrpc: '2.0', id, error: { code, message } })
+  const pending = new Map()
+  cfg.signal?.addEventListener('abort', () => {
+    for (const controller of pending.values()) controller.abort()
+  }, { once: true })
   let negotiated = PROTOCOLS[0]
-  return function handle(msg, version) {
-    // 只有 stdio 的协商结果属于这条连接。无状态 HTTP 由每个请求自己给版本。
+  return function handle(msg, version, connection) {
+    // 只有 stdio 的协商结果属于这条连接。HTTP 由每个请求自己给版本。
     if ((version ?? negotiated) === '2025-03-26' && Array.isArray(msg) && msg.length) {
       const collect = replies => {
         const responses = replies.filter(Boolean)
         return responses.length ? responses : null
       }
-      const replies = msg.map(single)
+      const replies = msg.map(entry => single(entry, connection))
       return replies.some(r => r instanceof Promise) ? Promise.all(replies).then(collect) : collect(replies)
     }
-    const reply = single(msg)
+    const reply = single(msg, connection)
     if (version === undefined && msg?.method === 'initialize' && reply?.result) negotiated = reply.result.protocolVersion
     return reply
   }
-  function single(msg) {
+  function single(msg, connection) {
     const hasId = typeof msg?.id === 'string' || Number.isFinite(msg?.id)
     if (msg?.jsonrpc === '2.0' && !('method' in msg) && (hasId || msg.id === null)) {
       const success = 'result' in msg && !('error' in msg)
@@ -619,14 +674,17 @@ export function createServer(cfg) {
     }
     const isNote = !('id' in msg)
     const { id, method, params = {} } = msg
-    if (isNote) return null   // notifications/initialized、notifications/cancelled 等：不用回
+    if (isNote) {
+      if (method === 'notifications/cancelled') pending.get(params?.requestId)?.abort()
+      return null
+    }
     if (method === 'initialize') {
       const want = params?.protocolVersion
       return ok(id, {
         protocolVersion: PROTOCOLS.includes(want) ? want : PROTOCOLS[0],
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: 'then-later', title: cfg.lang === 'en' ? 'then-later (autobiographical memory)' : 'then-later（自传体记忆）', version: VERSION },
-        instructions: INSTRUCTIONS
+        instructions: instructions(cfg.readonly)
       })
     }
     if (method === 'ping') return ok(id, {})
@@ -655,8 +713,19 @@ export function createServer(cfg) {
         return pack(clean)
       }
       try {
-        const res = tool.run(checkedArgs(tool, args))
-        return res instanceof Promise ? res.then(success, failure) : success(res)
+        const controller = new AbortController()
+        const res = tool.run(checkedArgs(tool, args, cfg.lang), controller.signal)
+        if (!(res instanceof Promise)) return success(res)
+        const disconnect = () => controller.abort()
+        connection?.addEventListener('abort', disconnect)
+        // 没带会话号的几个客户端可能用着同一个请求号，不能凭号取消，免得断了别人的
+        if (!cfg.shared) pending.set(id, controller)
+        const finish = packReply => value => {
+          connection?.removeEventListener('abort', disconnect)
+          if (pending.get(id) === controller) pending.delete(id)
+          return controller.signal.aborted ? null : packReply(value)
+        }
+        return res.then(finish(success), finish(failure))
       } catch (e) { return failure(e) }
     }
     return err(id, -32601, 'Unsupported method: ' + method + '（不支持的方法：' + method + '）')
@@ -670,10 +739,25 @@ export function serve(cfg, input = process.stdin, output = process.stdout) {
   let waiting = 0
   const mayStop = () => { if (ended && !waiting) stop.abort() }
   const handle = createServer({ ...cfg, signal: stop.signal })
+  const disconnected = () => {
+    stop.abort()
+    input.destroy()
+  }
+  const pipeError = error => {
+    if (!['EPIPE', 'ECONNRESET', 'EOF'].includes(error.code)) throw error
+    disconnected()
+  }
+  input.on('error', pipeError)
+  output.on('error', pipeError)
+  output.once('close', disconnected)
   // 整行都过 jsonText：structuredContent 里的 U+2028 之类也写成转义，对面按行读时不会把一条回复劈开
-  const write = message => { if (message) output.write(jsonText(message) + '\n') }
+  const write = message => {
+    if (!message || stop.signal.aborted) return
+    try { output.write(jsonText(message) + '\n') } catch (error) { pipeError(error) }
+  }
   const unreadable = message => write({ jsonrpc: '2.0', id: null, error: { code: -32700, message } })
   eachLine(input, (bytes) => {
+    if (stop.signal.aborted) return
     const line = decodeUtf8(bytes)
     if (line === null) return unreadable(NOT_UTF8)
     if (!line.trim()) return
@@ -694,8 +778,27 @@ const isMain = (() => {
   try { return Boolean(process.argv[1]) && fs.realpathSync(path.resolve(process.argv[1])) === fs.realpathSync(fileURLToPath(import.meta.url)) } catch { return false }
 })()
 export function startHttp(cfg, token) {
-  return listenHttp(cfg.http, token, createServer(cfg), PROTOCOLS)
+  // 端口和工具按启动时的配置固定。向量补算跟库走，不能每个会话各起一轮。
+  const httpModels = { port: Number(readEnv('LOCAL_RECALL_PORT')), embed: searchEmbedder(), search: searchTool(cfg) }
+  // 有会话号的各醒各的；没有的照旧看库里的标记，一天只给一次
+  return listenHttp(cfg.http, token, shared => createServer({ ...cfg, httpModels, shared, wakingSession: shared ? undefined : {} }), PROTOCOLS)
 }
+
+const USAGE_EN = `then-later-mcp ${VERSION} — MCP server (stdio or local HTTP)
+
+  --data <data-root>     Contains plugin-data/. Defaults to THEN_LATER_DATA_DIR, an existing ./data or ~/.then-later/data.
+  --readonly true        Offer read tools only.
+  --owner true           Enable the private unsaid drawer for the local owner.
+  --imagined true        Enable the experimental imagined drawer. Requires --owner true.
+  --similar-check false  Skip the recent-entry check before memory_write.
+  --profile compact|full Limit tools to everyday tasks or use the full set (default).
+  --search-extensions true  Allow basisChars in memory_search.
+  --lang zh|en           Language for help and model text. Defaults to THEN_LATER_LANG or system locale.
+  --http [host:]port     Use local HTTP on a loopback address, e.g. --http 7412.
+  --token-file <file>    Read or create an HTTP token file, or set THEN_LATER_MCP_TOKEN.
+  --help, -h             Show help.
+
+Use two ASCII hyphens and a space or equals sign before the value. Unknown, repeated or extra arguments exit with code 2.`
 
 export const USAGE = [
   'then-later-mcp ' + VERSION + ' —— MCP 服务（默认 stdio，可选本机 HTTP）',
@@ -723,14 +826,14 @@ export const USAGE = [
 ].join('\n')
 
 export async function main(argv) {
-  if (argv.includes('--help') || argv.includes('-h')) { process.stdout.write(USAGE + '\n'); return }
+  if (argv.includes('--help') || argv.includes('-h')) { process.stdout.write((cliLang(argv) === 'en' ? USAGE_EN : USAGE) + '\n'); return }
   let cfg
   try {
     cfg = parseArgs(argv)
     fs.mkdirSync(cfg.data, { recursive: true, mode: 0o700 })
   } catch (e) {
     // 参数不对就别启动：宁可什么都不给，也不能拿错档位悄悄跑起来
-    process.stderr.write('then-later-mcp: ' + String(e && e.message ? e.message : e) + '\n')
+    process.stderr.write('then-later-mcp: ' + cliMessage(e.message || e, cliLang(argv)) + '\n')
     process.exitCode = 2
     return
   }

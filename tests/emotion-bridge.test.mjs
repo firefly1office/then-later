@@ -202,3 +202,14 @@ test('today can be unknown, but its goal must exist in the selected experience',
   assert.equal((await reflect('thought')).status, 'reflected')
   await assert.rejects(reflect('unfinished'), /evidence/)
 })
+
+test('回想采样断网时不能报告成功', t => {
+  const dir = tmpDir('probe-offline-')
+  t.after(() => safeRemove(dir))
+  const output = path.join(dir, 'report.json')
+  const script = fileURLToPath(new URL('../examples/emotion-bridge/probe.mjs', import.meta.url))
+  const offline = 'data:text/javascript,globalThis.fetch=async()=>{throw Error("offline")}'
+  const env = { ...process.env, DEEPSEEK_API_KEY: 'fiction' }
+  assert.throws(() => execFileSync(process.execPath, ['--import', offline, script, output], { env, stdio: 'pipe' }), { status: 1 })
+  assert.equal(JSON.parse(fs.readFileSync(output)).results[0].error, 'offline')
+})

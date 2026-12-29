@@ -7,7 +7,7 @@ import http from 'node:http'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { buildTools } from '../packages/core/bin/mcp.mjs'
+import { buildTools, meaningNote } from '../packages/core/bin/mcp.mjs'
 import { localEmbedder } from '../packages/core/lib/dual-recall.js'
 import { createApp } from '../packages/core/bin/serve.mjs'
 import { iso, rec, tmp, writeStore } from './_memory-search-helpers.mjs'
@@ -191,7 +191,7 @@ test('stdio：只设了一个变量照样起得来，启动日志说一声', { t
   const mcp = start(t, 'mcp.mjs', ['--data', data], { THEN_LATER_EMBED_PORT: '', THEN_LATER_EMBED_MODEL: 'bge-m3' })
   assert.deepEqual(Object.keys((await mcp.search('灯塔')).structuredContent), ['ok', 'status', 'text'])
   await mcp.leave()
-  assert.match(mcp.stderr, /memory_search 只按字面找（THEN_LATER_EMBED_PORT 和 THEN_LATER_EMBED_MODEL 要一起设，端口要对）/)
+  assert.match(mcp.stderr, /memory_search 只按字面找（缺少 THEN_LATER_EMBED_PORT）/)
 })
 
 test('本机 HTTP 服务：停的时候后台没补完，也照常退出', { timeout: 60000 }, async (t) => {
@@ -205,4 +205,31 @@ test('本机 HTTP 服务：停的时候后台没补完，也照常退出', { tim
   const took = await serve.leave() // 全补完还要二十多秒
   assert.equal(await serve.exits, 0, serve.stderr)
   assert.ok(took < 10000, '等了 ' + took + ' 毫秒才退出')
+})
+
+test('owner 开本机召回时，向量只配一项，MCP 和 HTTP 仍能按字面找', (t) => {
+  const data = store(t, ROWS)
+  const cfg = cfgFor(data, { owner: true, token: TOKEN })
+  const names = ['THEN_LATER_LOCAL_RECALL_PORT', 'WHALE_EMBED_PORT', 'WHALE_EMBED_MODEL']
+  const saved = names.map(name => process.env[name])
+  t.after(() => names.forEach((name, i) => {
+    if (saved[i] === undefined) delete process.env[name]
+    else process.env[name] = saved[i]
+  }))
+  process.env.THEN_LATER_LOCAL_RECALL_PORT = '12000'
+  delete process.env.WHALE_EMBED_PORT
+  delete process.env.WHALE_EMBED_MODEL
+  for (const [port, model, missing] of [[11434, undefined, 'MODEL'], [undefined, 'm1', 'PORT']]) {
+    env(t, port, model)
+    const result = searchOf(cfg).run({ query: '灯塔' })
+    assert.match(result.text, /灯塔/)
+    assert.equal(result.vectors, undefined)
+    const app = createApp(cfg)
+    const response = app.handle({ method: 'POST', url: '/v1/tools/memory_search',
+      headers: { host: '127.0.0.1', authorization: 'Bearer ' + TOKEN, 'content-type': 'application/json' },
+      body: JSON.stringify({ query: '灯塔' }) })
+    assert.equal(response.status, 200)
+    assert.deepEqual(response.body.result, result)
+    assert.match(meaningNote(), new RegExp('只按字面找.*缺少 THEN_LATER_EMBED_' + missing))
+  }
 })

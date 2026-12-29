@@ -26,8 +26,9 @@ export function repairSealTail(dir, { write = false } = {}) {
     if (fs.existsSync(file) && fs.statSync(file).size) {
       const fd = fs.openSync(file, 'r')
       const last = Buffer.alloc(1)
-      fs.readSync(fd, last, 0, 1, fs.fstatSync(fd).size - 1)
-      fs.closeSync(fd)
+      try {
+        fs.readSync(fd, last, 0, 1, fs.fstatSync(fd).size - 1)
+      } finally { fs.closeSync(fd) }
       if (last[0] !== 10) prefix = '\n'
     }
     fs.appendFileSync(file, prefix + tail.map((row) => JSON.stringify(row) + '\n').join(''), 'utf8')

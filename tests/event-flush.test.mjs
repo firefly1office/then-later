@@ -200,14 +200,16 @@ test('撤回、撤销建议：重试时日志刚读完就被挪走，报错停�
   t.after(() => safeRemove(dir))
   const { id } = exp.addExperience(dir, { text: '虚构的白鲸' })
   const body = path.join(dir, 'self-experience.jsonl')
-  const { readFileSync, renameSync } = fs
+  const { openSync, readFileSync, renameSync } = fs
   const moved = (file, run) => {
+    let opened, times = 0
+    fs.openSync = (name, ...args) => { const fd = openSync(name, ...args); if (name === file) opened = fd; return fd }
     fs.readFileSync = (name, ...args) => {
       const data = readFileSync(name, ...args)
-      if (name === file && fs.existsSync(file)) renameSync(file, file + '.另存')
+      if ((name === file || name === opened) && fs.existsSync(file)) { renameSync(file, file + '.另存'); times += 1 }
       return data
     }
-    try { return run() } finally { fs.readFileSync = readFileSync }
+    try { return run() } finally { Object.assign(fs, { openSync, readFileSync }); assert.equal(times, 1, '没有真的在读完时挪走') }
   }
   const tombstones = path.join(dir, 'tombstones.jsonl')
   // 头一次写进了墓碑，删原文之前停下

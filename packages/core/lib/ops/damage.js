@@ -66,6 +66,8 @@ const OVERLAY_VERSIONS = 'prompt-overlay/versions'
 const parses = (text) => { try { JSON.parse(text); return true } catch { return false } }
 const BYTES = '有坏字节'
 const JSON_BAD = '读不成 JSON'
+const ENGLISH = { [BYTES]: 'damaged bytes', [JSON_BAD]: 'not valid JSON' }
+const placeInEnglish = (where) => where.replace(/^第 (\d+) 行$/, 'line $1').replace(/^经历 /, 'experience ').replace(/ 事件（seq (\d+)）$/, ' event (seq $1)')
 
 // ── 末尾断了半行 ────────────────────────────────────────────────────────
 // 库和宿主都是一行一次写进去的，末尾带换行。最后一行没有换行、读不成 JSON，可补上几个字符就读得成，就是写到一半断了电（或进程被杀），
@@ -165,7 +167,7 @@ export function damagedLines(dir, torn = tornTails(dir), { byteFiles } = {}) {
     const file = path.join(dir, name)
     if (!fs.existsSync(file) || !fs.statSync(file).isFile()) continue
     const buf = fs.readFileSync(file)
-    const found = (where, what, bytes) => out.push({ name, where, what, fatal: WRITTEN.includes(name), key: name + ' ' + sha(bytes) })
+    const found = (where, what, bytes, line) => out.push({ name, where, what, ...(line ? { line } : {}), fatal: WRITTEN.includes(name), key: name + ' ' + sha(bytes) })
     // 体检已有各自的坏行标准，指定的文件只补查原始字节。
     const lines = name.endsWith('.jsonl')
     // 解析不了的行，BAD_LINES 那几个文件由「事件文件没有坏行」去数；这里只找它看不出来的：解析得了、里面却有坏字节
@@ -182,7 +184,7 @@ export function damagedLines(dir, torn = tornTails(dir), { byteFiles } = {}) {
       no += 1
       if (nl < 0 && half.has(name) && (!byteFiles || cutOffUtf8(bytes))) continue
       if (byteFiles) {
-        if (!isUtf8(bytes)) found('第 ' + no + ' 行', BYTES, bytes)
+        if (!isUtf8(bytes)) found('第 ' + no + ' 行', BYTES, bytes, no)
         continue
       }
       // 开头的 BOM 不算坏：日记、留言的读法会去掉它
@@ -235,11 +237,16 @@ export function damageIn(dir) {
 }
 
 /** 说给人看：同一个文件、同一种坏法并在一起，最多点五处 */
-export function tellDamage(found) {
+export function tellDamage(found, lang = 'zh') {
   const groups = new Map()
-  for (const { name, where, what } of found) {
+  for (const { name, where, what, line } of found) {
     const key = name + ' ' + what
-    groups.set(key, { name, what, at: [...(groups.get(key)?.at || []), where] })
+    groups.set(key, { name, what, at: [...(groups.get(key)?.at || []), lang === 'en' ? line ?? placeInEnglish(where) : where] })
   }
+  if (lang === 'en') return [...groups.values()].map(({ name, what, at }) => {
+    const places = at.slice(0, 5).join(', ') + (at.length > 5 ? ', …' : '')
+    // 体检只查字节，给的是行号；恢复演练还要说清是哪一种坏法
+    return typeof at[0] === 'number' ? name + ' (lines: ' + places + ')' : name + ': ' + ENGLISH[what] + (places ? ' (' + places + ')' : '')
+  }).join('; ')
   return [...groups.values()].map(({ name, what, at }) => name + ' ' + at.slice(0, 5).join('、') + (at.length > 5 ? ' 等 ' + at.length + ' 处' : '') + what).join('；')
 }

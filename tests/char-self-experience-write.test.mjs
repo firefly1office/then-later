@@ -153,7 +153,7 @@ test('写入前拒绝会写成 [object Object] 的字段，错误不回显正文
   const dir = memory(t)
   const secret = '不应出现在报错里的正文'
   for (const input of [
-    { text: { zh: secret } }, { text: [{ zh: secret }] }, { thought: {} }, { scene: {} }, { unfinished: { a: secret } }, { kind: {} }, { source: {} },
+    { text: { zh: secret } }, { text: [{ zh: secret }] }, { thought: {} }, { scene: {} }, { unfinished: { a: secret } }, { kind: {} },
     { quote: { text: { zh: secret } } }, { quote: { text: secret, source: {} } }
   ]) {
     for (const write of [exp.addExperience, exp.addExperienceChecked]) {

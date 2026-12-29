@@ -277,7 +277,7 @@ test('薄包装：tools/doctor.mjs、backup.mjs、restore-check.mjs、resign-sto
   const { VERSION, RECORDS_FILE, FILES } = await import(pathToFileURL(path.join(root, 'tools/doctor.mjs')).href)
   assert.equal(VERSION, 1)
   assert.equal(RECORDS_FILE, 'self-experience.jsonl')
-  assert.equal(FILES.length, 7)
+  assert.equal(FILES.length, 8)
 })
 
 test('--data 写了却是空的：各个入口都报错，不悄悄换成默认目录里的库', async (t) => {
@@ -291,7 +291,7 @@ test('--data 写了却是空的：各个入口都报错，不悄悄换成默认�
       const r = wm(args, cwd)
       assert.equal(r.status, 1, JSON.stringify(args) + '：' + r.stdout)
       assert.equal(json(r).ok, false)
-      assert.match(json(r).error, /--data is empty.*（--data 是空的/)
+      assert.match(json(r).error, /^--data 是空的/)
       assert.equal(json(r).targets, undefined, '不能把默认库列成要删的目标')
     }
     assert.equal(lines(), 1, '没有写进默认库')

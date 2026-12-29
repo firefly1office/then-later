@@ -22,7 +22,7 @@ export function createMeaningSearch(dir, { embed, embedKind, readonly = false, s
   let apart = false // 这个服务一次只收一段
 
   // 问句的向量、认模型那句的向量。两段一起送；一起送不收、分开送收的，往后都分开
-  async function askBoth(query) {
+  async function askBoth(query, signal) {
     const together = !apart
     if (together) {
       try {
@@ -38,7 +38,7 @@ export function createMeaningSearch(dir, { embed, embedKind, readonly = false, s
 
   // 补一趟，回来的是头一截：只补这一问看得见的，不然别的会话排在前头，他那几段一直缺着，也看得出库里还有别人的话。
   // 还有剩的在后台接着补。正在补就不另起一趟，后台那截也不用等
-  function fill(options) {
+  function fill(options, signal) {
     if (first || now() < fillAgain || stamp(dir, [...SOURCES, VECTORS_FILE]) === settled) return first
     const part = async (max, only) => {
       const before = stamp(dir, SOURCES)
@@ -48,36 +48,41 @@ export function createMeaningSearch(dir, { embed, embedKind, readonly = false, s
     }
     first = part(FIRST, () => new Set(searchablePassages(dir, options).map(({ id, text }) => keyOf(id, text))))
     first.then((left) => left && part()).then((left) => { if (left) fillAgain = now() + quiet }).catch((error) => {
+      if (signal?.aborted) return
       if (error?.code === 'SEARCH_EMBED_FAILED') askAgain = now() + quiet
       else fillAgain = now() + quiet
     }).then(() => { first = null })
     return first
   }
 
-  return async function search(query, options) {
+  return async function search(query, options, requestSignal) {
+    const active = signal && requestSignal && AbortSignal.any
+      ? AbortSignal.any([signal, requestSignal]) : requestSignal || signal
     checkSearchOptions(dir, query, options)
     const byWording = () => ({ ...searchMemory(dir, query, options), vectors: { used: false, reason: 'service' } })
     if (now() < askAgain) return byWording()
     const asked = (async () => {
       // 认模型那句每回都跟着问：服务底下换了模型，名字、长短又都没变的，只有这样看得出来
-      const [vector, probe] = await askBoth(query.toWellFormed())
+      const [vector, probe] = await askBoth(query.toWellFormed(), active)
       packVector(vector) // 不能用的在这里抛：是服务的毛病，别到了查的时候报成参数不对
       const got = { vector, probe: unpackVector(packVector(probe)) }
       askAgain = 0 // 来晚了也算数：服务通了，下一问就用得上
       return got
     })()
-    const filled = asked.then(() => readonly ? null : fill(options)).catch(() => {})
+    const filled = asked.then(() => readonly || active?.aborted ? null : fill(options, active)).catch(() => {})
     let timer
     // 库大时补算、查询会把主线程占住几秒，到点了，回音可能早到了、还没来得及收：先收一轮，再算没答上来
     const late = new Promise((resolve) => { timer = setTimeout(() => { timer = setTimeout(resolve, 20) }, wait) })
     try {
       const got = await Promise.race([asked.catch(() => null), late])
+      active?.throwIfAborted()
       if (!got) {
         apart = false // 分开问还赶不上的，下一问重新一起问：也许只是那一回没收
         askAgain = now() + quiet
         return byWording()
       }
       await Promise.race([filled, late])
+      active?.throwIfAborted()
       const found = searchMemory(dir, query, { ...options, vector: got.vector, embedKind }, got.probe)
       if (found.vectors.reason === 'model') settled = '' // 换了模型：下一问全部重算
       return found

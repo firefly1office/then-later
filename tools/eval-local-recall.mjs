@@ -116,7 +116,7 @@ try {
       withOtherIds: positives.filter(r => ids(r).some(id => id !== r.expected)).length,
       falseRecall: negatives.filter(r => ids(r).length).length, top1: positives.filter(r => ids(r)[0] === r.expected).length,
       top3: positives.filter(r => ids(r).slice(0, 3).includes(r.expected)).length }
-    stages[review === 'premise' ? 'premise' : 'grounded'] = reviewed
+    stages[review === 'contrast' ? 'contrast' : review === 'premise' ? 'premise' : 'grounded'] = reviewed
     if (check && (reviewed.correct < Math.ceil(positives.length * 0.9) || reviewed.falseRecall > 0)) process.exitCode = 1
   }
   if (prod) {

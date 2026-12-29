@@ -19,7 +19,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { exportFilePath } from '../packages/core/lib/archive.js'
 import { loadAll } from '../packages/core/lib/self-experience.js'
-import { envDataDir } from '../packages/core/lib/env.js'
+import { languageArgs } from '../packages/core/lib/ops/language.js'
+import { displayError, withDisplayErrors } from './lib/display-error.mjs'
+import { envDataDir, resolveLang } from '../packages/core/lib/env.js'
 import { dropMarked } from '../packages/core/lib/visibility.js'
 import * as recallEvents from '../packages/core/lib/recall-events.js'
 import * as sealEvents from '../packages/core/lib/seal-events.js'
@@ -41,8 +43,8 @@ const COLORS = { important: '#ffd28a', normal: '#cfe6ff', minor: '#8fa8c4' }
 
 // ------------------------------------------------------------------ 路径
 
-function badDir(dir, cause) {
-  const error = new Error('记忆目录读不出来：' + dir + '（' + String(cause && cause.message ? cause.message : cause) + '）。目录不存在和"一条记忆都没有"是两件事，不能混着当空图。')
+function badDir(dir, cause, en) {
+  const error = new Error(en ? 'Cannot read the memory directory: ' + dir + ' (' + cause.message + ')' : '记忆目录读不出来：' + dir + '（' + String(cause && cause.message ? cause.message : cause) + '）。目录不存在和"一条记忆都没有"是两件事，不能混着当空图。')
   error.code = 'STARMAP_DIR_UNREADABLE'
   error.cause = cause
   return error
@@ -50,13 +52,14 @@ function badDir(dir, cause) {
 
 // 收两种输入：记忆目录本身（self-experience.jsonl 所在处），或它的数据根目录（<data>/plugin-data/biomimetic-memory）。
 // 目录不存在直接报错：空目录能画"一条都没有"，打错路径不该画成同一张图。
-export function resolveMemoryDir(dir) {
+export function resolveMemoryDir(dir, { lang } = {}) {
+  const en = resolveLang(lang) === 'en'
   const raw = String(dir || '').trim()
-  if (!raw) throw new Error('需要记忆目录（--data=<dir>）：指向 self-experience.jsonl 所在的目录，或它的数据根目录。')
+  if (!raw) throw new Error(en ? 'Specify the memory directory or data root with --data=<dir>.' : '需要记忆目录（--data=<dir>）：指向 self-experience.jsonl 所在的目录，或它的数据根目录。')
   const abs = path.resolve(raw)
   let st
-  try { st = fs.statSync(abs) } catch (error) { throw badDir(abs, error) }
-  if (!st.isDirectory()) throw badDir(abs, new Error('这不是目录'))
+  try { st = fs.statSync(abs) } catch (error) { throw badDir(abs, error, en) }
+  if (!st.isDirectory()) throw badDir(abs, new Error(en ? 'not a directory' : '这不是目录'), en)
   const nested = path.join(abs, ...MEM_SUBDIR)
   try {
     if (fs.statSync(nested).isDirectory()) return nested
@@ -68,16 +71,16 @@ export function resolveMemoryDir(dir) {
 
 // 想起 / 封存 / 联想 / 章节：读出来看坏行数。只有"还没有这个文件"能当空；
 // 权限、是目录、坏盘由各模块的 readAll 抛出来（不当 0 行）。
-function assertEventsClean(memDir) {
+function assertEventsClean(memDir, en) {
   const broken = []
   for (const log of EVENT_LOGS) {
     const name = path.basename(log.eventsFile(memDir))
     // 只数坏行：要看整份日志（联想默认视图会挡封存的那几行），写明用途
     const { bad } = log.readAll(memDir, { includeSealed: true, reason: 'star-map:bad-lines' })
-    if (bad) broken.push(name + ' ' + bad + ' 行')
+    if (bad) broken.push(name + ' ' + bad + (en ? ' invalid' : ' 行'))
   }
   if (!broken.length) return
-  const error = new Error('事件日志有坏行（' + broken.join('；') + '）：连线和星星大小都按这些事件画，坏一行就少一条线、少算一次想起，不能当成空。先修好再导出。')
+  const error = new Error(en ? 'Invalid event lines: ' + broken.join(', ') + '. Repair the logs before exporting so links and recall counts are accurate.' : '事件日志有坏行（' + broken.join('；') + '）：连线和星星大小都按这些事件画，坏一行就少一条线、少算一次想起，不能当成空。先修好再导出。')
   error.code = 'STARMAP_EVENT_CORRUPT'
   error.bad = broken
   throw error
@@ -378,27 +381,40 @@ function pickLabels(nodes) {
   return out
 }
 
-function tooltipOf(node) {
+const count = (n, noun) => n + ' ' + noun + (n === 1 ? '' : 's')
+const noDate = en => en ? 'No date' : '没有日期'
+
+// 只换图上的自动标签。章节名来自用户，stats 里的标签沿用原格式。
+function clusterLabel(cluster, en) {
+  if (!en) return cluster.label
+  if (cluster.key === 'none') return noDate(en)
+  if (cluster.key.startsWith('m:')) return cluster.key.slice(2)
+  return cluster.label
+}
+
+function tooltipOf(node, en) {
   const lines = []
-  lines.push((node.day || '没有日期') + (node.kind && node.kind !== '其它' ? ' · ' + node.kind : ''))
+  lines.push((node.day || noDate(en)) + (node.kind && node.kind !== '其它' ? ' · ' + node.kind : ''))
   if (node.text) lines.push(node.text)
-  if (node.thought) lines.push('当时想：' + node.thought)
-  if (node.unfinished) lines.push('还没完的：' + node.unfinished)
+  if (node.thought) lines.push((en ? 'Thought at the time: ' : '当时想：') + node.thought)
+  if (node.unfinished) lines.push((en ? 'Unfinished: ' : '还没完的：') + node.unfinished)
   const meta = []
-  if (node.recalls) meta.push('被想起 ' + node.recalls + ' 次')
-  else meta.push('还没被想起过')
-  if (node.laterCount) meta.push(node.laterCount + ' 条后记')
-  if (node.edges) meta.push(node.edges + ' 条连线')
-  lines.push('（' + meta.join(' · ') + '）')
+  if (node.recalls) meta.push(en ? count(node.recalls, 'recall') : '被想起 ' + node.recalls + ' 次')
+  else meta.push(en ? 'Never recalled' : '还没被想起过')
+  if (node.laterCount) meta.push(en ? count(node.laterCount, 'later note') : node.laterCount + ' 条后记')
+  if (node.edges) meta.push(en ? count(node.edges, 'link') : node.edges + ' 条连线')
+  lines.push((en ? '(' : '（') + meta.join(' · ') + (en ? ')' : '）'))
   return lines.join('\n')
 }
 
-function svgContent(model, { width, height }) {
+function svgContent(model, { width, height, en }) {
   const { clusters, edges, nodes } = model
   const out = []
   // 不写 xmlns：这段 SVG 内联在 HTML 里（HTML5 不需要它），而"生成物里没有任何 http 地址"
   // 这条要能被逐字节验证——一个 xmlns 就会在那里留下一串 http://。
-  out.push('<svg viewBox="0 0 ' + width + ' ' + height + '" role="img" aria-label="记忆星图：' + nodes.length + ' 颗星，' + edges.length + ' 条连线">')
+  const label = en ? 'Memory star map: ' + count(nodes.length, 'star') + ', ' + count(edges.length, 'link')
+    : '记忆星图：' + nodes.length + ' 颗星，' + edges.length + ' 条连线'
+  out.push('<svg viewBox="0 0 ' + width + ' ' + height + '" role="img" aria-label="' + label + '">')
   out.push('<rect width="' + width + '" height="' + height + '" fill="#04060d"/>')
 
   // 背景星尘：固定种子，只是底色，不表示任何数据
@@ -408,7 +424,7 @@ function svgContent(model, { width, height }) {
   }
 
   if (!nodes.length) {
-    out.push('<text x="' + num(width / 2) + '" y="' + num(height / 2) + '" text-anchor="middle" fill="#8ea6c4" font-size="18">' + '还没有可以画进星图的经历。' + '</text>')
+    out.push('<text x="' + num(width / 2) + '" y="' + num(height / 2) + '" text-anchor="middle" fill="#8ea6c4" font-size="18">' + (en ? 'No experiences to show yet.' : '还没有可以画进星图的经历。') + '</text>')
     out.push('</svg>')
     return out.join('\n')
   }
@@ -416,7 +432,7 @@ function svgContent(model, { width, height }) {
   for (const c of clusters) {
     out.push('<circle cx="' + num(c.cx) + '" cy="' + num(c.cy) + '" r="' + num(c.cr) + '" fill="#7fa6e0" fill-opacity="0.03" stroke="#6f8fbf" stroke-opacity="0.18" stroke-dasharray="4 7"/>')
     const ly = clamp(c.cy - c.cr - 16, 26, height - 12)
-    out.push('<text x="' + num(c.cx) + '" y="' + num(ly) + '" text-anchor="middle" fill="#9fb6d6" font-size="14" letter-spacing="2">' + esc(c.label) + '</text>')
+    out.push('<text x="' + num(c.cx) + '" y="' + num(ly) + '" text-anchor="middle" fill="#9fb6d6" font-size="14" letter-spacing="2">' + esc(clusterLabel(c, en)) + '</text>')
   }
 
   const stroke = { refs: '#66c7f0', link: '#b79bff', both: '#8fd0ff' }
@@ -433,7 +449,7 @@ function svgContent(model, { width, height }) {
     const color = COLORS[n.weight]
     out.push('<circle cx="' + num(n.x) + '" cy="' + num(n.y) + '" r="' + num(n.r * 2.4) + '" fill="' + color + '" opacity="0.1"/>')
     if (n.recalls) out.push('<circle cx="' + num(n.x) + '" cy="' + num(n.y) + '" r="' + num(n.r + 2.6) + '" fill="none" stroke="' + color + '" stroke-opacity="0.4" stroke-width="0.9"/>')
-    out.push('<circle cx="' + num(n.x) + '" cy="' + num(n.y) + '" r="' + num(n.r) + '" fill="' + color + '"><title>' + esc(tooltipOf(n)) + '</title></circle>')
+    out.push('<circle cx="' + num(n.x) + '" cy="' + num(n.y) + '" r="' + num(n.r) + '" fill="' + color + '"><title>' + esc(tooltipOf(n, en)) + '</title></circle>')
     out.push('<circle cx="' + num(n.x) + '" cy="' + num(n.y) + '" r="' + num(n.r * 0.42) + '" fill="#ffffff" opacity="0.85"/>')
     if (labels.has(n.id)) {
       // 标签放在"离聚簇中心更远的那一侧"：上半圈的字往上走、下半圈往下走，字就不会压成一排
@@ -448,28 +464,28 @@ function svgContent(model, { width, height }) {
   return out.join('\n')
 }
 
-function legendHtml() {
+function legendHtml(en) {
   return [
     '<ul class="legend">',
-    '<li><i class="dot" style="background:' + COLORS.important + '"></i>重要</li>',
-    '<li><i class="dot" style="background:' + COLORS.normal + '"></i>普通</li>',
-    '<li><i class="dot" style="background:' + COLORS.minor + '"></i>次要</li>',
-    '<li><i class="bar" style="border-color:#66c7f0"></i>出处（refs）</li>',
-    '<li><i class="bar dashed" style="border-color:#b79bff"></i>后来连的（link）</li>',
-    '<li><i class="dot" style="background:transparent;border:1px solid #cfe6ff"></i>圈越大 = 被想起越多次</li>',
+    '<li><i class="dot" style="background:' + COLORS.important + '"></i>' + (en ? 'Important' : '重要') + '</li>',
+    '<li><i class="dot" style="background:' + COLORS.normal + '"></i>' + (en ? 'Normal' : '普通') + '</li>',
+    '<li><i class="dot" style="background:' + COLORS.minor + '"></i>' + (en ? 'Minor' : '次要') + '</li>',
+    '<li><i class="bar" style="border-color:#66c7f0"></i>' + (en ? 'Sources (refs)' : '出处（refs）') + '</li>',
+    '<li><i class="bar dashed" style="border-color:#b79bff"></i>' + (en ? 'Later connections (link)' : '后来连的（link）') + '</li>',
+    '<li><i class="dot" style="background:transparent;border:1px solid #cfe6ff"></i>' + (en ? 'Larger stars were recalled more often' : '圈越大 = 被想起越多次') + '</li>',
     '</ul>'
   ].join('')
 }
 
-function listHtml(model) {
-  const out = ['<section class="list"><details><summary>逐条列出（' + model.nodes.length + ' 条）</summary>']
+function listHtml(model, en) {
+  const out = ['<section class="list"><details><summary>' + (en ? 'List experiences (' + model.nodes.length + ')' : '逐条列出（' + model.nodes.length + ' 条）') + '</summary>']
   for (const c of model.clusters) {
-    out.push('<div class="cluster"><h3>' + esc(c.label) + ' <span>' + c.items.length + ' 条</span></h3><ol>')
+    out.push('<div class="cluster"><h3>' + esc(clusterLabel(c, en)) + ' <span>' + (en ? count(c.items.length, 'experience') : c.items.length + ' 条') + '</span></h3><ol>')
     for (const n of c.items) {
-      const bits = ['<li><span class="d">' + esc(n.day || '没有日期') + '</span><span class="k">' + esc(n.kind) + '</span><span class="t">' + esc(n.text) + '</span>']
+      const bits = ['<li><span class="d">' + esc(n.day || noDate(en)) + '</span><span class="k">' + esc(en && n.kind === '其它' ? 'Other' : n.kind) + '</span><span class="t">' + esc(n.text) + '</span>']
       if (n.recalls) bits.push('<span class="r">×' + n.recalls + '</span>')
       if (n.edges) bits.push('<span class="r e">↔' + n.edges + '</span>')
-      if (n.laterCount) bits.push('<span class="r l">+' + n.laterCount + ' 后记</span>')
+      if (n.laterCount) bits.push('<span class="r l">+' + (en ? count(n.laterCount, 'later note') : n.laterCount + ' 后记') + '</span>')
       bits.push('</li>')
       out.push(bits.join(''))
     }
@@ -509,7 +525,9 @@ const CSS = [
 ].join('\n')
 
 // 只报画进来的东西：不报整库条数（和可见星数一并列就能反推封存件数）
-function statsLine(stats) {
+function statsLine(stats, en) {
+  if (en) return [count(stats.visible, 'star'), count(stats.clusterCount, 'group'), count(stats.edges.total, 'link'),
+    stats.recallsTotal ? count(stats.recallsTotal, 'recall') : ''].filter(Boolean).join(' · ')
   const bits = [
     '画进来 ' + stats.visible + ' 颗星',
     stats.clusterCount + ' 段日子',
@@ -519,12 +537,12 @@ function statsLine(stats) {
   return bits.join(' · ')
 }
 
-function renderHtml(model, { width, height, title, now, stats }) {
+function renderHtml(model, { width, height, title, now, stats, en }) {
   const when = new Date(now)
-  const whenText = Number.isNaN(when.getTime()) ? '' : when.toLocaleString('zh-CN', { hour12: false })
+  const whenText = Number.isNaN(when.getTime()) ? '' : when.toLocaleString(en ? 'en-GB' : 'zh-CN', { hour12: false })
   const out = []
   out.push('<!doctype html>')
-  out.push('<html lang="zh-CN">')
+  out.push(en ? '<html lang="en">' : '<html lang="zh-CN">')
   out.push('<head>')
   out.push('<meta charset="utf-8">')
   out.push('<meta name="viewport" content="width=device-width,initial-scale=1">')
@@ -535,15 +553,16 @@ function renderHtml(model, { width, height, title, now, stats }) {
   out.push('<body>')
   out.push('<header>')
   out.push('<h1>' + esc(title) + '</h1>')
-  out.push('<p class="meta">' + esc(statsLine(stats)) + '</p>')
-  out.push('<p class="meta">' + (whenText ? '导出于 ' + esc(whenText) + ' · ' : '') + '只读快照 · 不联网、不引外部资源</p>')
-  if (stats.visible) out.push(legendHtml())
+  out.push('<p class="meta">' + esc(statsLine(stats, en)) + '</p>')
+  out.push('<p class="meta">' + (whenText ? (en ? 'Exported ' : '导出于 ') + esc(whenText) + ' · ' : '') + (en ? 'Read-only snapshot · Works offline' : '只读快照 · 不联网、不引外部资源') + '</p>')
+  if (stats.visible) out.push(legendHtml(en))
   out.push('</header>')
   out.push('<figure>')
-  out.push(svgContent(model, { width, height }))
+  out.push(svgContent(model, { width, height, en }))
   out.push('</figure>')
-  if (stats.visible) out.push(listHtml(model))
-  out.push('<footer>每颗星是一条经历，圆的大小是她被想起过多少次；连线来自写下时的出处（refs）和她后来亲手连的联想（link）。' +
+  if (stats.visible) out.push(listHtml(model, en))
+  out.push(en ? '<footer>Each star is an experience. Its size shows how often it was recalled. Lines show sources cited at the time (refs) and connections added later (link). The map shows recorded experiences by date. It omits chat logs and search results.</footer>' :
+    '<footer>每颗星是一条经历，圆的大小是她被想起过多少次；连线来自写下时的出处（refs）和她后来亲手连的联想（link）。' +
 
     '这不是聊天记录，也不是召回结果——只是把已经写下的东西按日子摊开看一眼。</footer>')
   out.push('</body>')
@@ -553,10 +572,10 @@ function renderHtml(model, { width, height, title, now, stats }) {
 
 // ------------------------------------------------------------------ 对外
 
-function dimension(name, value, fallback) {
+function dimension(name, value, fallback, en) {
   if (value === undefined || value === null || value === '') return fallback
   const n = Number(value)
-  if (!Number.isFinite(n) || n < 320 || n > 8000) throw new Error(name + ' 要在 320 到 8000 之间（收到：' + String(value) + '）。')
+  if (!Number.isFinite(n) || n < 320 || n > 8000) throw new Error(en ? name + ' must be between 320 and 8000.' : name + ' 要在 320 到 8000 之间（收到：' + String(value) + '）。')
   return Math.round(n)
 }
 
@@ -569,13 +588,19 @@ function sumBy(list, pick) {
 // 出图：返回 { html, stats }。不写盘；stats 里的路径只给调用方看，不写进 HTML（导出物里不出现本机路径）
 // inventory：显式运维选项 { reason: '…' }。给了才在 stats.inventory 里报整库条数和封存件数（走全量视图，reason 照写），
 // HTML 里永远不出现这些数
-export function generateStarMap(memDir, { now = new Date(), width, height, title = '记忆星图', inventory = null } = {}) {
-  const w = dimension('width', width, DEFAULT_SIZE.width)
-  const h = dimension('height', height, DEFAULT_SIZE.height)
-  const dir = resolveMemoryDir(memDir)
+export function generateStarMap(memDir, options = {}) {
+  const lang = resolveLang(options.lang)
+  return withDisplayErrors(lang, () => generate(memDir, options, lang))
+}
+
+function generate(memDir, { now = new Date(), width, height, title, inventory = null }, lang) {
+  const en = lang === 'en'
+  const w = dimension('width', width, DEFAULT_SIZE.width, en)
+  const h = dimension('height', height, DEFAULT_SIZE.height, en)
+  const dir = resolveMemoryDir(memDir, { lang })
   // 先开展示门，保留 SEAL_EVENTS_CORRUPT / EXPERIENCE_CORRUPT / TOMBSTONES_CORRUPT 原码。
   const rows = loadAll(dir)
-  assertEventsClean(dir)
+  assertEventsClean(dir, en)
   // 不传 allowCorrupt —— 那张"看起来完整"的图比报错更会骗人。
   const model = buildGraph(rows)
   layoutGraph(model, { width: w, height: h })
@@ -601,18 +626,27 @@ export function generateStarMap(memDir, { now = new Date(), width, height, title
     height: h,
     generatedAt: new Date(now).toISOString()
   }
-  if (inventory !== null && inventory !== undefined) stats.inventory = inventoryOf(dir, inventory)
-  const html = renderHtml(model, { width: w, height: h, title: String(title || '记忆星图'), now, stats })
+  if (inventory !== null && inventory !== undefined) stats.inventory = inventoryOf(dir, inventory, en)
+  // 空章节名也有默认标签。只在统计完成后替换，用户真的取了同名的章节照原样显示。
+  if (en && model.clusters.some(c => c.key.startsWith('ch:'))) {
+    const unnamed = new Set()
+    for (const row of rows) {
+      const chapter = Array.isArray(row.chapters) && row.chapters.at(-1)
+      if (chapter && !chapter.name) unnamed.add('ch:' + chapter.id)
+    }
+    for (const c of model.clusters) if (unnamed.has(c.key)) c.label = 'Untitled chapter'
+  }
+  const html = renderHtml(model, { width: w, height: h, title: String(title || (en ? 'Memory star map' : '记忆星图')), now, stats, en })
   return { html, stats }
 }
 
 // 整库统计（运维用）：必须写明用途；只进 stats，不进 HTML
 // 先核形状：必须是 { reason: 非空字符串 } 这样的普通对象，再拼内部用途前缀（不然空对象、'false'、空白用途也能拿到封存件数）
-function inventoryOf(dir, inventory) {
+function inventoryOf(dir, inventory, en) {
   const plain = inventory && typeof inventory === 'object' && !Array.isArray(inventory)
   const reason = plain ? inventory.reason : undefined
   if (!plain || typeof reason !== 'string' || !reason.trim()) {
-    const error = new Error('inventory 要写明用途：{ reason: \'…\' }（运维统计会读出封存件数）')
+    const error = new Error(en ? 'Set inventory.reason to explain why you need the sealed count.' : 'inventory 要写明用途：{ reason: \'…\' }（运维统计会读出封存件数）')
     error.code = 'SEALED_REASON_REQUIRED'
     throw error
   }
@@ -623,9 +657,10 @@ function inventoryOf(dir, inventory) {
 // 出图并落盘：先在图内存里生成完，再写临时文件改名。数据坏了不会留下半张图，
 // 写到一半失败也不会把上一次成功的文件弄成半截。
 export function writeStarMap(memDir, outFile, opts = {}) {
+  const lang = resolveLang(opts.lang)
   const raw = String(outFile || '').trim()
-  if (!raw) throw new Error('需要输出文件（--out=<file.html>）：不传就只生成、不落盘。')
-  const out = exportFilePath(resolveMemoryDir(memDir), raw)
+  if (!raw) throw new Error(lang === 'en' ? 'Choose an output file with --out=<file.html>.' : '需要输出文件（--out=<file.html>）：不传就只生成、不落盘。')
+  const out = withDisplayErrors(lang, () => exportFilePath(resolveMemoryDir(memDir, { lang }), raw))
   const { html, stats } = generateStarMap(memDir, opts)
   fs.mkdirSync(path.dirname(out), { recursive: true })
   const tmp = out + '.tmp-' + process.pid + '-' + Math.random().toString(36).slice(2, 8)
@@ -657,31 +692,57 @@ const HELP = [
   '只读：不写记忆目录、不追加事件；封存的经历与没说出口的抽屉都不会出现在图里。'
 ].join('\n')
 
+const HELP_EN = [
+  'Usage: node tools/star-map.mjs --data=<dir> [--out=<file.html>] [options]',
+  '',
+  '  --data=<dir>          Memory directory or data root',
+  '  --out=<file>          Write HTML to this file (default: standard output)',
+  '  --lang en|zh          Language of the map and messages',
+  '  --title=<text>        Map title (default: Memory star map)',
+  '  --width=<px>          Canvas width (320–8000, default 1440)',
+  '  --height=<px>         Canvas height (320–8000, default 900)',
+  '  --now=<iso>           Set a fixed export time',
+  '  --json                With --out, print statistics as JSON',
+  '  --inventory=<reason>  Include total and sealed counts in JSON only',
+  '  --help                Show this help',
+  '',
+  'The map leaves the library unchanged. It excludes sealed experiences and the unsaid drawer.'
+].join('\n')
+
 const isMain = isMainModule(import.meta.url)
 
 if (isMain) {
-  const argv = process.argv.slice(2)
+  let argv, lang = resolveLang()
+  try {
+    const parsed = languageArgs(process.argv.slice(2))
+    argv = parsed.args
+    lang = parsed.lang
+  } catch (error) {
+    console.error(error.message)
+    process.exit(2)
+  }
+  const en = lang === 'en'
   const arg = (name, fallback = '') => {
     const hit = argv.find((a) => a.startsWith('--' + name + '='))
     return hit ? hit.slice(name.length + 3) : fallback
   }
   if (argv.includes('--help') || argv.includes('-h')) {
-    console.log(HELP)
+    console.log(en ? HELP_EN : HELP)
     process.exit(0)
   }
   const outArg = arg('out', '')
   const nowArg = arg('now', '')
-  const title = arg('title', '记忆星图')
+  const title = arg('title')
   const asJson = argv.includes('--json')
   try {
-    const dataArg = arg('data') || envDataDir() || ''
-    if (!dataArg) throw new Error('需要 --data=<记忆目录>。用法见 --help。')
-    const opts = { title }
+    const dataArg = arg('data') || envDataDir(process.env, { lang }) || ''
+    if (!dataArg) throw new Error(en ? 'Specify --data=<dir>. See --help.' : '需要 --data=<记忆目录>。用法见 --help。')
+    const opts = { title, lang }
     const inventoryReason = arg('inventory', '')
     if (inventoryReason.trim()) opts.inventory = { reason: inventoryReason }
     if (nowArg) {
       const when = new Date(nowArg)
-      if (Number.isNaN(when.getTime())) throw new Error('--now 不是能认的时间：' + nowArg)
+      if (Number.isNaN(when.getTime())) throw new Error((en ? 'Invalid --now time: ' : '--now 不是能认的时间：') + nowArg)
       opts.now = when
     }
     const wArg = arg('width', '')
@@ -693,18 +754,18 @@ if (isMain) {
       // 没有 --out：HTML 走标准输出，人话走标准错误，方便 `> star-map.html`
       const { html, stats } = generateStarMap(dataArg, opts)
       process.stdout.write(html)
-      process.stderr.write(statsLine(stats) + '\n（HTML 已写到标准输出；要存文件用 --out=<file.html>）\n')
+      process.stderr.write(statsLine(stats, en) + (en ? '\nHTML written to standard output. Use --out=<file.html> to save it.\n' : '\n（HTML 已写到标准输出；要存文件用 --out=<file.html>）\n'))
     } else {
       const res = writeStarMap(dataArg, outArg, opts)
       if (asJson) {
         console.log(JSON.stringify(res.stats, null, 2))
       } else {
-        console.log(statsLine(res.stats))
-        console.log('写好了：' + res.path + '（' + res.bytes + ' 字节）')
+        console.log(statsLine(res.stats, en))
+        console.log(en ? 'Saved ' + res.path + ' (' + res.bytes + ' bytes)' : '写好了：' + res.path + '（' + res.bytes + ' 字节）')
       }
     }
   } catch (error) {
-    console.error(String(error && error.message ? error.message : error))
+    console.error(displayError(error, lang))
     process.exitCode = 1
   }
 }

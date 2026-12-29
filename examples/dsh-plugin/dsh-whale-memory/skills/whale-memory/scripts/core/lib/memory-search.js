@@ -5,14 +5,14 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { parseAsOf } from './as-of.js'
-import { sourcedVisibleRows } from './memory-layers.js'
+import { isThenable, sourcedVisibleRows } from './memory-layers.js'
 import { laterNoteHasContent, passagesOf, projectRecord, searchRows } from './search-core.js'
 import { DB_FILE } from './sqlite-store.js'
 import { notesSince } from './refs-updated.js'
 import { keyOf, readVectors, sameModel, unit } from './vector-file.js'
 import { languageOf } from './embed-quiz.js'
 import { BASIS_LIMITS, directBasis } from './direct-basis.js'
-import { currentEvidence, validCurrent } from './current-evidence.js'
+import { currentEvidence, currentProblem } from './current-evidence.js'
 import { parseTime } from './instant.js'
 
 // 报错只用这几种。message 固定：不带路径、条数、原文，也不带 cause 和宿主的错误原文
@@ -58,13 +58,23 @@ function queryVector(value) {
   return list.every(Number.isFinite) ? unit(list) : null
 }
 
+// 只用已知字段和固定范围。未知键也可能是正文，列出允许的字段，不照抄键或值。
+function invalid(field, en, zh) {
+  const error = searchError('SEARCH_ARG_INVALID')
+  error.message = error.code + '：' + field + ' requires ' + en + '.（' + field + ' 需要' + zh + '。）'
+  throw error
+}
+
 function readOptions(dir, query, options) {
-  if (typeof dir !== 'string' || dir === '') return null
-  if (typeof query !== 'string' || !query.trim() || codePoints(query) > 500) return null
-  if (!plainObject(options)) return null
+  if (typeof dir !== 'string' || dir === '') invalid('dir', 'a nonempty directory string', '非空目录字符串')
+  if (typeof query !== 'string' || !query.trim() || codePoints(query) > 500) invalid('query', 'a nonblank string of 1–500 characters', '1–500 字的非空白字符串')
+  if (!plainObject(options)) invalid('options', 'a plain object', '普通对象')
   const given = {}
   for (const key of Reflect.ownKeys(options)) {
-    if (typeof key !== 'string' || !OPTION_KEYS.has(key)) return null
+    if (typeof key !== 'string' || !OPTION_KEYS.has(key)) {
+      const fields = [...OPTION_KEYS].join(', ')
+      invalid('options', 'only known fields: ' + fields, '使用以下字段：' + fields)
+    }
     const value = options[key]
     if (value === undefined || (key === 'asOf' && value === null)) continue
     given[key] = value
@@ -72,23 +82,30 @@ function readOptions(dir, query, options) {
   const { allows = null, limit = 10, asOf = null, lang = 'zh' } = given
   const maxChars = given.maxChars === undefined ? (lang === 'en' ? 32000 : 16000) : given.maxChars
   // allows 必填：一个库装着几段对话时，不传就等于全放行（A 设计 v0.4 第三节第 5 条）
-  if (typeof allows !== 'function') return null
-  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 20) return null
-  if (maxChars !== null && (!Number.isSafeInteger(maxChars) || maxChars < 2000)) return null
-  if (lang !== 'zh' && lang !== 'en') return null
-  if (asOf !== null && !checkAsOf(asOf)) return null
+  if (typeof allows !== 'function') invalid('allows', 'a function returning true or false synchronously', '同步返回 true 或 false 的函数')
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 20) invalid('limit', 'an integer from 1 to 20', '1 到 20 之间的整数')
+  if (maxChars !== null && (!Number.isSafeInteger(maxChars) || maxChars < 2000)) invalid('maxChars', 'an integer >= 2000 or null', '不小于 2000 的整数或 null')
+  if (lang !== 'zh' && lang !== 'en') invalid('lang', 'zh or en', 'zh 或 en')
+  if (asOf !== null && !checkAsOf(asOf)) invalid('asOf', 'YYYY-MM-DD, a full timestamp with time zone, or null', '有效日期 YYYY-MM-DD、带时区的完整时间或 null')
   const { basisChars, current, limitByOrigin = false } = given
-  if (typeof limitByOrigin !== 'boolean') return null
-  if (current !== undefined && !validCurrent(current, asOf)) return null
+  if (typeof limitByOrigin !== 'boolean') invalid('limitByOrigin', 'true or false', 'true 或 false')
+  if (current !== undefined) {
+    const problem = currentProblem(current, asOf)
+    if (problem) invalid(...problem)
+  }
   if (basisChars !== undefined && (!Number.isSafeInteger(basisChars) ||
-    basisChars < BASIS_LIMITS.min || basisChars > BASIS_LIMITS.max)) return null
+    basisChars < BASIS_LIMITS.min || basisChars > BASIS_LIMITS.max)) {
+    const range = BASIS_LIMITS.min + '–' + BASIS_LIMITS.max
+    invalid('basisChars', 'an integer in ' + range, range + ' 之间的整数')
+  }
   const common = { allows, limit, maxChars, asOf, lang, ...(current ? { current } : {}),
     ...(basisChars ? { basisChars } : {}), limitByOrigin }
   if (!('vector' in given) && !('embedKind' in given)) return common
   // 按意思找：向量和算它的模型的名字，要一起给
   const vector = queryVector(given.vector)
   const { embedKind } = given
-  if (!vector || typeof embedKind !== 'string' || !embedKind.trim()) return null
+  if (!vector) invalid('vector', 'a nonzero vector of finite numbers with embedKind', '非零的有限数值向量，与 embedKind 一起给')
+  if (typeof embedKind !== 'string' || !embedKind.trim()) invalid('embedKind', 'a nonblank model name string with vector', '非空白模型名，与 vector 一起给')
   return { ...common, vector, embedKind }
 }
 
@@ -98,11 +115,6 @@ function deepFreeze(value) {
     for (const key of Reflect.ownKeys(value)) deepFreeze(value[key])
   }
   return value
-}
-
-const isThenable = (value) => {
-  if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return false
-  try { return typeof value.then === 'function' } catch { return true }
 }
 
 // 宿主的 allows：每行交给它一份全新的、整份深冻结的拷贝；只认严格的 true / false。
@@ -205,9 +217,7 @@ function meaningOf(dir, query, { vector, embedKind }, probe) {
 
 /** 参数不对就抛 SEARCH_ARG_INVALID。要先等向量才查的（search-by-meaning.js），等之前拿它问一声 */
 export function checkSearchOptions(dir, query, options) {
-  const args = readOptions(dir, query, options)
-  if (!args) throw searchError('SEARCH_ARG_INVALID')
-  return args
+  return readOptions(dir, query, options)
 }
 
 /**

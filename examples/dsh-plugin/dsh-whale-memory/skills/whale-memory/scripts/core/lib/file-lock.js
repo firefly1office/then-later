@@ -213,11 +213,19 @@ function acquire(lockPath, owner, createParent = true) {
   return true
 }
 
+// 暂时读不到持有者，不能据此把活锁判成过期的空目录。
+const unreadableOwner = Symbol('unreadable owner')
 function readOwner(lockPath) {
   try {
-    const row = JSON.parse(fs.readFileSync(path.join(lockPath, OWNER_FILE), 'utf8'))
+    const file = path.join(lockPath, OWNER_FILE)
+    const size = fs.statSync(file).size
+    const bytes = fs.readFileSync(file)
+    if (bytes.length < size) return unreadableOwner
+    const row = JSON.parse(bytes.toString('utf8'))
     return row && typeof row === 'object' ? row : null
-  } catch { return null }
+  } catch (error) {
+    return error.code === 'ENOENT' || error instanceof SyntaxError ? null : unreadableOwner
+  }
 }
 
 // 'alive' | 'dead' | 'unknown'（别的机器、字段缺失、旧版锁目录）
@@ -242,6 +250,7 @@ function ownerStatus(owner) {
 
 // 持有者死了，或者认不出是谁、心跳也早过期了
 function isStale(owner, stats, staleMs) {
+  if (owner === unreadableOwner) return false
   if (!owner) return Date.now() - stats.mtimeMs > staleMs
   const status = ownerStatus(owner)
   if (status !== 'unknown') return status === 'dead'

@@ -3,7 +3,7 @@ import { clipText } from './text-boundary.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { addExperience } from './self-experience.js'
-import { withFileLock } from './file-lock.js'
+import { withFileLock, writeFileAtomic } from './file-lock.js'
 import { writeFailure } from './write-receipt.js'
 
 export const DEFAULTS = {
@@ -44,9 +44,7 @@ export function save(dataDir, input, reason = '', { lang = 'zh' } = {}) {
   fs.mkdirSync(path.dirname(f), { recursive: true })
   const next = withFileLock(f + '.lock', () => {
     const merged = { ...DEFAULTS, ...(readSaved(f) || {}), ...patch, updatedAt: new Date().toISOString() }
-    const tmp = f + '.tmp-' + process.pid + '-' + Math.random().toString(36).slice(2, 8)
-    fs.writeFileSync(tmp, JSON.stringify(merged, null, 1), 'utf8')
-    fs.renameSync(tmp, f)
+    writeFileAtomic(f, JSON.stringify(merged, null, 1))
     return merged
   })
   try {

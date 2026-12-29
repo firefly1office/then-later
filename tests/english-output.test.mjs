@@ -214,7 +214,7 @@ test('命令行：--lang en 时，每个命令交回的文字都是英文', (t) 
   run('purge', '--yes', 'true')
 })
 
-test('命令行：库里有坏行时，英文体检给「English（中文）」，中文体检照旧', (t) => {
+test('命令行：库里有坏行时，英文体检整句是英文、带着目录，中文体检照旧', (t) => {
   for (const [file, zh] of [['self-experience.jsonl', /经历文件有 1 行无法解析/], ['seal-events.jsonl', /封存日志有 1 行无法解析/], ['tombstones.jsonl', /墓碑文件有 1 行无法解析/]]) {
     const data = tmpDir('english-output-'); t.after(() => safeRemove(data))
     const mem = path.join(data, 'plugin-data', 'biomimetic-memory')
@@ -227,9 +227,8 @@ test('命令行：库里有坏行时，英文体检给「English（中文）」�
     }
     const en = failed('en'), cn = failed('zh')
     assert.ok(en.length > 0 && en.length === cn.length, file)
-    const both = /^Invalid data rows: 1\. Run then-later doctor\.（.*） [A-Z_]+$/
-    for (const detail of en) assert.ok(both.test(detail) || !CHINESE.test(detail), file + '：' + detail)
-    assert.ok(en.some((detail) => both.test(detail)), file)
+    for (const detail of en) assert.doesNotMatch(detail, CHINESE, file)
+    assert.ok(en.some((detail) => /^Invalid data rows: 1\. Run then-later doctor ".+"\. [A-Z_]+$/.test(detail) && detail.includes(mem)), file)
     assert.ok(cn.some((detail) => zh.test(detail)), file)
   }
 })

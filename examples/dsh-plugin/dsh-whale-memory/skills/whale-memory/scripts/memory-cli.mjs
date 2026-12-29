@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 // 通用 CLI 适配层：任何能执行命令的 agent（DSH、自建、其他框架）都能用
 // 用法：node memory-cli.mjs <命令> [参数]，输出 JSON 到 stdout
+import { cliLang, cliMessage, unknownCommand } from './core/lib/cli-language.js'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { withWriteLock } from './core/lib/file-lock.js'
 import * as exp from './core/lib/self-experience.js'
 import { explainRecall } from './core/lib/recall-explain.js'
 import { recallDetail } from './core/lib/detail-recall.js'
@@ -33,11 +35,11 @@ import * as imagined from './core/lib/imagined.js'
 import { NOT_AN_EXPERIENCE } from './core/lib/imagined-mark.js'
 import { parseAsOf } from './core/lib/as-of.js'
 import { changedSince } from './core/lib/changed.js'
-import { writeFailure } from './core/lib/write-receipt.js'
+import { inputError, writeFailure } from './core/lib/write-receipt.js'
 import { jsonText } from './core/lib/stored-lines.js'
 import { refsUpdatedOf } from './core/lib/refs-updated.js'
 import { BLANK_DATA, parseCliArgs, CLI_FLAGS, positionalArgs } from './core/lib/entry-input.js'
-import { envDataDir, otherHomeWithMemories, readEnv } from './core/lib/env.js'
+import { memoryState, envDataDir, envName, importDataRoot, otherHomeWithMemories, readEnv, resolveLang } from './core/lib/env.js'
 
 const WEIGHTS = new Set(['important', 'normal', 'minor'])
 
@@ -50,22 +52,119 @@ function arg(name, fallback = null) {
 function limitArg(name, fallback) {
   const v = arg(name, null)
   if (v === null) return fallback
-  if (!/^\d+$/.test(v)) throw new Error('--' + name + ' must be a non-negative integer（--' + name + ' 必须是非负整数）')
+  if (!/^\d+$/.test(v) || !Number.isSafeInteger(Number(v))) throw inputError('--' + name + ' must be a non-negative integer（--' + name + ' 必须是非负整数）')
   return Number(v)
 }
 
 function weightArg() {
   const w = arg('weight', 'normal') || 'normal'
-  if (!WEIGHTS.has(w)) throw new Error('--weight must be important / normal / minor（--weight 只能是 important / normal / minor）')
+  if (!WEIGHTS.has(w)) throw inputError('--weight must be important / normal / minor（--weight 只能是 important / normal / minor）')
   return w
 }
 
-function out(obj) {
+function checkedOptions(argv, command) {
+  let flags
+  try { flags = parseCliArgs(argv, command) } catch (e) { throw inputError(e.message) }
+  const invalid = (flag, zh, en) => { throw inputError('--' + flag + ' ' + say(zh, en)) }
+  if (flags.has('as-of')) {
+    try { parseAsOf(flags.get('as-of')) } catch {
+      invalid('as-of', '要填有效日期 YYYY-MM-DD 或 ISO 时间。', 'must be a valid date (YYYY-MM-DD) or ISO timestamp.')
+    }
+  }
+  if (command === 'read') {
+    for (const name of ['from', 'to']) {
+      if (!flags.has(name)) continue
+      const value = flags.get(name)
+      const date = new Date(value + 'T00:00:00Z')
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(+date) || date.toISOString().slice(0, 10) !== value) {
+        invalid(name, '要填有效日期 YYYY-MM-DD。', 'must be a valid date (YYYY-MM-DD).')
+      }
+    }
+    if (flags.get('from') > flags.get('to')) invalid('from', '不能晚于 --to。', 'must not be after --to.')
+  }
+  if (command === 'recap' && flags.has('days')) {
+    const days = Number(flags.get('days'))
+    if (!Number.isInteger(days) || days < 1 || days > 366) invalid('days', '要是 1 到 366 之间的整数。', 'must be an integer from 1 to 366.')
+  }
+  if (flags.has('layer') && !['all', ...layers].includes(flags.get('layer'))) {
+    invalid('layer', '可选 all / ' + layers.join(' / '), 'must be all / ' + layers.join(' / '))
+  }
+  if (['detail', 'recall-local', 'recall-dual'].includes(command)) {
+    if (command === 'detail' && !flags.get('query')?.trim()) invalid('query', '要填 1 到 500 字的问题。', 'requires a question of 1 to 500 characters.')
+    for (const key of ['query', 'context']) {
+      if (flags.get(key)?.length > 500) invalid(key, '最多 500 字。', 'accepts at most 500 characters.')
+    }
+    if (command !== 'detail') {
+      const port = Number(flags.get('port') ?? readEnv('LOCAL_RECALL_PORT'))
+      if (!Number.isInteger(port) || port < 1 || port > 65535) invalid('port', '要是 1 到 65535 之间的整数。', 'must be an integer from 1 to 65535.')
+    }
+    if (Number(flags.get('limit')) > 10) invalid('limit', '要是 0 到 10 之间的整数。', 'must be an integer from 0 to 10.')
+    if (flags.has('review') && !['grounded', 'contrast', 'premise', 'event'].includes(flags.get('review'))) {
+      invalid('review', '可选 grounded / contrast / premise / event', 'must be grounded / contrast / premise / event')
+    }
+  }
+  return flags
+}
+
+// 已经选好语言、又写着路径的报错。路径里可能有全角括号，不能再当成中英两份去拆
+const chosen = (message, code) => Object.assign(inputError(message, code), { chosen: true })
+
+function checkDirectory(dir) {
+  const info = fs.statSync(dir, { throwIfNoEntry: false })
+  if (info && !info.isDirectory()) {
+    throw chosen(dir + say(' 是文件，请填写目录。', ' is a file. Give a directory.'), 'ENOTDIR')
+  }
+}
+
+// 数据根填错了层级时，对的是哪一层：多填到记忆目录、多填到 plugin-data，或者少填了一层 data。看不出来是 undefined
+function rightRoot() {
+  const parent = path.dirname(DATA)
+  const named = (dir, name) => path.basename(dir).toLowerCase() === name
+  if (named(DATA, 'biomimetic-memory') && named(parent, 'plugin-data')) return path.dirname(parent)
+  if (named(DATA, 'plugin-data') && fs.existsSync(path.join(DATA, 'biomimetic-memory'))) return parent
+  if (fs.existsSync(DATA) && memoryState(path.join(DATA, 'data', 'plugin-data', 'biomimetic-memory')) !== 'no') return path.join(DATA, 'data')
+}
+
+// 只在这里还没有记忆时才说读的是哪儿。平常带上，接了模型的宿主会次次把本机路径送出去。
+function readLocation() {
+  if (memoryState(MEM_DIR) !== 'no') return {}
+  const location = { memoryDir: MEM_DIR }
+  const root = rightRoot()
+  location.warning = say('这里还没有记忆。', 'No memories here yet.')
+  if (root) location.warning += say('请用 ', ' Use ') + '--data "' + root + '"'
+  else if (memoryState(DATA) === 'yes') {
+    location.warning += say('这里是记忆目录。可直接体检：', ' This is a memory directory. Check it with ') + 'then-later doctor "' + DATA + '"'
+  }
+  return location
+}
+
+function doctorHint(message) {
+  if (!MEM_DIR) return message
+  return message.replaceAll('then-later doctor.', () => 'then-later doctor "' + MEM_DIR + '".')
+    .replaceAll('then-later doctor。', () => 'then-later doctor "' + MEM_DIR + '"。')
+}
+
+function out(obj, asIs = false) {
+  if (typeof obj.error === 'string' && !asIs) obj.error = cliMessage(obj.error, LANG)
+  if (obj.imagined && obj.note === imagined.NOTE) obj.note = cliMessage(obj.note, LANG)
+  if (obj.experienceNotWritten?.error) {
+    obj.experienceNotWritten.error = doctorHint(obj.experienceNotWritten.error)
+  }
+  if (obj.code === 'EXPERIENCE_CORRUPT' && !obj.error.includes('then-later doctor')) {
+    obj.error += say('请运行 then-later doctor。', ' Run then-later doctor.')
+  }
+  if (typeof obj.error === 'string') obj.error = doctorHint(obj.error)
+  if (obj.ok !== false && MEM_DIR && readsMemory()) obj = { ...obj, ...readLocation() }
   console.log(jsonText(obj, 2))
   if (obj.ok === false) process.exitCode = 1
 }
 
-// 输出里命令行自己写的话跟着 LANG 走；报错和用法一直是「English（中文）」，不在这里换
+function readsMemory() {
+  return ['read', 'recall', 'recall-dual', 'recall-local', 'detail', 'memory-layers',
+    'changed', 'memory', 'recap', 'book', 'waking'].includes(cmd) || SUB === 'list' || SUB === 'get' || SUB === 'history'
+}
+
+// 命令行自己写的内容随语言切换。
 const say = (zh, en) => (LANG === 'en' ? en : zh)
 // 设置里自带的那句说明存的是中文，她没改过时英文照这句显示；只管显示，不动存的
 const settingsShown = (s) => LANG === 'en' && s.note === settings.DEFAULTS.note
@@ -73,9 +172,6 @@ const settingsShown = (s) => LANG === 'en' && s.note === settings.DEFAULTS.note
 
 // 打包与恢复的实现在核心库 archive.js（备份工具、恢复检查也用同一份）
 function doExport(outArg, memDir = MEM_DIR) { return archive.exportArchive(memDir, outArg) }
-function doImport(fromArg, force, memDir = MEM_DIR, allowRestoringWithdrawnOrSealed = false) {
-  return archive.importArchive(fromArg, memDir, { force, allowRestoringWithdrawnOrSealed })
-}
 
 // 彻底忘掉：列出/删除所有可能还留着原文的地方
 // 默认只列不删；--yes true 才动手。导出目录不在数据根下，只提示，不替人删。
@@ -146,7 +242,7 @@ function doDoctor() {
       checks.push({ name, ok: Boolean(r.ok), detail: String(r.detail || '') })
     } catch (e) {
       // 数据有坏行时库抛的只有中文，英文时换成跟别的命令一样的「English（中文）」；别的错照原话，里头有路径和原因
-      checks.push({ name, ok: false, detail: LANG === 'en' && Number.isSafeInteger(e?.bad) ? writeFailure(e).error : String((e && e.message) || e) })
+      checks.push({ name, ok: false, detail: LANG === 'en' && Number.isSafeInteger(e?.bad) ? doctorHint(cliMessage(writeFailure(e).error, LANG)) : String((e && e.message) || e) })
     }
   }
 
@@ -219,7 +315,7 @@ function doDoctor() {
       fs.mkdirSync(out, { recursive: true })
       const e = doExport(out, memDir)
       const memDir2 = path.join(tmp, 'mem2')
-      doImport(e.dir, false, memDir2)
+      archive.importArchive(e.dir, memDir2)
       const back = exp.currentView(memDir2, row.id)
       return { ok: Boolean(back && back.then.text === '体检探针：导出导入'), detail: back ? say('导出包能完整导回', 'The exported package imports back in full') : say('导回后找不到那条经历', 'The experience is missing after importing back') }
     } finally { fs.rmSync(tmp, { recursive: true, force: true }) }
@@ -260,32 +356,32 @@ function usage() {
   return [
     `memory-layers [--layer all|${layers.join('|')}] [--limit 8] [--as-of YYYY-MM-DD]`,
     `recall-dual --port PORT [--model NAME] --query "..." [--embed-port PORT --embed-model NAME] [--layer all|${layers.join('|')}] [--context "..."] [--as-of YYYY-MM-DD]`,
-    'recall-local --port PORT [--model NAME] --query "..." [--review grounded|contrast|premise|event] [--context "..."] [--limit 3] [--as-of YYYY-MM-DD]   experiment: use a local model to find related source material',
-    'detail --query "那条围巾是什么颜色？" [--as-of YYYY-MM-DD] [--context "上一轮话题"]   check a detail, or locate an earlier topic for an outcome question（结果追问可带上轮话题，related 仅表示找到相关经历）',
-    'Global: --data <data-root>   data root that contains plugin-data/; if omitted, THEN_LATER_DATA_DIR, then ./data; --lang zh|en; --help prints this page（全局：--data <数据根目录>（下面有 plugin-data/；不给就用 THEN_LATER_DATA_DIR，再不给用 ./data）；--lang 选中文或英文；--help 打印这一页）',
-    'write --text "..." [--scene .. --feeling a,b --thought .. --unfinished .. --quote .. --source .. --weight important|normal|minor --kind 读书 --refs id1,id2]   --refs: which experiences this one grew out of; they must already be written（--refs：这条是从哪几件事想到的，必须是已写下的经历）',
-    'recall --query "..." [--limit 3] [--mark true] [--explain true] [--mode strict|loose] [--ranker literal|hybrid|verified] [--context "上一轮的话题"] [--as-of 2026-11-15] [--sealed true]   Literal (default): empty query lists recent entries. Hybrid accepts context. Experimental verified checks additional BM25 candidates against visible passages.（verified 为实验选项，仅查未封存经历。）',
-    'read [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--limit 8] [--id ...] [--as-of 2026-11-15] [--sealed true]   --as-of: look back at yourself on that day; --id: only this one, with the full then/now view; sealed ones are not listed by default（--as-of：翻回那天的自己；--id：只看这一条，附两段式全文；封存的默认不列）',
-    'changed [--days 30] [--limit 5]   what she changed her mind about lately: then and now side by side（最近改过主意的几件事：当时和后来放在一起）',
-    'revise --id ... --thought "..." [--reason .. --feeling a,b]   --feeling: how it feels to recall it now; the original feeling is never changed（--feeling：现在再想起的感觉；当时的感觉不会被改）',
-    'unfinished --id ... --state done|shelved|reopen [--note ..]   figured it out / set it aside / pick it up again（这件事想通/先放下/再接着想）',
-    'seal --id ... [--note ..] / unseal --id ... [--dry-run true for either command]   she no longer wants to be reminded of it: not recalled, not in the waking block; nothing is deleted, unseal any time（她不想再被这件事主动提醒：不会被召回、不进醒来块；不删除，随时可以解封）',
-    'recap [--days 7] [--as-of ..]   what was written, revised, felt differently, figured out / set aside, or is still unfinished in the last few days (facts only, for her look-back)（这几天写下的、改过的、感觉变的、想通/放下的、还没弄完的（只列事实，给她写回想用））',
-    'link --from .. --to .. --reason "..."   link two experiences she later sees as related (a reason is required; each pair is linked once)（事后联想：她发现两件事有关，亲手连起来（必须说为什么；同一对只连一次））',
-    'chapter open --name ".." [--from 2026-11-01 --to .. --note ..] | rename --id .. --name .. | close --id .. [--to ..] | list [--as-of ..]   life chapters: give a stretch of days a name（人生章节：给一段日子起名字）',
-    'book [--out her-book.md] [--as-of ..] [--sealed true] [--title ..]   export a human-readable autobiography (by chapter; sealed ones are left out by default)（导出人能读的自传（按章节；封存的默认不收））',
-    'imagined leave --text ".." | list [--all true] [--limit N] [--before id] | letgo --id ..   the imagined drawer (0.40): one-to-one chats only, never brought up automatically, JSON output only (all require --chat); list gives the latest ' + imagined.LIMITS.listDefault + ' by default (at most ' + imagined.LIMITS.listMax + '); pass next as --before for earlier ones（想象的抽屉：只在一对一里开，不会被自动提起，只出 JSON；均须提供 --chat；list 默认给最近 ' + imagined.LIMITS.listDefault + ' 条、最多 ' + imagined.LIMITS.listMax + ' 条，把 next 当 --before 传回去看更早的）',
-    'unsaid leave --kind draft|question|held --text ".." [--reason ..] | list [--all true] | spoken --id .. | discard --id ..   the unsaid drawer: opens only in one-to-one chats and is never injected automatically (--chat required)（没说出口的抽屉：只在一对一会话里打开，永不自动注入（必须传 --chat））',
-    'export --out <dir>   pack the whole memory (with manifest and checksums)（把整份记忆打包（含 manifest 与校验和））',
-    'import --from <export-dir> [--force true] [--allow-restoring-withdrawn-or-sealed true]   restore; --force backs up the existing directory first, and accepts a package whose manifest was changed but whose files are all intact（恢复；--force 会先备份现有目录；只有清单动过、列着的文件都没坏的包，也要加它才收）',
-    'purge [--yes true]   list / delete the memory directory, pre-import backups and migration backups (list only by default)（列出/删除记忆目录、导入前备份、迁移备份（默认只列不删））',
-    'doctor   capability check: write → read back (incl. feelings, refs, as-of, sealing), export → import, event parsing, ref integrity, waking allowlist (in a temp directory)（能力层体检：写入→读回（含感觉、出处、翻回那天、封存）、导出→导入、事件解析、出处完整、醒来白名单（临时目录））',
-    'waking [--chat private:100000000] [--peek true]   printing it counts as shown by default（默认打印即记为已展示）',
+    'recall-local --port PORT [--model NAME] --query "..." [--review grounded|contrast|premise|event] [--context "..."] [--limit 3] [--as-of YYYY-MM-DD]' + say('   实验功能：用本机模型找相关原文', '   experiment: use a local model to find related source material'),
+    say('detail --query "那条围巾是什么颜色？" [--as-of YYYY-MM-DD] [--context "上一轮话题"]   ', 'detail --query "What color was the scarf?" [--as-of YYYY-MM-DD] [--context "previous topic"]   ') + say('核对细节。结果追问可带上轮话题，related 仅表示找到相关经历', 'check a detail, or locate an earlier topic for an outcome question'),
+    say('全局：--data <数据根目录>（下面有 plugin-data/；不给就用 THEN_LATER_DATA_DIR，再不给用 ./data）；--lang zh|en 选中文或英文；--help 打印这一页', 'Global: --data <data-root>   data root that contains plugin-data/; if omitted, THEN_LATER_DATA_DIR, then ./data; --lang zh|en; --help prints this page'),
+    say('write --text "..." [--scene .. --feeling a,b --thought .. --unfinished .. --quote .. --source .. --weight important|normal|minor --kind 读书 --refs id1,id2]   ', 'write --text "..." [--scene .. --feeling a,b --thought .. --unfinished .. --quote .. --source .. --weight important|normal|minor --kind reading --refs id1,id2]   ') + say('--refs：这条是从哪几件事想到的，必须是已写下的经历', '--refs: which experiences this one grew out of; they must already be written'),
+    say('recall --query "..." [--limit 3] [--mark true] [--explain true] [--mode strict|loose] [--ranker literal|hybrid|verified] [--context "上一轮的话题"] [--as-of 2026-11-15] [--sealed true]   ', 'recall --query "..." [--limit 3] [--mark true] [--explain true] [--mode strict|loose] [--ranker literal|hybrid|verified] [--context "previous topic"] [--as-of 2026-11-15] [--sealed true]   ') + say('默认 literal，空问题列最近几条。hybrid 可带上轮话题。verified 为实验选项，仅查未封存经历。', 'Literal (default): empty query lists recent entries. Hybrid accepts context. Experimental verified checks additional BM25 candidates against visible passages.'),
+    'read [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--limit 8] [--id ...] [--as-of 2026-11-15] [--sealed true]   ' + say('--as-of：翻回那天的自己；--id：只看这一条，附两段式全文；封存的默认不列', '--as-of: look back at yourself on that day; --id: only this one, with the full then/now view; sealed ones are not listed by default'),
+    'changed [--days 30] [--limit 5]   ' + say('最近改过主意的几件事：当时和后来放在一起', 'what she changed her mind about lately: then and now side by side'),
+    'revise --id ... --thought "..." [--reason .. --feeling a,b]   ' + say('--feeling：现在再想起的感觉；当时的感觉不会被改', '--feeling: how it feels to recall it now; the original feeling is never changed'),
+    'unfinished --id ... --state done|shelved|reopen [--note ..]   ' + say('这件事想通/先放下/再接着想', 'figured it out / set it aside / pick it up again'),
+    say('seal --id ... [--note ..] / unseal --id ... [--dry-run true 两者都可用]   ', 'seal --id ... [--note ..] / unseal --id ... [--dry-run true for either command]   ') + say('她不想再被这件事主动提醒：不会被召回、不进醒来块；不删除，随时可以解封', 'she no longer wants to be reminded of it: not recalled, not in the waking block; nothing is deleted, unseal any time'),
+    'recap [--days 7] [--as-of ..]   ' + say('这几天写下的、改过的、感觉变的、想通/放下的、还没弄完的（只列事实，给她写回想用）', 'what was written, revised, felt differently, figured out / set aside, or is still unfinished in the last few days (facts only, for her look-back)'),
+    'link --from .. --to .. --reason "..."   ' + say('事后联想：她发现两件事有关，亲手连起来（必须说为什么；同一对只连一次）', 'link two experiences she later sees as related (a reason is required; each pair is linked once)'),
+    'chapter open --name ".." [--from 2026-11-01 --to .. --note ..] | rename --id .. --name .. | close --id .. [--to ..] | list [--as-of ..]   ' + say('人生章节：给一段日子起名字', 'life chapters: give a stretch of days a name'),
+    'book [--out her-book.md] [--as-of ..] [--sealed true] [--title ..]   ' + say('导出人能读的自传（按章节；封存的默认不收）', 'export a human-readable autobiography (by chapter; sealed ones are left out by default)'),
+    'imagined leave --text ".." | list [--all true] [--limit N] [--before id] | letgo --id ..   ' + say('想象的抽屉：只在一对一里开，不会被自动提起，只出 JSON；均须提供 --chat；list 默认给最近 ' + imagined.LIMITS.listDefault + ' 条、最多 ' + imagined.LIMITS.listMax + ' 条，把 next 当 --before 传回去看更早的', 'the imagined drawer (0.40): one-to-one chats only, never brought up automatically, JSON output only (all require --chat); list gives the latest ' + imagined.LIMITS.listDefault + ' by default (at most ' + imagined.LIMITS.listMax + '); pass next as --before for earlier ones'),
+    'unsaid leave --kind draft|question|held --text ".." [--reason ..] | list [--all true] | spoken --id .. | discard --id ..   ' + say('没说出口的抽屉：只在一对一会话里打开，永不自动注入（必须传 --chat）', 'the unsaid drawer: opens only in one-to-one chats and is never injected automatically (--chat required)'),
+    'export --out <dir>   ' + say('把整份记忆打包（含 manifest 与校验和）', 'pack the whole memory (with manifest and checksums)'),
+    'import --from <export-dir> [--data <current-data-root>] [--into <new-data-root>] [--force true] [--drop-newer true] [--allow-restoring-withdrawn-or-sealed true]   ' + say('恢复到新数据根，或备份现库后覆盖。两种方式都保留现库的撤回和封存。确认舍弃记录才加 --drop-newer true', 'restore under a new data root or replace after backup. Both keep current withdrawals and seals. Confirm loss with --drop-newer true'),
+    'purge [--yes true]   ' + say('列出/删除记忆目录、导入前备份、迁移备份（默认只列不删）', 'list / delete the memory directory, pre-import backups and migration backups (list only by default)'),
+    'doctor   ' + say('能力层体检：写入→读回（含感觉、出处、翻回那天、封存）、导出→导入、事件解析、出处完整、醒来白名单（临时目录）', 'capability check: write → read back (incl. feelings, refs, as-of, sealing), export → import, event parsing, ref integrity, waking allowlist (in a temp directory)'),
+    'waking [--chat private:100000000] [--peek true]   ' + say('默认打印即记为已展示', 'printing it counts as shown by default'),
     'memory --query "..." [--diary true --limit 4]',
     'prompt get | set --text ... [--reason ..] | history [--limit 10] | revert --version ...',
     'settings get | set --json {...} [--reason ..]',
     '',
-    '--limit is a non-negative integer; 0 = return nothing（--limit 是非负整数；0 = 一条都不要）'
+    say('--limit 是非负整数；0 = 一条都不要', '--limit is a non-negative integer; 0 = return nothing')
   ]
 }
 
@@ -294,29 +390,31 @@ const cmd = POSITIONAL[0]
 const SUB = POSITIONAL[1]
 let DATA = ''
 let MEM_DIR = ''
-let LANG = 'zh'
+let LANG = cliLang(process.argv.slice(2))
 if (process.argv.includes('--help') || ['-h', 'help'].includes(cmd)) out({ ok: true, usage: usage() })
 else try {
   // 0.40：想象抽屉里的东西不能写成经历。命令行按参数一个个取，带上抽屉才有的参数就直接拒绝
-  if (cmd === 'write' && process.argv.some((a) => /^--(?:imagined|imagining)(?:=|$)/.test(a))) throw new Error(NOT_AN_EXPERIENCE)
-  if (Object.hasOwn(CLI_FLAGS, cmd ?? '')) options = parseCliArgs(process.argv.slice(2), cmd)
+  if (cmd === 'write' && process.argv.some((a) => /^--(?:imagined|imagining)(?:=|$)/.test(a))) throw inputError(NOT_AN_EXPERIENCE)
+  if (Object.hasOwn(CLI_FLAGS, cmd ?? '')) options = checkedOptions(process.argv.slice(2), cmd)
   // 数据根目录（下面有 plugin-data/）：--data 优先，其次 THEN_LATER_DATA_DIR，最后是当前目录下的 data/
   const given = arg('data')
-  if (given !== null && !given.trim()) throw new Error(BLANK_DATA)
+  if (given !== null && !given.trim()) throw inputError(BLANK_DATA)
   DATA = path.resolve(given || envDataDir() || path.join(process.cwd(), 'data'))
   // 盘符/根不存在时直接报错：读不到不能当"她没写过"（P2-1）。存在但为空的目录仍算新库。
   const dataRoot = path.parse(DATA).root
   if (dataRoot && !fs.existsSync(dataRoot)) {
-    throw new Error('Data root not found: ' + DATA + '（数据根目录不存在：' + DATA + '）')
+    throw inputError('Data root not found: ' + DATA + '（数据根目录不存在：' + DATA + '）')
   }
   // 输出语言（库和命令行自己写的话）：--lang en|zh；不给就看 THEN_LATER_LANG，再看系统语言
   // zh 开头的都算中文（zh-CN、zh_TW），跟 mcp.mjs 一样
-  LANG = /^zh/i.test(String(arg('lang', '') || readEnv('LANG') || process.env.LC_ALL || process.env.LANG || Intl.DateTimeFormat().resolvedOptions().locale || '')) ? 'zh' : 'en'
-  MEM_DIR = path.join(DATA, 'plugin-data', 'biomimetic-memory')
+  LANG = resolveLang(arg('lang', ''))
+  const memoryDir = root => path.join(root, 'plugin-data', 'biomimetic-memory')
+  MEM_DIR = memoryDir(DATA)
+  for (const dir of [DATA, path.dirname(MEM_DIR), MEM_DIR]) checkDirectory(dir)
   if (cmd === 'write') {
     const text = arg('text')
-    if (typeof text !== 'string' || !text.trim()) throw new Error('Missing --text (it cannot be blank)（缺少 --text（不能是空白））')
-    const row = exp.addExperience(MEM_DIR, {
+    if (typeof text !== 'string' || !text.trim()) throw inputError('Missing --text (it cannot be blank)（缺少 --text（不能是空白））')
+    const input = {
       text,
       scene: arg('scene', '') || '',
       feeling: arg('feeling', '') || '',
@@ -326,14 +424,25 @@ else try {
       weight: weightArg(),
       kind: arg('kind', '其它') || '其它',
       refs: arg('refs', '') || ''
-    })
-    out({ ok: true, id: row.id, at: row.at, ...(row.then.refs ? { refs: row.then.refs } : {}) })
+    }
+    // 在同一把锁里查和写，避免两个写入都看不到对方。只查默认可见的经历。
+    const { row, previous } = withWriteLock(MEM_DIR, () => {
+      let previous
+      try { previous = exp.loadAll(MEM_DIR).findLast(item => item.then.text === text)?.id }
+      catch { /* 坏行会挡住展示，不能因此挡住原本允许的追加。 */ }
+      return { row: exp.addExperience(MEM_DIR, input), previous }
+    }, { create: true })
+    const receipt = { ok: true, id: row.id, at: row.at, ...(row.then.refs ? { refs: row.then.refs } : {}) }
+    if (previous) receipt.warning = say('已有一条相同的记录，编号是 ' + previous + '。', 'An entry with the same text already exists: ' + previous + '.')
+    out(receipt)
   } else if (cmd === 'memory-layers') {
     const rows = readLayers(MEM_DIR, { layer: arg('layer', 'all'), asOf: arg('as-of') })
     const limit = limitArg('limit', 8)
     out({ ok: true, items: limit ? rows.slice(-limit) : [] })
   } else if (cmd === 'recall-dual') {
-    const embed = localEmbedder(Number(arg('embed-port', readEnv('EMBED_PORT'))), arg('embed-model', readEnv('EMBED_MODEL')))
+    let embed
+    try { embed = localEmbedder(Number(arg('embed-port', readEnv('EMBED_PORT'))), arg('embed-model', readEnv('EMBED_MODEL'))) }
+    catch { throw inputError(say('--embed-port（1 到 65535）和 --embed-model 要一起填。', 'Provide both --embed-port (1 to 65535) and --embed-model.')) }
     out(await recallDual(MEM_DIR, arg('query', ''), {
       model: arg('model', readEnv('LOCAL_RECALL_MODEL')),
       port: Number(arg('port', readEnv('LOCAL_RECALL_PORT'))), embed,
@@ -354,14 +463,20 @@ else try {
     const n = limitArg('limit', 3)
     const mark = String(arg('mark', 'false')) === 'true'
     const mode = String(arg('mode', 'strict'))
-    if (mode !== 'strict' && mode !== 'loose') throw new Error('--mode must be strict or loose（--mode 只能是 strict 或 loose）')
+    if (mode !== 'strict' && mode !== 'loose') throw inputError('--mode must be strict or loose（--mode 只能是 strict 或 loose）')
     const asOf = arg('as-of', '') || null
     const includeSealed = String(arg('sealed', 'false')) === 'true'
     const context = arg('context')
+    if (mark && asOf && n && arg('explain') !== 'true') {
+      throw inputError(say('--mark true 和 --as-of 不能一起用。', 'Use --mark true without --as-of.'))
+    }
+    if (includeSealed && arg('explain') === 'true') {
+      throw inputError(say('--explain true 和 --sealed true 不能一起用。', 'Use --explain true without --sealed true.'))
+    }
     const ranker = arg('ranker', context ? 'hybrid' : 'literal')
-    if (!['literal', 'hybrid', 'verified'].includes(ranker)) throw new Error('--ranker must be literal, hybrid or verified')
-    if (context && ranker === 'literal') throw new Error('--context requires hybrid or verified')
-    if (ranker === 'verified' && includeSealed) throw new Error('--sealed and --ranker verified cannot be combined')
+    if (!['literal', 'hybrid', 'verified'].includes(ranker)) throw inputError(say('--ranker 只能是 literal、hybrid 或 verified', '--ranker must be literal, hybrid or verified'))
+    if (context && ranker === 'literal') throw inputError(say('--context 需要 --ranker hybrid 或 verified', '--context requires hybrid or verified'))
+    if (ranker === 'verified' && includeSealed) throw inputError(say('--sealed 不能和 --ranker verified 一起用', '--sealed and --ranker verified cannot be combined'))
     // --sealed true 是她自己要翻：走全量视图，reason 写明是命令行点的
     const options = { limit: n, mark, mode, asOf, includeSealed, ...(includeSealed ? { reason: 'cli:recall --sealed' } : {}), ranker, context }
     const explanation = arg('explain') === 'true' ? explainRecall(MEM_DIR, q, options) : null
@@ -428,18 +543,44 @@ else try {
   } else if (cmd === 'revise') {
     const id = arg('id')
     const thought = arg('thought')
-    if (!id || typeof thought !== 'string' || !thought.trim()) throw new Error('Need --id and --thought (they cannot be blank)（需要 --id 与 --thought（不能是空白））')
+    if (!id || typeof thought !== 'string' || !thought.trim()) throw inputError('Need --id and --thought (they cannot be blank)（需要 --id 与 --thought（不能是空白））')
     const res = exp.reviseExperience(MEM_DIR, { id, thought, reason: arg('reason', '') || '', feeling: arg('feeling', '') || '' })
     out(res)
   } else if (cmd === 'export') {
     const dir = arg('out')
-    if (!dir) throw new Error('Need --out <dir>（需要 --out <目录>）')
+    if (!dir) throw inputError('Need --out <dir>（需要 --out <目录>）')
     out(doExport(dir))
   } else if (cmd === 'import') {
     const from = arg('from')
-    if (!from) throw new Error('Need --from <export-dir>（需要 --from <导出目录>）')
-    const force = String(arg('force', 'false')) === 'true'
-    out(doImport(from, force, MEM_DIR, arg('allow-restoring-withdrawn-or-sealed') === 'true'))
+    if (!from) throw inputError('Need --from <export-dir>（需要 --from <导出目录>）')
+    const into = arg('into')
+    if (into !== null && !into.trim()) throw inputError('Give --into a new data root.（--into 要填新的数据根。）')
+    const root = into && path.resolve(into)
+    const parent = root && path.dirname(path.dirname(root))
+    if (root && memoryDir(parent).toLowerCase() === root.toLowerCase()) throw chosen(say('--into 要填数据根，请用 ', '--into needs the data root. Use ') + '--into "' + parent + '"')
+    const auto = root && !given && !envDataDir()?.trim()
+    // 另存要带上现库的撤回和封存。数据根填错了层级就找不到现库，撤回过的会跟着备份回来，先说清再动手
+    if (root && !auto) {
+      const where = given ? '--data' : envName('DATA_DIR')
+      const missing = !fs.existsSync(MEM_DIR) || !fs.readdirSync(MEM_DIR).length
+      // 数据根这会儿够不着（移动硬盘没插，链接断着）时不猜，交给导入去说
+      const inside = fs.existsSync(DATA) && memoryState(DATA) !== 'no'
+      const right = (missing || inside) && rightRoot()
+      if (right) throw chosen(where + say(' 要填数据根，请用 ', ' needs the data root. Use ') + '--data "' + right + '"')
+      if (missing && inside) throw chosen(say('这里就是记忆目录，不是数据根：', 'This is a memory directory, not a data root: ') + DATA + say('。' + where + ' 要填的是下面有 plugin-data/biomimetic-memory 的那一层。', '. ' + where + ' needs the folder that contains plugin-data/biomimetic-memory.'))
+    }
+    const current = auto ? importDataRoot() : DATA
+    const receipt = archive.importArchive(from, current && memoryDir(current), {
+      force: arg('force') === 'true', into: root ? memoryDir(root) : undefined, dropNewer: arg('drop-newer') === 'true', lang: LANG,
+      allowRestoringWithdrawnOrSealed: arg('allow-restoring-withdrawn-or-sealed') === 'true'
+    })
+    if (root) {
+      receipt.into = root
+      receipt.note = (receipt.keptSealed ? say('仍封存 ' + receipt.keptSealed + ' 条。', 'Kept ' + receipt.keptSealed + ' sealed. ') : '')
+        + (auto && current ? say('撤回和封存是照这里带的：' + current + '。', 'Withdrawals and seals from ' + current + '. ') : '')
+        + say('以后命令行加 --data "' + root + '"，或者把程序的数据目录改成它。', 'Use --data "' + root + '" or set your program’s data directory to this path.')
+    }
+    out(receipt)
   } else if (cmd === 'purge') {
     out(doPurge(String(arg('yes', 'false')) === 'true'))
   } else if (cmd === 'doctor') {
@@ -447,13 +588,13 @@ else try {
   } else if (cmd === 'unfinished') {
     const id = arg('id')
     const state = arg('state')
-    if (!id || !state) throw new Error('Need --id and --state done|shelved|reopen（需要 --id 与 --state done|shelved|reopen）')
+    if (!id || !state) throw inputError('Need --id and --state done|shelved|reopen（需要 --id 与 --state done|shelved|reopen）')
     const res = exp.setUnfinishedState(MEM_DIR, { id, choice: state, note: arg('note', '') || '' })
     out(res)
   } else if (cmd === 'seal' || cmd === 'unseal') {
     // 她不想再被这件事主动提醒：封存。不删除任何东西；想回来就 unseal
     const id = arg('id')
-    if (!id) throw new Error('Need --id（需要 --id）')
+    if (!id) throw inputError('Need --id（需要 --id）')
     const preview = arg('dry-run', 'false')
     const res = exp.setSealed(MEM_DIR, { id, sealed: cmd === 'seal', note: arg('note', '') || '', dryRun: preview === 'true' })
     out(res)
@@ -478,25 +619,25 @@ else try {
       const list = chapterEvents.chapters(MEM_DIR, { until: parseAsOf(asOf) })
       const rows = exp.loadAll(MEM_DIR, { asOf })
       out({ ok: true, ...(asOf ? { asOf } : {}), chapters: list.map((c) => ({ ...c, experiences: rows.filter((r) => (r.chapters || []).some((x) => x.id === c.id)).length })) })
-    } else throw new Error('chapter subcommands: open --name .. [--from 2026-11-01 --to ..] / rename --id .. --name .. / close --id .. [--to ..] / list [--as-of ..]（chapter 子命令：open --name .. [--from 2026-11-01 --to ..] / rename --id .. --name .. / close --id .. [--to ..] / list [--as-of ..]）')
+    } else throw inputError('chapter subcommands: open --name .. [--from 2026-11-01 --to ..] / rename --id .. --name .. / close --id .. [--to ..] / list [--as-of ..]（chapter 子命令：open --name .. [--from 2026-11-01 --to ..] / rename --id .. --name .. / close --id .. [--to ..] / list [--as-of ..]）')
     if (res) out(res)
   } else if (cmd === 'unsaid') {
     const sub = SUB
     const chatKey = arg('chat', '').trim()
-    if (!chatKey) throw new Error('--chat is required（打开抽屉需要明确的会话）')
+    if (!chatKey) throw inputError('--chat is required（打开抽屉需要 --chat 指定一对一会话）')
     let res
     if (sub === 'leave') res = unsaid.leaveUnsaid(MEM_DIR, { chatKey, kind: arg('kind', 'draft') || 'draft', text: arg('text', '') || '', reason: arg('reason', '') || '' })
     else if (sub === 'list') res = unsaid.listUnsaid(MEM_DIR, { chatKey, all: String(arg('all', 'false')) === 'true' })
     else if (sub === 'spoken') res = unsaid.markUnsaidSpoken(MEM_DIR, { chatKey, id: arg('id', '') || '' })
     else if (sub === 'discard') res = unsaid.discardUnsaid(MEM_DIR, { chatKey, id: arg('id', '') || '' })
-    else throw new Error('unsaid subcommands: leave --kind draft|question|held --text ".." [--reason ..] / list [--all true] / spoken --id .. / discard --id .. (all require --chat)（unsaid 子命令：leave --kind draft|question|held --text ".." [--reason ..] / list [--all true] / spoken --id .. / discard --id ..（均须提供 --chat））')
+    else throw inputError('unsaid subcommands: leave --kind draft|question|held --text ".." [--reason ..] / list [--all true] / spoken --id .. / discard --id .. (all require --chat)（unsaid 子命令：leave --kind draft|question|held --text ".." [--reason ..] / list [--all true] / spoken --id .. / discard --id ..（均须提供 --chat））')
     out(res)
   } else if (cmd === 'imagined') {
     // 想象的抽屉（0.40）：只出 JSON（成功、失败都是），不做人读渲染——适配器按 JSON 解析，
     // 解析失败会把输出带进异常和日志
     const sub = SUB
     const chatKey = arg('chat', '').trim()
-    if (!chatKey) throw new Error('--chat is required（打开抽屉需要明确的会话）')
+    if (!chatKey) throw inputError('--chat is required（打开抽屉需要 --chat 指定一对一会话）')
     let res
     if (sub === 'leave') res = imagined.leaveImagined(MEM_DIR, { chatKey, text: arg('text', '') || '' })
     else if (sub === 'list') {
@@ -504,7 +645,7 @@ else try {
       const limit = arg('limit', null)
       res = imagined.listImagined(MEM_DIR, { chatKey, all: String(arg('all', 'false')) === 'true', limit: limit === null ? undefined : Number(limit), before: arg('before', null) ?? undefined })
     } else if (sub === 'letgo') res = imagined.letGoImagined(MEM_DIR, { chatKey, id: arg('id', '') || '' })
-    else throw new Error('imagined subcommands: leave --text ".." / list [--all true] [--limit N] [--before id] / letgo --id .. (all require --chat)（imagined 子命令：leave --text ".." / list [--all true] [--limit N] [--before id] / letgo --id ..（均须提供 --chat））')
+    else throw inputError('imagined subcommands: leave --text ".." / list [--all true] [--limit N] [--before id] / letgo --id .. (all require --chat)（imagined 子命令：leave --text ".." / list [--all true] [--limit N] [--before id] / letgo --id ..（均须提供 --chat））')
     out(res)
   } else if (cmd === 'book') {
     // 她的书：人能读的 Markdown 自传；封存的默认不收；--as-of 导出那时的她
@@ -520,7 +661,7 @@ else try {
   } else if (cmd === 'waking') {
     const chatProvided = options.has('chat')
     const chatRaw = arg('chat', '')
-    if (chatProvided && !String(chatRaw || '').trim()) throw new Error('--chat cannot be empty（--chat 不能是空值）')
+    if (chatProvided && !String(chatRaw || '').trim()) throw inputError('--chat cannot be empty（--chat 不能是空值）')
     const chat = String(chatRaw || '').trim() || 'local:owner'
     // 命令行是显式要看：读不出来照实报错
     const block = waking.buildWakingBlock(DATA, chat, { lang: LANG, strict: true })
@@ -541,20 +682,31 @@ else try {
       const n = limitArg('limit', 10)
       out({ ok: true, versions: n === 0 ? [] : prompt.history(DATA, n) })
     } else if (sub === 'revert') out(prompt.revert(DATA, arg('version') || '', '', { lang: LANG }))
-    else throw new Error('prompt subcommands: get/set/history/revert（prompt 子命令：get/set/history/revert）')
+    else throw inputError('prompt subcommands: get/set/history/revert（prompt 子命令：get/set/history/revert）')
   } else if (cmd === 'settings') {
     const sub = SUB
     if (sub === 'get') out({ ok: true, settings: settingsShown(settings.load(DATA)) })
     else if (sub === 'set') {
-      const patch = JSON.parse(arg('json', '{}') || '{}')
+      let patch
+      try { patch = JSON.parse(arg('json', '{}') || '{}') } catch {}
+      if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+        throw inputError(say('--json 要填 JSON 对象。', '--json must be a JSON object.'))
+      }
       // 设置存上了、那件经历没写进去：放在 settings 外面说，别混成一项设置
       const { experienceNotWritten, ...saved } = settings.save(DATA, patch, arg('reason', '') || '', { lang: LANG })
       out({ ok: true, settings: settingsShown(saved), ...(experienceNotWritten ? { experienceNotWritten } : {}) })
-    } else throw new Error('settings subcommands: get/set（settings 子命令：get/set）')
+    } else throw inputError('settings subcommands: get/set（settings 子命令：get/set）')
   } else {
-    out({ ok: false, usage: usage() })
+    out({ ok: false, usage: usage(), error: cmd ? unknownCommand(cmd, Object.keys(CLI_FLAGS), LANG)
+      : say('缺少子命令，请看 --help。', 'Missing command. See --help.') })
   }
 } catch (e) {
-  out(writeFailure(e))
+  const failure = writeFailure(e, readsMemory() ? 'READ_FAILED' : 'WRITE_FAILED')
+  if (e.code === 'IMPORT_WOULD_LOSE') Object.assign(failure, { count: e.count, newest: e.newest })
+  if (!e.code && e.archiveOption) {
+    failure.code = 'INVALID_INPUT'
+    failure.error = e.archiveOption + ': ' + failure.error
+  }
+  out(failure, e.chosen)
   process.exit(1)
 }

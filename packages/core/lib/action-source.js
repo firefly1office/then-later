@@ -6,7 +6,7 @@
 //
 // 所以这一版换掉整个思路：**调用方给结构化的触发描述，库只做受约束的判定。**
 //   · 自由文本一律不当证据：传字符串 → unknown。
-//   · self 只有一条入口：调用方显式传 trigger: null（这一轮没有外部输入）。
+//   · self 只接受结构化输入：显式传 trigger: null，或 trigger.kind 为 none。
 //   · 定时器、空闲窗口、提醒这类"系统触发"永远不是 self——它们不算她的主动性。
 //   · 判不出就 unknown；库不提供任何"猜"的开关。
 
@@ -30,7 +30,7 @@ const isPlainObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArr
  * @param {string} [input.action] 动作名（draft_save / project_done …）
  * @param {string} [input.tool]   这一轮调用的工具名
  * @param {null|{kind: string, action?: string, tool?: string}} [input.trigger]
- *        · null                        —— 这一轮没有外部输入（唯一能得到 self 的入口）
+ *        · null / {kind:'none'}       —— 这一轮没有外部输入，可得到 self
  *        · {kind:'user-request',...}   —— 用户要求；若给了 action/tool，必须与本次一致
  *        · {kind:'user-mention'}       —— 提到但不是要求 → unknown
  *        · {kind:'system'}             —— 定时器/空闲窗口/提醒 → unknown（不是 self）
@@ -48,11 +48,11 @@ export function classifySource(input) {
 }
 
 function classifyInner(input) {
-  const o = isPlainObject(input) || (input && typeof input === 'object') ? input : {}
+  const o = isPlainObject(input) ? input : {}
 
   const trigger = o.trigger
 
-  // ① 唯一的 self 入口：调用方显式声明"这一轮没有外部输入"。
+  // ① 显式声明这一轮没有外部输入。
   if (trigger === null) return 'self'
 
   // ② 取不到值、或者给了自由文本：不当证据。
@@ -103,19 +103,22 @@ export function noExternalInput() {
 /**
  * 人类可读的一句话，用于日志与报表；不参与判定。
  * @param {'asked'|'self'|'unknown'} source
- * @param {{system?: boolean}} [opts]
+ * @param {{system?: boolean, lang?: 'en'|'zh'}} [opts]
  */
 export function describeSource(source, opts = {}) {
+  let en = false
   try {
+    en = opts?.lang === 'en'
     const s = typeof source === 'string' ? source.trim() : ''
-    if (s === 'asked') return '用户要求'
-    if (s === 'self') return '自己发起（这一轮没有外部输入）'
+    if (s === 'asked') return en ? 'Requested by the user' : '用户要求'
+    if (s === 'self') return en ? 'Self-initiated (no external input this turn)' : '自己发起（这一轮没有外部输入）'
     if (s === 'unknown') {
       const system = isPlainObject(opts) && opts.system === true
+      if (en) return system ? 'Triggered by the system (timer, idle time or reminder). This does not count as self-initiated.' : 'Source unclear'
       return system ? '系统触发（定时/空闲/提醒），不计入自己发起' : '判不出来源'
     }
-    return '未知来源值'
+    return en ? 'Unknown source value' : '未知来源值'
   } catch {
-    return '未知来源值'
+    return en ? 'Unknown source value' : '未知来源值'
   }
 }

@@ -157,7 +157,11 @@ export async function fillVectors(dir, { embed, embedKind, max = Infinity, skip 
     const lines = [...kept.values(), ...add]
     if (!tidy || kept.size !== texts || !same) {
       const first = JSON.stringify({ v: 1, type: 'probe', model: embedKind, languages, vector: probe })
-      writeFileAtomic(file, [first, ...lines.map(({ line }) => line)].join('\n') + '\n')
+      const nl = Buffer.from('\n')
+      const chunks = [Buffer.from(first + '\n')]
+      for (const { bytes } of kept.values()) chunks.push(bytes, nl)
+      for (const { line } of add) chunks.push(Buffer.from(line + '\n'))
+      writeFileAtomic(file, Buffer.concat(chunks))
     } else if (add.length) appendLog(file, add.map(({ line }) => line + '\n').join(''))
     fresh = new Map()
     done.added += add.length

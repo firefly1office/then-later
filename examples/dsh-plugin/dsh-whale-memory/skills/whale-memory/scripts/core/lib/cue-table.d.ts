@@ -2,8 +2,10 @@ export const CUE_VERSION: number
 export const CUE_PER_RECORD: number
 export const CUE_MIN_LEN: number
 export const CUE_MAX_DF: number
+export const CUE_SHORT_UNITS: number
 export const CUE_HINT_COVER: number
 export const CUE_HINT_LINE: string
+export function cueHintLine(opts?: { lang?: 'en' | 'zh' }): string
 
 export interface CueRecord {
   id: string

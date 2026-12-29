@@ -3,6 +3,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { lineSplitter } from './jsonl-stream.js'
 import { isVectorLine } from './withdrawal-plan.js'
 
 // 名字起得长，是怕撞上用户自己放在这里的文件：这个名字的不进备份，撤回时认不出的行也一起删
@@ -50,19 +51,19 @@ export function unit(values) {
 /**
  * 读出 model 这个名字底下的：{ probe, languages, lines, texts, tidy }。
  * probe 是认模型那句话的向量，languages 是 { zh, en }，考过没过（embed-quiz.js）；没有那一行，两样都是 null，别的行也都当作没有。
- * lines 是 键 → { line, vector, cut }；cut 是只算了开头多少个字，整段算的没有这一项。
+ * lines 是 键 → { bytes, vector, cut }；bytes 是原行字节（不含 LF），cut 是只算了开头多少个字，整段算的没有这一项。
  * texts 是除了认模型的行，一共有几行；tidy 为 false 说明有用不上的行：坏的、重复的、别的模型的，或者最后一行没写完。
  */
 export function readVectors(dir, model) {
-  let raw = ''
-  try { raw = fs.readFileSync(path.join(dir, VECTORS_FILE), 'utf8') } catch (error) { if (error?.code !== 'ENOENT') throw error }
+  let raw = Buffer.alloc(0)
+  try { raw = fs.readFileSync(path.join(dir, VECTORS_FILE)) } catch (error) { if (error?.code !== 'ENOENT') throw error }
   const lines = new Map()
   let probe = null
   let languages = null
   let texts = 0
-  let strange = raw !== '' && !raw.endsWith('\n')
-  for (const line of raw.split('\n')) {
-    if (!line) continue
+  let strange = raw.length > 0 && raw.at(-1) !== 10
+  const split = lineSplitter((line, offset, length) => {
+    if (!line) return
     let row = null
     try { row = JSON.parse(line) } catch { }
     const valid = isVectorLine(row)
@@ -70,8 +71,10 @@ export function readVectors(dir, model) {
     if (!isProbe) texts++
     if (!valid || row.model !== model) strange = true
     else if (isProbe) [probe, languages] = [unpackVector(row.vector), row.languages]
-    else lines.set(row.id + '\n' + row.hash, { line, vector: unpackVector(row.vector), cut: row.cut })
-  }
+    else lines.set(row.id + '\n' + row.hash, { bytes: raw.subarray(offset, offset + length), vector: unpackVector(row.vector), cut: row.cut })
+  })
+  split.push(raw, 0)
+  split.end()
   // 长短跟认模型那句的不一样，或者全是 0：坏了，当作没有
   for (const [key, { vector }] of lines) {
     if (vector.length !== probe?.length || !vector.some(Boolean)) lines.delete(key)

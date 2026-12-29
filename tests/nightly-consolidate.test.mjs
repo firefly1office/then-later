@@ -250,6 +250,14 @@ test('对照原话：她写的话里的引文，要和读到的原文对得上',
   assert.deepEqual(hit[0].ids, ['exp_q'])
 })
 
+test('正文引错了原文，不管有没有后记，都是补一条后记更正，不叫人重写无关的后记', () => {
+  const row = record({ id: 'exp_no_later', day: 12, text: '书里那句「别怕黑」，我抄在纸上', quote: { text: '潮汐终会归来', source: '《灯塔》' } })
+  const noLater = nightly.planConsolidation([row]).suggestions.find((s) => s.type === 'quote-not-in-quote')
+  assert.match(nightly.renderSuggestion(noLater, 1), /引错的是经历正文。正文不改，补一条后记更正/)
+  const withLater = nightly.planConsolidation([{ ...row, later: [later('exp_no_later', 13, '当时读得很安静')] }]).suggestions.find((s) => s.type === 'quote-not-in-quote')
+  assert.equal(nightly.renderSuggestion(withLater, 1), nightly.renderSuggestion(noLater, 1))
+})
+
 test('同主题归并：then.refs 相连的两条归成一条，理由写清是 refs', (t) => {
   const dir = makeDir(t, {
     records: [

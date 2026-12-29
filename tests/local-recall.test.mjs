@@ -1,16 +1,27 @@
 import assert from 'node:assert/strict'
 import http from 'node:http'
+import fs from 'node:fs'
 import test from 'node:test'
+import { copyTree } from '../tools/lib/copy-tree.mjs'
 import { eraseExperience, recallLocal, selfExperience as exp } from '../packages/core/index.js'
 import { candidatesFor } from '../packages/core/lib/local-recall.js'
 import { makeEventEvidenceCheck } from '../packages/core/lib/event-evidence.js'
 import { tmpDir, safeRemove } from './_safety.mjs'
 
+const source = tmpDir('whale-local-source-')
+test.after(() => safeRemove(source))
+let original
+test.before(() => {
+  original = exp.addExperience(source, { text: '阿秋把一个铜铃放在窗台上。' })
+  const hidden = exp.addExperience(source, { text: '秘密花纹禁止公开。' })
+  exp.setSealed(source, { id: hidden.id, sealed: true })
+})
+
 async function fixture(t, onRequest = () => {}, quote = '一个铜铃放在窗台上', premise = {}, unsupported = '') {
   const dir = tmpDir('whale-local-recall-')
-  const open = exp.addExperience(dir, { text: '阿秋把一个铜铃放在窗台上。' })
-  const hidden = exp.addExperience(dir, { text: '秘密花纹禁止公开。' })
-  exp.setSealed(dir, { id: hidden.id, sealed: true })
+  t.after(() => safeRemove(dir))
+  copyTree(source, dir)
+  const open = structuredClone(original)
   const requests = []
   const server = http.createServer(async (req, res) => {
     let raw = ''
@@ -29,7 +40,7 @@ async function fixture(t, onRequest = () => {}, quote = '一个铜铃放在窗�
     }))
   })
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
-  t.after(async () => { await new Promise(resolve => server.close(resolve)); safeRemove(dir) })
+  t.after(() => new Promise(resolve => server.close(resolve)))
   return { dir, port: server.address().port, open, requests }
 }
 

@@ -13,7 +13,7 @@
 // --json 打一个对象：{ version, dir, at, ok, checks: [{ name, ok, detail }], notices: [..] }；
 // notices（0.41 起）是不算失败的提醒，包括向量末尾缺换行、想象抽屉文件超过 LIMITS.warnBytes（只给大小）；
 // 目录里有撤回管不到、里面有正文的旧副本（只给文件名）。
-// 不带 --json 打中文人读版本（一行一项）。
+// 不带 --json 按语言打印人读版本（一行一项）。
 //
 // 退出码：全部通过 0，任一项失败 1（目录/文件读不出来算失败，不当成"没问题"；
 // 静默返回 0 的体检比没有体检更危险）。用法错误 2。
@@ -33,6 +33,7 @@ import * as recallEvents from '../recall-events.js'
 import * as unfinishedEvents from '../unfinished-events.js'
 import * as linkEvents from '../link-events.js'
 import * as chapterEvents from '../chapter-events.js'
+import * as factKey from '../fact-key.js'
 import * as tombstones from '../tombstones.js'
 import * as audit from '../audit.js'
 import * as imagined from '../imagined.js'
@@ -42,15 +43,16 @@ import { DERIVED_OWNERS } from '../withdrawal-plan.js'
 import { readIdentityTable } from '../record-identity.js'
 import { damagedLines, damagedRows, tellDamage } from './damage.js'
 import { inventory, formatBytes, eventsWithoutRecords, CATEGORIES, CATEGORY_LABELS } from './inventory.js'
-import { isLeftoverCopy, KNOWN_FILES } from '../storage-files.js'
-import { envDataDir } from '../env.js'
+import { isConflictCopy, isLeftoverCopy, KNOWN_FILES } from '../storage-files.js'
+import { languageArgs } from './language.js'
+import { envDataDir, resolveLang } from '../env.js'
 
 // 分类表和盘点也从这里给出去：装了包的人用 then-later/ops/doctor 就能拿到
 export { CATEGORIES, CATEGORY_LABELS, KNOWN_FILES, classifyName, classifyEntry, inventory } from './inventory.js'
 
 export const VERSION = 1
 
-// 主文件 + 六类事件。
+// 主文件 + 七类事件。
 // 事件文件是**按需创建**的：一个从来没封存过、没想起过的库，磁盘上就只有 self-experience.jsonl
 // （她真实的数据目录就是这样）。所以"事件文件不存在"是正常状态，不是丢了——两边在磁盘上长得一样，
 // 但判据不同：事件文件缺 = 这类事件一次都没发生过；**经历主文件缺、事件还在** = 真丢了。
@@ -62,7 +64,8 @@ const EVENT_READERS = new Map([
   ['recall-events.jsonl', recallEvents],
   ['unfinished-events.jsonl', unfinishedEvents],
   ['link-events.jsonl', linkEvents],
-  ['chapter-events.jsonl', chapterEvents]
+  ['chapter-events.jsonl', chapterEvents],
+  ['fact-events.jsonl', factKey]
 ])
 export const FILES = Object.freeze([RECORDS_FILE, ...EVENT_READERS.keys()])
 
@@ -70,7 +73,19 @@ const shortName = (file) => file.replace(/-events\.jsonl$/, '').replace(/\.jsonl
 const linesOf = (text) => text.split('\n').filter((line) => line.trim()).length
 
 // 一行一条检查项里的一项
-const check = (name, ok, detail) => ({ name, ok, detail })
+const check = (name, ok, detail, english) => ({ name, ok, detail, english })
+const count = (n, noun, plural = noun + 's') => n + ' ' + (n === 1 ? noun : plural)
+const invalid = (file, n) => file + ': ' + count(n, 'invalid line')
+const unreadableFile = (file, error) => 'Cannot read ' + file + ' (' + (error?.code || 'ERROR') + ')'
+const brokenFiles = files => files.map(f => unreadableFile(f.name, { code: f.error })).join('; ')
+const englishNames = {
+  数据目录: 'Memory directory', 文件存在: 'Files', 行数: 'Line counts', 坏行: 'Invalid lines',
+  封存一致性: 'Seal consistency', 身份与升级诊断: 'Identity and upgrades',
+  迁移状态: 'SQLite migration', 文件分类: 'File inventory'
+}
+const categories = { memory: 'Memory', record: 'Logs', settings: 'Settings', runtime: 'Temporary files', unknown: 'Unknown' }
+// 同一次检查产生两种说明。只把原有字段交给程序，英文随报告释放，不重读可能已变化的目录。
+const englishReports = new WeakMap()
 // 审23-建议：坏行数另给一份结构化计数（文件名 → 行数），HTTP 体检只放行这一份，不放自由文本 detail
 const withCounts = (result, counts) => (counts ? { ...result, badLines: counts } : result)
 
@@ -112,11 +127,14 @@ function scan(dir) {
 function checkDir(dir) {
   try {
     const st = fs.statSync(dir)
-    if (!st.isDirectory()) return check('数据目录', false, dir + ' 不是目录')
+    if (!st.isDirectory()) return check('数据目录', false, dir + ' 是文件，请填写目录。',
+      dir + ' is a file. Give a directory.')
     const n = fs.readdirSync(dir).length
-    return check('数据目录', true, dir + '（能读，' + n + ' 个条目）')
+    return check('数据目录', true, dir + '（能读，' + n + ' 个条目）',
+      dir + ' (readable, ' + count(n, 'entry', 'entries') + ')')
   } catch (error) {
-    return check('数据目录', false, dir + ' 读不出来：' + String((error && (error.code || error.message)) || error))
+    return check('数据目录', false, dir + ' 读不出来：' + String((error && (error.code || error.message)) || error),
+      unreadableFile(dir, error))
   }
 }
 
@@ -125,41 +143,53 @@ function checkFiles(files, dirOk = true, orphaned = []) {
   const records = files.find((f) => f.name === RECORDS_FILE)
   const events = files.filter((f) => f.name !== RECORDS_FILE)
   const missingEvents = events.filter((f) => !f.exists).map((f) => shortName(f.name))
-  if (!dirOk) return check('文件存在', false, '数据目录读不出来，没法判断文件在不在')
+  if (!dirOk) return check('文件存在', false, '数据目录读不出来，没法判断文件在不在',
+      "Cannot check files without access to the directory.")
   const parts = []
+  const en = []
   let ok = true
   if (unreadable.length) {
     ok = false
+    en.push(brokenFiles(unreadable))
     parts.push(unreadable.length + ' 个读不出来：' + unreadable.map((f) => f.name + '（' + f.error + '）').join('、'))
   }
   if (orphaned.length) {
     ok = false
+    en.push(RECORDS_FILE + (records.exists ? ' is empty' : ' is missing') + ', but events still refer to experiences in ' + orphaned.join(', '))
     parts.push('经历主文件 ' + RECORDS_FILE + (records.exists ? ' 是空的' : ' 不见了') + '，但事件文件还指着经历（' + orphaned.join('、') + '）——这不是全新目录')
   } else if (!records.exists) {
+    en.push('No ' + RECORDS_FILE + ' yet (new directory)')
     parts.push('还没有 ' + RECORDS_FILE + '（全新目录，还没有任何记忆）')
   }
+  if (missingEvents.length) en.push('No events yet for: ' + missingEvents.join(', '))
   if (missingEvents.length) parts.push('还没出现：' + missingEvents.join('、') + '（这类事件一次都没发生过，不是丢了）')
-  return check('文件存在', ok, parts.join('；') || FILES.length + ' 个文件都在（经历 + 六类事件）')
+  return check('文件存在', ok, parts.join('；') || FILES.length + ' 个文件都在（经历 + ' + EVENT_READERS.size + ' 类事件）',
+      en.join('; ') || 'All ' + FILES.length + ' files are present')
 }
 
 function checkLines(files, dirOk = true, orphaned = []) {
-  if (!dirOk) return check('行数', false, '数据目录读不出来，数不了行')
+  if (!dirOk) return check('行数', false, '数据目录读不出来，数不了行',
+      'Cannot count lines without access to the directory.')
   const broken = files.filter((f) => f.error)
   if (broken.length) {
-    return check('行数', false, broken.map((f) => f.name + ' 读不出来（' + f.error + '）').join('；'))
+    return check('行数', false, broken.map((f) => f.name + ' 读不出来（' + f.error + '）').join('；'),
+      brokenFiles(broken))
   }
   const records = files.find((f) => f.name === RECORDS_FILE)
   const events = files.filter((f) => f.name !== RECORDS_FILE)
   if (!records.exists) {
     // 主文件不在：事件还指着经历就是丢了（报失败）；没有就是全新目录
     return orphaned.length
-      ? check('行数', false, '经历主文件不在（事件文件还指着经历），行数没法算')
-      : check('行数', true, '还没有经历（全新目录）')
+      ? check('行数', false, '经历主文件不在（事件文件还指着经历），行数没法算',
+      'Events refer to experiences, but the main file is missing.')
+      : check('行数', true, '还没有经历（全新目录）',
+      'No experiences yet (new directory)')
   }
   const eventTotal = events.reduce((n, f) => n + f.lines, 0)
   // 还没出现的事件文件用「—」，不冒充 0 行
   const shown = events.map((f) => shortName(f.name) + ' ' + (f.exists ? f.lines : '—')).join(' / ')
-  return check('行数', true, '经历 ' + records.lines + ' 行 · 六类事件 ' + eventTotal + ' 行（' + shown + '；— = 还没出现）')
+  return check('行数', true, '经历 ' + records.lines + ' 行 · ' + EVENT_READERS.size + ' 类事件 ' + eventTotal + ' 行（' + shown + '；— = 还没出现）',
+      count(records.lines, 'experience') + ' · ' + count(eventTotal, 'event') + ' (' + shown + ', — = no file yet)')
 }
 
 // 夜间整理的建议不算「七个文件」（多数目录没有它），但它有坏行时整理会停下，也要说出来。
@@ -178,21 +208,25 @@ function derivedBad(dir) {
 function checkBad(main, dir, inv) {
   const rows = checkRows(main, dir)
   if (rows.badLines) {
+    rows.english += '. Stop writing and save a copy. Check backups and SQLite for complete lines. Preserve seal, tombstone and audit files until you verify their history. For other files, remove a partial last line only after confirming an interrupted write.'
     rows.detail += '。停写并另存原文件，核对备份和 SQLite，有完整行就恢复。封存、墓碑和审计须保留现场并核清历史。其他文件仅在确认是未完成的追加后才移除末行残片。'
   }
   const byteFiles = inv.files.filter((f) => f.type === 'file' && KNOWN_FILES[f.name]
     && f.category !== 'runtime' && /[.]jsonl?$/.test(f.name)).map((f) => f.name)
-  let problem
+  let problem, english
   try {
-    const files = tellDamage(damagedLines(dir, undefined, { byteFiles }))
+    const damage = damagedLines(dir, undefined, { byteFiles })
+    const files = tellDamage(damage)
     const stored = fs.existsSync(path.join(dir, DB_FILE)) ? damagedRows(dir).length : 0
     if (!files && !stored) return rows
+    english = [tellDamage(damage, 'en'), stored ? DB_FILE + ': ' + count(stored, 'invalid row') : ''].filter(Boolean).join('; ') + '. Invalid UTF-8. Check an earlier backup.'
     problem = [files, stored ? DB_FILE + ' 有 ' + stored + ' 行有坏字节' : ''].filter(Boolean).join('；')
       + '。请核对更早的备份。Invalid UTF-8. Check an earlier backup.'
   } catch (error) {
+    english = 'Could not check UTF-8 bytes (' + (error.code || 'ERROR') + ').'
     problem = '无法核对 UTF-8 字节。Could not check UTF-8 bytes (' + (error.code || 'ERROR') + ').'
   }
-  return { ...rows, ok: false, detail: (rows.ok ? '' : rows.detail + '；') + problem }
+  return { ...rows, ok: false, english: (rows.ok ? '' : rows.english + ' ') + english, detail: (rows.ok ? '' : rows.detail + '；') + problem }
 }
 
 function checkRows(main, dir) {
@@ -200,57 +234,72 @@ function checkRows(main, dir) {
   const broken = files.filter((f) => f.error)
   const bad = files.filter((f) => f.bad > 0)
   if (bad.length) {
-    return withCounts(check('坏行', false, bad.map((f) => f.name + ' ' + f.bad + ' 行无法解析或不合格').join('；')), Object.fromEntries(bad.map((f) => [f.name, f.bad])))
+    return withCounts(check('坏行', false, bad.map((f) => f.name + ' ' + f.bad + ' 行无法解析或不合格').join('；'),
+      bad.map(f => invalid(f.name, f.bad)).join('; ')), Object.fromEntries(bad.map((f) => [f.name, f.bad])))
   }
   if (broken.length) {
-    return check('坏行', false, broken.map((f) => f.name + ' 读不出来（' + f.error + '）').join('；'))
+    return check('坏行', false, broken.map((f) => f.name + ' 读不出来（' + f.error + '）').join('；'),
+      brokenFiles(broken))
   }
   // 墓碑与审计不在上面 7 个文件里（是阶段 4 新加的），但坏了同样要报出来：
   // 墓碑坏了说不清"哪条撤回过"，审计坏了这份留痕就不完整。
   try {
     const badTombs = tombstones.badLines(dir)
-    if (badTombs > 0) return withCounts(check('坏行', false, 'tombstones.jsonl ' + badTombs + ' 行无法解析或不合格'), { 'tombstones.jsonl': badTombs })
+    if (badTombs > 0) return withCounts(check('坏行', false, 'tombstones.jsonl ' + badTombs + ' 行无法解析或不合格',
+      invalid('tombstones.jsonl', badTombs)), { 'tombstones.jsonl': badTombs })
   } catch (error) {
-    return check('坏行', false, 'tombstones.jsonl 读不出来（' + String((error && (error.code || error.message)) || error) + '）')
+    return check('坏行', false, 'tombstones.jsonl 读不出来（' + String((error && (error.code || error.message)) || error) + '）',
+      unreadableFile('tombstones.jsonl', error))
   }
   try {
     const badAudit = audit.badLines(dir)
-    if (badAudit > 0) return withCounts(check('坏行', false, 'audit.jsonl ' + badAudit + ' 行无法解析或不合格'), { 'audit.jsonl': badAudit })
+    if (badAudit > 0) return withCounts(check('坏行', false, 'audit.jsonl ' + badAudit + ' 行无法解析或不合格',
+      invalid('audit.jsonl', badAudit)), { 'audit.jsonl': badAudit })
   } catch (error) {
-    return check('坏行', false, 'audit.jsonl 读不出来（' + String((error && (error.code || error.message)) || error) + '）')
+    return check('坏行', false, 'audit.jsonl 读不出来（' + String((error && (error.code || error.message)) || error) + '）',
+      unreadableFile('audit.jsonl', error))
   }
   // 想象的抽屉（0.40）单列：它是可有可无的独立抽屉，不进上面那张事件表——
   // 「只有想象、还没写经历」的新库不能因此被判成经历丢了。只报个数，不给内容。
   // 先记下、不立刻返回：抽屉坏了的那次体检，审计链照样要核。
-  let drawerProblem = ''
+  let drawerProblem = '', drawerEnglish = ''
   let drawerCounts = null
   try {
     const badImagined = imagined.badLines(dir)
     if (badImagined > 0) {
+      drawerEnglish = invalid(imagined.internals.FILE, badImagined) + '. The drawer stays closed until repaired.'
       drawerProblem = imagined.internals.FILE + ' ' + badImagined + ' 行认不出来（抽屉在修好之前不读也不写）'
       drawerCounts = { [imagined.internals.FILE]: badImagined }
     }
   } catch (error) {
+    drawerEnglish = unreadableFile(imagined.internals.FILE, error)
     drawerProblem = imagined.internals.FILE + ' 读不出来（' + String((error && (error.code || error.message)) || error) + '）'
   }
+  const withEnglishDrawer = detail => [drawerEnglish, detail].filter(Boolean).join(' ')
   const withDrawer = (detail) => (drawerProblem ? drawerProblem + '；' : '') + detail
   // 审计链：坏行看的是能不能解析，这一步看的是上链的行有没有被改过、删过、调换过
   let loose = 0
   let restarts = 0
   try {
     const chain = audit.verifyChain(dir)
-    if (!chain.ok) return check('坏行', false, withDrawer('audit.jsonl 第 ' + chain.brokenLine + ' 行审计链断了：' + chain.reason))
+    if (!chain.ok) return check('坏行', false, withDrawer('audit.jsonl 第 ' + chain.brokenLine + ' 行审计链断了：' + chain.reason),
+      withEnglishDrawer('audit.jsonl: audit chain broken at line ' + chain.brokenLine + '. Check for changed, inserted, deleted or reordered entries.'))
     loose = chain.unchainedAfterChain
     restarts = chain.restarts
   } catch (error) {
-    return check('坏行', false, withDrawer('audit.jsonl 读不出来（' + String((error && (error.code || error.message)) || error) + '）'))
+    return check('坏行', false, withDrawer('audit.jsonl 读不出来（' + String((error && (error.code || error.message)) || error) + '）'),
+      withEnglishDrawer(unreadableFile('audit.jsonl', error)))
   }
   // 链开始以后又出现的无封印行：旧版本混写时正常，但后插的伪造行也长这样，链核不了——不判失败，把数摆出来
   const looseNote = loose ? '；audit.jsonl 上链以后有 ' + loose + ' 行没有封印（旧版本写的，或者是后插进来的，链核不了它们）' : ''
   // 另一条链从起点接在后面：导入别的库的备份时正常，每段各自核过——不判失败，把段数摆出来
   const restartNote = restarts ? '；audit.jsonl 里有 ' + restarts + ' 处另起了一条链（导入过别的库的备份时会这样，每段各自完整）' : ''
-  if (drawerProblem) return withCounts(check('坏行', false, drawerProblem + looseNote + restartNote), drawerCounts)
-  return check('坏行', true, '没有坏行（' + files.filter((f) => f.exists).length + ' 个文件读完了）' + looseNote + restartNote)
+  const notes = (loose ? '. Cannot verify ' + count(loose, 'unchained audit entry', 'unchained audit entries') + ' after the chain began' : '')
+    + (restarts ? '. Audit chain restarts: ' + restarts + '. Each section is valid. Imports can cause this.' : '')
+  if (drawerProblem) return withCounts(check('坏行', false, drawerProblem + looseNote + restartNote,
+      drawerEnglish + notes), drawerCounts)
+  return check('坏行', true, '没有坏行（' + files.filter((f) => f.exists).length + ' 个文件读完了）' + looseNote + restartNote,
+      'No invalid lines (' + count(files.filter(f => f.exists).length, 'file') + ' checked)' + notes)
 }
 
 // 封存事件一致性：每条封存都要指向一条真的存在的经历；同一个 id 的动作必须交替
@@ -258,7 +307,8 @@ function checkRows(main, dir) {
 // 说明日志被手改过或写路径出过问题——这种"重复对不上"要报出来，不能当成正常。
 function checkSeal(dir, files) {
   const sealFile = files.find((f) => f.name === 'seal-events.jsonl')
-  if (!sealFile || sealFile.error) return check('封存一致性', false, 'seal-events.jsonl 读不出来，无法核对封存状态')
+  if (!sealFile || sealFile.error) return check('封存一致性', false, 'seal-events.jsonl 读不出来，无法核对封存状态',
+      'Cannot check seals. Could not read seal-events.jsonl.')
   const rows = sealFile.rows || []
 
   // 墓碑（阶段 4）：撤回过的 id 也算"指向一条存在的经历"，否则每撤回一条封存过的经历，
@@ -267,16 +317,21 @@ function checkSeal(dir, files) {
   try {
     tombs = tombstones.readAll(dir)
   } catch (error) {
-    return check('封存一致性', false, 'tombstones.jsonl 读不出来，无法核对撤回记录：' + String((error && (error.code || error.message)) || error))
+    return check('封存一致性', false, 'tombstones.jsonl 读不出来，无法核对撤回记录：' + String((error && (error.code || error.message)) || error),
+      unreadableFile('tombstones.jsonl', error))
   }
-  if (tombs.bad) return check('封存一致性', false, 'tombstones.jsonl ' + tombs.bad + ' 行无法解析或不合格')
+  if (tombs.bad) return check('封存一致性', false, 'tombstones.jsonl ' + tombs.bad + ' 行无法解析或不合格',
+      invalid('tombstones.jsonl', tombs.bad))
   const withdrawn = new Set()
   for (const r of tombs.rows) {
     withdrawn.add(r.id)
     // 阶段 4 复审后加的字段：按旧 id 撤回时，封存事件挂在当前 id 上，墓碑的 ids 里也记着它
     if (Array.isArray(r.ids)) for (const id of r.ids) withdrawn.add(id)
   }
-  const tombNote = withdrawn.size ? '；' + withdrawn.size + ' 条经历已整条撤回（墓碑在）' : ''
+  // 旧 id 也要核对残留和封存，但一次撤回只算一个当前 id。
+  const total = new Set(tombs.rows.map(r => r.id)).size
+  const withdrawnNote = total ? '; ' + count(total, 'experience') + ' withdrawn (tombstones present)' : ''
+  const tombNote = total ? '；' + total + ' 条经历已整条撤回（墓碑在）' : ''
 
   // 经历一条都读不出来时不能当成"封存全指向不存在"：那是两件事，先报读失败。
   // allowCorrupt / allowSealCorrupt：坏行已由「坏行」那一项负责报，这里只核对指向。
@@ -284,7 +339,8 @@ function checkSeal(dir, files) {
   try {
     records = loadAll(dir, { allowCorrupt: true, allowSealCorrupt: true, includeSealed: true, reason: 'doctor:seal-targets' })
   } catch (error) {
-    return check('封存一致性', false, '经历读不出来，无法核对封存事件指向：' + String((error && (error.code || error.message)) || error))
+    return check('封存一致性', false, '经历读不出来，无法核对封存事件指向：' + String((error && (error.code || error.message)) || error),
+      unreadableFile(RECORDS_FILE, error) + '. Cannot check seal targets.')
   }
   void records
   // 代码审1-应改10：指向和顺序都按统一身份表核，不再只看单键。
@@ -294,7 +350,8 @@ function checkSeal(dir, files) {
   try {
     table = readIdentityTable(dir, { skipBad: true })
   } catch (error) {
-    return check('封存一致性', false, '经历读不出来，无法核对封存事件指向：' + String((error && (error.code || error.message)) || error))
+    return check('封存一致性', false, '经历读不出来，无法核对封存事件指向：' + String((error && (error.code || error.message)) || error),
+      unreadableFile(RECORDS_FILE, error) + '. Cannot check seal targets.')
   }
   const known = new Set()
   const ownKeys = new Set()
@@ -309,11 +366,13 @@ function checkSeal(dir, files) {
   const sharedLegacy = tombs.rows.flatMap((r) => (Array.isArray(r.ambiguousIds) ? r.ambiguousIds : [])).filter((id) => known.has(id))
   const resurrected = [...withdrawn].filter((id) => ownKeys.has(id))
   if (resurrected.length) {
-    return check('封存一致性', false, resurrected.length + ' 个已撤回的 id 又出现在经历文件里（撤回没生效或被恢复）：' + resurrected.slice(0, 3).join('、'))
+    return check('封存一致性', false, resurrected.length + ' 个已撤回的 id 又出现在经历文件里（撤回没生效或被恢复）：' + resurrected.slice(0, 3).join('、'),
+      'Withdrawn IDs found in the experience file (' + resurrected.length + '): ' + resurrected.slice(0, 3).join(', '))
   }
 
   if (!rows.length) {
-    return check('封存一致性', true, (withdrawn.size ? '没有封存事件' + tombNote : '没有封存事件（没有经历被封存过）') + (sharedLegacy.length ? '；' + sharedLegacy.length + ' 个共用旧 id 仍有别的记录在用，旧后记可能归错人（见文档）' : ''))
+    return check('封存一致性', true, (withdrawn.size ? '没有封存事件' + tombNote : '没有封存事件（没有经历被封存过）') + (sharedLegacy.length ? '；' + sharedLegacy.length + ' 个共用旧 id 仍有别的记录在用，旧后记可能归错人（见文档）' : ''),
+      'No seal events' + withdrawnNote + (sharedLegacy.length ? '; shared former IDs still in use: ' + sharedLegacy.length + '. Later notes may refer to the wrong experience.' : ''))
   }
   for (const id of withdrawn) known.add(id)
 
@@ -350,12 +409,15 @@ function checkSeal(dir, files) {
   }
 
   const seals = rows.filter((r) => r.action === 'seal').length
+  const issues = (ids, label) => ids.length ? label + ' (' + ids.length + '): ' + ids.slice(0, 3).join(', ') : ''
   const problems = []
   if (orphan.length) problems.push(orphan.length + ' 个 id 指向不存在的经历（' + orphan.slice(0, 3).join('、') + '）')
   if (repeated.length) problems.push(repeated.length + ' 个 id 连续写了两条同样的动作（' + repeated.slice(0, 3).join('、') + '）')
   if (earlyUnseal.length) problems.push(earlyUnseal.length + ' 个 id 没封就先解封（' + earlyUnseal.slice(0, 3).join('、') + '）')
-  if (problems.length) return check('封存一致性', false, problems.join('；'))
-  return check('封存一致性', true, '封存 ' + seals + ' 条 / 解封 ' + (rows.length - seals) + ' 条，指向的经历都在，动作顺序正常' + tombNote)
+  if (problems.length) return check('封存一致性', false, problems.join('；'),
+      [issues(orphan, 'Missing experiences'), issues(repeated, 'Repeated actions'), issues(earlyUnseal, 'Unsealed before sealing')].filter(Boolean).join('; '))
+  return check('封存一致性', true, '封存 ' + seals + ' 条 / 解封 ' + (rows.length - seals) + ' 条，指向的经历都在，动作顺序正常' + tombNote,
+      'Seal events: ' + seals + ' / unseal events: ' + (rows.length - seals) + '. All targets and actions are consistent' + withdrawnNote)
 }
 
 // 身份诊断：只报条数——经历坏行、坏墓碑、retired 的身份。
@@ -364,9 +426,11 @@ function checkSeal(dir, files) {
 function checkIdentityUpgrade(dir) {
   try {
     const table = readIdentityTable(dir, { skipBad: true })
-    return check('身份与升级诊断', true, '经历坏行 ' + table.badRows + ' / 坏墓碑 ' + table.badTombstones + ' / retired ' + table.identities.filter((i) => i.retired).length)
+    return check('身份与升级诊断', true, '经历坏行 ' + table.badRows + ' / 坏墓碑 ' + table.badTombstones + ' / retired ' + table.identities.filter((i) => i.retired).length,
+      'Invalid experiences: ' + table.badRows + ' / invalid tombstones: ' + table.badTombstones + ' / retired: ' + table.identities.filter(i => i.retired).length)
   } catch (error) {
-    return check('身份与升级诊断', false, String(error?.code || error?.message || error))
+    return check('身份与升级诊断', false, String(error?.code || error?.message || error),
+      'Could not check identities (' + (error.code || 'ERROR') + ')')
   }
 }
 
@@ -379,6 +443,14 @@ const SQLITE_REASONS = {
   STORAGE_UNREADABLE: '库本身读不出来（权限、坏盘或文件不是数据库）'
 }
 
+const storageHelp = {
+  STORAGE_STALE: 'Stop writers, then run then-later resign-storage <memory-dir> --write. If it refuses, save and compare the database before rebuilding.',
+  STORAGE_INCOMPLETE: 'Missing tables. Move the database aside and migrate again.',
+  STORAGE_NOT_MIGRATED: 'Run tools/migrate-storage.mjs or keep using the file backend.',
+  SQLITE_UNAVAILABLE: 'This Node version does not provide node:sqlite. Use Node 22.5 or later.',
+  STORAGE_UNREADABLE: 'Check permissions, the disk and the database format.'
+}
+
 // 迁移状态：没有库不算错（file 后端本来就正常）；有库就必须读得通、而且和 JSONL 对得上。
 function checkStorage(dir, files) {
   const dbPath = path.join(dir, DB_FILE)
@@ -388,7 +460,8 @@ function checkStorage(dir, files) {
     const data = files.filter((f) => f.exists && f.lines > 0).length
     return check('迁移状态', true, data
       ? '没有 ' + DB_FILE + '（还没迁移，用 file 后端就行；目录里已有 JSONL 数据：' + data + ' 个文件非空）'
-      : '没有 ' + DB_FILE + '，目录里也还没有数据（全新目录）')
+      : '没有 ' + DB_FILE + '，目录里也还没有数据（全新目录）',
+      'No ' + DB_FILE + (data ? '. Keep using the file backend (' + count(data, 'nonempty JSONL file') + ')' : '. No experiences or events yet'))
   }
   try {
     const rows = loadAll(dir, { backend: 'sqlite', allowCorrupt: true, allowSealCorrupt: true, includeSealed: true, reason: 'doctor:migration-count' })
@@ -396,24 +469,30 @@ function checkStorage(dir, files) {
     let fileRows = null
     try { fileRows = loadAll(dir, { allowCorrupt: true, allowSealCorrupt: true, includeSealed: true, reason: 'doctor:migration-count' }) } catch { fileRows = null }
     if (fileRows !== null && fileRows.length !== rows.length) {
-      return check('迁移状态', false, DB_FILE + ' 可读，但条数和 JSONL 对不上：JSONL ' + fileRows.length + ' 条 / sqlite ' + rows.length + ' 条（先保留库并导出核对，不要直接重新迁移。Save and compare the database before rebuilding.）')
+      return check('迁移状态', false, DB_FILE + ' 可读，但条数和 JSONL 对不上：JSONL ' + fileRows.length + ' 条 / sqlite ' + rows.length + ' 条（先保留库并导出核对，不要直接重新迁移。Save and compare the database before rebuilding.）',
+      'Experience counts differ: JSONL ' + fileRows.length + ' / SQLite ' + rows.length + '. Save and compare the database before rebuilding.')
     }
-    return check('迁移状态', true, DB_FILE + ' 可读：按 sqlite 读到经历 ' + rows.length + ' 条，和目录里的 JSONL 对得上')
+    return check('迁移状态', true, DB_FILE + ' 可读：按 sqlite 读到经历 ' + rows.length + ' 条，和目录里的 JSONL 对得上',
+      DB_FILE + ' matches JSONL (' + count(rows.length, 'experience') + ')')
   } catch (error) {
     const code = String((error && error.code) || 'ERROR')
     const why = SQLITE_REASONS[code] || String((error && error.message) || error)
-    return check('迁移状态', false, DB_FILE + ' 读不了（' + code + '）：' + why)
+    return check('迁移状态', false, DB_FILE + ' 读不了（' + code + '）：' + why,
+      unreadableFile(DB_FILE, error) + '. ' + (storageHelp[code] || 'Check the database and file permissions.'))
   }
 }
 
 // 文件分类：每个文件属于哪一类（见 inventory.js）。只是摆出来给人看，认不出的文件不算失败、也不碰它；
 // 只有目录读不出来时才失败（和别的检查项同一个口径）。
 function checkInventory(inv) {
-  if (!inv.ok) return check('文件分类', false, '数据目录读不出来，没法分类（' + inv.error + '）')
-  if (!inv.files.length) return check('文件分类', true, '目录是空的')
-  const size = (t) => {
+  if (!inv.ok) return check('文件分类', false, '数据目录读不出来，没法分类（' + inv.error + '）',
+      'Cannot list files (' + inv.error + ')')
+  if (!inv.files.length) return check('文件分类', true, '目录是空的',
+      'Empty directory')
+  const size = (t, en = false) => {
     if (!t.unmeasured) return formatBytes(t.bytes)
-    if (t.unmeasured === t.count) return '大小未知'
+    if (t.unmeasured === t.count) return en ? 'size unknown' : '大小未知'
+    if (en) return 'at least ' + formatBytes(t.bytes) + ', size unknown for ' + t.unmeasured + ' more'
     return '至少 ' + formatBytes(t.bytes) + '，另有 ' + t.unmeasured + ' 个大小未知'
   }
   const parts = CATEGORIES.map((c) => CATEGORY_LABELS[c] + ' ' + inv.totals[c].count + ' 个' + (inv.totals[c].count ? '（' + size(inv.totals[c]) + '）' : ''))
@@ -425,7 +504,12 @@ function checkInventory(inv) {
   }
   // 链接全列出来：每一个都要另外备份，少列一个就可能漏备
   if (inv.links.length) detail += '；' + inv.links.length + ' 个是符号链接（' + inv.links.join('、') + '）：then-later backup 不会把链接指向的内容打进备份包，要另外备份'
-  return check('文件分类', true, detail)
+  const summary = CATEGORIES.map(c => categories[c] + ': ' + inv.totals[c].count + (inv.totals[c].count ? ' (' + size(inv.totals[c], true) + ')' : ''))
+  let english = 'Before the SQLite check: ' + summary.join(' · ')
+  if (inv.unknown.length) english += '. Unrecognized: ' + inv.unknown.length + ' (' + size(inv.totals.unknown, true) + '). Check the list below before deleting anything.'
+  if (inv.unknown.includes('manifest.json')) english += ' Found manifest.json. This may be a backup directory.'
+  if (inv.links.length) english += '. Back up link targets separately. then-later backup skips them: ' + inv.links.join(', ')
+  return check('文件分类', true, detail, english)
 }
 
 // 0.41：想象抽屉的文件太大时提一句。只看文件大小（不打开、不数条数、不给内容），不判失败：
@@ -434,17 +518,24 @@ function drawerNotices(dir) {
   let bytes = 0
   try { bytes = imagined.drawerBytes(dir) } catch { return [] }
   if (bytes <= imagined.LIMITS.warnBytes) return []
-  return [imagined.internals.FILE + ' 已经 ' + formatBytes(bytes) + '（' + bytes + ' 字节），超过提醒线 ' + formatBytes(imagined.LIMITS.warnBytes) + '：正常写很多年也到不了这么大，多半有循环或脚本在往里写。先查是谁在写，再看 docs/pitfalls.md「想象抽屉太大」']
+  return [[imagined.internals.FILE + ' 已经 ' + formatBytes(bytes) + '（' + bytes + ' 字节），超过提醒线 ' + formatBytes(imagined.LIMITS.warnBytes) + '：正常写很多年也到不了这么大，多半有循环或脚本在往里写。先查是谁在写，再看 docs/pitfalls.md「想象抽屉太大」',
+    imagined.internals.FILE + ' is ' + formatBytes(bytes) + ' (' + bytes + ' bytes), above ' + formatBytes(imagined.LIMITS.warnBytes) + '. Check for a script or loop writing to the drawer.']]
 }
 
 // 重签前的库副本、迁移回滚挪开的旧文件：库不读它们，里面却有完整正文，撤回也碰不到。不判失败、不替人删，只点名。
 function leftoverNotices(inv) {
-  const names = inv.files.filter((f) => isLeftoverCopy(f.name, f.type)).map((f) => f.name)
-  if (!names.length) return []
+  const copies = inv.files.filter((f) => isLeftoverCopy(f.name, f.type)).map((f) => f.name)
+  const conflicts = copies.filter(isConflictCopy)
+  const notices = conflicts.length ? [['发现疑似冲突副本。以下文件不参与回想，撤回也不改它们，可能有遗漏或已撤回的原文。请先备份，再逐份核对（' + conflicts.join('、') + '）。',
+    'Possible conflict copies: ' + conflicts.join(', ') + '. Recall ignores them and withdrawals do not change them. They may hold missing or withdrawn text. Back up first, then compare each one.']] : []
+  const names = copies.filter(name => !isConflictCopy(name))
+  if (!names.length) return notices
   if (names.some(name => name.startsWith('.memory.sqlite.migrating-'))) {
-    return ['旧副本或迁移临时库可能仍有撤回过的原文（' + names.join('、') + '）。停写，确认迁移已经停止、数据齐全后再手动清理。（Old copies or migration files may contain withdrawn text. Stop writers and confirm migration has stopped and all data is accounted for before removing them.）']
+    return [...notices, ['旧副本或迁移临时库可能仍有撤回过的原文（' + names.join('、') + '）。停写，确认迁移已经停止、数据齐全后再手动清理。（Old copies or migration files may contain withdrawn text. Stop writers and confirm migration has stopped and all data is accounted for before removing them.）',
+      'Old copies or migration files may contain withdrawn text: ' + names.join(', ') + '. Stop writers and confirm migration has stopped and all data is accounted for before removing them.']]
   }
-  return ['目录里有 ' + names.length + ' 个旧副本（' + names.join('、') + '）：库不再读，里面却有完整正文，撤回经历时碰不到它们。确认现在的数据没问题、里面也没有要补回来的，再手动删掉']
+  return [...notices, ['目录里有 ' + names.length + ' 个旧副本（' + names.join('、') + '）：库不再读，里面却有完整正文，撤回经历时碰不到它们。确认现在的数据没问题、里面也没有要补回来的，再手动删掉',
+    'Withdrawals do not affect these old copies: ' + names.join(', ') + '. Check the current data and recover anything you need before removing them.']]
 }
 
 // 向量可能有几十兆，只看末字节。没有换行并不能证明内容损坏。
@@ -457,10 +548,14 @@ function vectorNotices(dir, inv) {
     try {
       const last = Buffer.alloc(1)
       if (fs.readSync(fd, last, 0, 1, file.bytes - 1) && last[0] !== 10) {
-        return [name + ' 末尾缺少换行，可能写入中断。下次补算向量会重新核对，不用手改。']
+        return [[name + ' 末尾缺少换行，可能写入中断。下次补算向量会重新核对，不用手改。',
+          name + ' has no final newline. A write may have stopped early. The next vector refresh will check it.']]
       }
     } finally { fs.closeSync(fd) }
-  } catch { return [name + ' 读不出来，请检查文件权限后再补算向量。'] }
+  } catch {
+    return [[name + ' 读不出来，请检查文件权限后再补算向量。',
+      'Cannot read ' + name + '. Check permissions before refreshing vectors.']]
+  }
   return []
 }
 
@@ -483,54 +578,70 @@ export function runDoctor(dir) {
     checkInventory(inv)
   ]
   // 提醒不算没通过，不进任何一项的 detail：程序看 notices，人读版在结尾打「提醒：」
-  const notices = [...drawerNotices(target), ...leftoverNotices(inv), ...vectorNotices(target, inv)]
-  return {
+  const messages = [...drawerNotices(target), ...leftoverNotices(inv), ...vectorNotices(target, inv)]
+  const report = {
     version: VERSION,
     dir: target,
     at: new Date().toISOString(),
     ok: checks.every((c) => c.ok),
-    checks,
-    notices,
+    checks: checks.map(({ english, ...item }) => item),
+    notices: messages.map(([zh]) => zh),
     inventory: { files: inv.files, unknown: inv.unknown, links: inv.links, totals: inv.totals }
   }
+  englishReports.set(report, {
+    details: checks.map(item => item.english),
+    notices: messages.map(([, en]) => en)
+  })
+  return report
 }
 
-/** 人读版本：一行一项，带 ✓ / ✗ 和中文说明。 */
-export function renderReport(report) {
-  const lines = ['体检：' + report.dir]
-  for (const c of report.checks) {
-    lines.push((c.ok ? '✓ ' : '✗ ') + c.name + '：' + c.detail)
-    // 文件分类那一项下面逐个列出来：哪一类、多大
-    if (c.name === '文件分类' && report.inventory && Array.isArray(report.inventory.files)) {
+/** 直接传 runDoctor 返回的报告。旧版或 JSON 读回的报告只有原始文字。 */
+export function renderReport(report, { lang = 'zh' } = {}) {
+  const en = lang === 'en' && englishReports.get(report)
+  const lines = [(en ? 'Memory check: ' : '体检：') + report.dir]
+  const labels = en ? categories : CATEGORY_LABELS
+  const colon = en ? ': ' : '：'
+  for (const [i, c] of report.checks.entries()) {
+    lines.push((c.ok ? '✓ ' : '✗ ') + (en ? englishNames[c.name] : c.name) + colon + (en ? en.details[i] : c.detail))
+    if (c.name === '文件分类' && Array.isArray(report.inventory?.files)) {
       for (const cat of [...CATEGORIES, 'unknown']) {
         const here = report.inventory.files.filter((f) => f.category === cat)
         if (!here.length) continue
-        lines.push('    ' + CATEGORY_LABELS[cat] + '：' + here.map((f) => f.name + (f.type === 'dir' ? '/' : '') + (f.type === 'link' ? '（链接）' : '') + ' ' + (typeof f.bytes === 'number' ? formatBytes(f.bytes) : '大小未知')).join('、'))
+        const link = en ? ' (link)' : '（链接）'
+        const unknownSize = en ? 'size unknown' : '大小未知'
+        lines.push('    ' + labels[cat] + colon + here.map((f) => f.name + (f.type === 'dir' ? '/' : '') + (f.type === 'link' ? link : '') + ' ' + (typeof f.bytes === 'number' ? formatBytes(f.bytes) : unknownSize)).join(en ? ', ' : '、'))
       }
     }
   }
   const failed = report.checks.filter((c) => !c.ok).length
   lines.push('')
-  for (const n of report.notices || []) lines.push('提醒：' + n)
-  lines.push(report.ok
+  for (const n of (en || report).notices || []) lines.push((en ? 'Notice: ' : '提醒：') + n)
+  if (en) lines.push(report.ok ? 'All ' + report.checks.length + ' checks passed.' : failed + ' of ' + report.checks.length + ' checks failed. See the lines marked ✗.')
+  else lines.push(report.ok
     ? '共 ' + report.checks.length + ' 项，全部通过。'
     : '共 ' + report.checks.length + ' 项，' + failed + ' 项没通过（看上面带 ✗ 的那几行）。')
   return lines.join('\n')
 }
 
-function parseArgs(argv) {
+function parseArgs(argv, en, requireDir) {
   const opts = { dir: '', json: false }
   const positional = []
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]
     if (arg === '--json') opts.json = true
-    else if (arg === '--data') { opts.dir = argv[i + 1] || ''; i += 1 }
+    else if (arg === '--data') opts.dir = argv[++i] || ''
     else if (arg.startsWith('--data=')) opts.dir = arg.slice('--data='.length)
     else if (arg === '--help' || arg === '-h') opts.help = true
-    else if (arg.startsWith('--')) throw new Error('未知参数：' + arg)
+    else if (arg.startsWith('--')) throw new Error((en ? 'Unknown option: ' : '未知参数：') + arg)
     else positional.push(arg)
   }
-  if (!opts.dir && !opts.help) opts.dir = positional[0] || envDataDir() || process.cwd()
+  opts.dir ||= positional[0] || ''
+  if (!opts.dir.trim() && !opts.help) {
+    if (requireDir) throw Object.assign(new Error(en
+      ? 'then-later: doctor needs a memory directory or data root: then-later doctor <memory-dir> [--json]. For a self-test, run then-later selftest.'
+      : 'then-later: doctor 要写出记忆目录或数据根：then-later doctor <memory-dir> [--json]（不针对目录的能力自检用 then-later selftest）'), { missingDir: true })
+    opts.dir = envDataDir(process.env, { lang: en ? 'en' : 'zh' }) || process.cwd()
+  }
   return opts
 }
 
@@ -538,26 +649,38 @@ const USAGE = '用法：node tools/doctor.mjs <memory-dir> [--json]\n'
   + '       node tools/doctor.mjs --data=<memory-dir> [--json]\n'
   + '       THEN_LATER_DATA_DIR=<memory-dir> node tools/doctor.mjs --json'
 
-function run(argv, usage) {
-  let opts
+function run(argv, { usage = USAGE, requireDir = false }) {
+  const command = requireDir ? 'then-later doctor' : 'node tools/doctor.mjs'
+  const english = 'Usage: ' + command + ' <memory-dir> [--json] [--lang en|zh]\n'
+    + '       ' + command + ' --data=<memory-dir> [--json] [--lang en|zh]\n'
+    + 'Use the directory containing self-experience.jsonl, usually <data-root>/plugin-data/biomimetic-memory.'
+    + (requireDir ? ' You can also pass the data root. For a self-test, run then-later selftest.' : ' You can also set THEN_LATER_DATA_DIR.')
+  let opts, lang = resolveLang()
   try {
-    opts = parseArgs(argv)
+    const parsed = languageArgs(argv)
+    lang = parsed.lang
+    opts = parseArgs(parsed.args, lang === 'en', requireDir)
   } catch (error) {
-    console.error(String(error && error.message ? error.message : error))
-    console.error(usage)
+    console.error(error.message)
+    if (!error.missingDir) console.error(lang === 'en' ? english : usage)
     return 2
   }
+  if (lang === 'en') usage = english
   if (opts.help) {
     console.log(usage)
     return 0
   }
-  if (!opts.dir) {
-    console.error(usage)
-    return 2
+  // 统一入口也收数据根。两层都有数据时，优先检查明确给出的库。
+  let target = opts.dir
+  if (requireDir && ![...FILES, DB_FILE, 'tombstones.jsonl', 'audit.jsonl'].some(name => fs.existsSync(path.join(target, name)))) {
+    const plugin = path.join(target, 'plugin-data')
+    const nested = path.join(plugin, 'biomimetic-memory')
+    if (fs.existsSync(nested)) target = nested
+    else if (fs.existsSync(plugin) && fs.statSync(plugin, { throwIfNoEntry: false })?.isFile()) target = plugin
   }
-  const report = runDoctor(opts.dir)
+  const report = runDoctor(target)
   if (opts.json) console.log(JSON.stringify(report, null, 2))
-  else console.log(renderReport(report))
+  else console.log(renderReport(report, { lang }))
   return report.ok ? 0 : 1
 }
 
@@ -566,8 +689,8 @@ function run(argv, usage) {
  * 退出码：全部通过 0，任一项失败 1，用法错误 2。
  * opts.usage 只换掉用法说明那几行（统一入口 then-later doctor 用）；不传就是 tools/doctor.mjs 那一份，逐字不变。
  */
-export function main(argv, { usage = USAGE } = {}) {
-  const code = run(argv, usage)
+export function main(argv, options = {}) {
+  const code = run(argv, options)
   process.exitCode = code
   return code
 }

@@ -18,7 +18,7 @@ const MADE = '// 旧包名留的一层壳，由 tools/old-packages.mjs 生成。
 const BIN = '#!/usr/bin/env node\n' + MADE
 
 // 旧包里的文件名都跟 0.47.0 的一样：有人按路径引、按路径跑
-const oldPath = (file) => file.replace('bin/serve.mjs', 'bin/whale-memory-serve.mjs')
+const oldPath = (file) => file.replaceAll('bin/serve.', 'bin/whale-memory-serve.')
 
 async function core() {
   const pkg = JSON.parse(read('packages/core/package.json'))

@@ -214,7 +214,10 @@ function main() {
   })
 
   run('5. 从备份恢复（已撤回的不复活）', () => {
-    const restored = archive.importArchive(backupInfo.dir, mem, { force: true })
+    // 备份之后又写过两行，直接覆盖会拦；演练就是要回到备份那一刻，明说不要新写的
+    const blocked = (() => { try { archive.importArchive(backupInfo.dir, mem, { force: true }); return '' } catch (e) { return e.code } })()
+    if (blocked !== 'IMPORT_WOULD_LOSE') throw new Error('现库比备份新，覆盖前没拦下来：' + (blocked || '直接盖了'))
+    const restored = archive.importArchive(backupInfo.dir, mem, { force: true, dropNewer: true })
     if (!restored.ok) throw new Error('恢复失败：' + JSON.stringify(restored))
     if (restored.skippedTombstoned !== 1) throw new Error('恢复时剔掉的已撤回记录数不对：' + restored.skippedTombstoned)
     const rows = loadAll(mem, FULL_VIEW)

@@ -132,3 +132,17 @@ test('节选从 80 起，刚好等长不标节选，封存行和全量开关都�
   assert.throws(() => render(sealed), /cannot be excerpted/)
   assert.throws(() => exp.renderTwoPart(entry, { includeSealed: true, excerpt }), /cannot be excerpted/)
 })
+
+test('没有写当时想法时，宿主可能拿到 undefined 或 null', t => {
+  const dir = memory(t, [undefined, null].map((thought, i) => ({ ...row('x' + i, '云帆'), then: { text: '云帆', thought } })))
+  assert.deepEqual(exp.recallForContext(dir, '云帆', { max: 2 }).map(r => r.thought), [undefined, null])
+  assert.match(fs.readFileSync(new URL('../packages/core/lib/self-experience.d.ts', import.meta.url), 'utf8'), /thought: string \| null \| undefined/)
+})
+
+test('从事件合入的后记带经历 id', t => {
+  const dir = memory(t, [row('x', '云帆')])
+  exp.reviseExperience(dir, { id: 'x', thought: '靠岸' })
+  assert.equal(exp.currentView(dir, 'x').later[0].id, 'x')
+  const types = fs.readFileSync(new URL('../packages/core/lib/self-experience.d.ts', import.meta.url), 'utf8')
+  assert.match(types, /interface LaterEntry \{[^}]*id\?: string/)
+})

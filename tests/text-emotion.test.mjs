@@ -326,3 +326,74 @@ test('blockedCorrect is distinct from blockedWrong under the frozen rubric', () 
   assert.equal(s.blockedCorrect, 1); assert.equal(s.blockedWrong, 0)
   assert.equal(s.blockedProposals, s.blockedCorrect + s.blockedWrong)
 })
+
+test('模型返回的数组空位不能写坏日志', async t => {
+  const x = setup(t)
+  const a = answer(x.input)
+  a.interpretations.length = 2
+  await assert.rejects(x.run(x.input, a), /Invalid appraisal list/)
+  assert.equal(x.view().events, 0)
+})
+
+test('空白范围字段在写入和投影时按同一规则去掉首尾空白', async t => {
+  const x = setup(t)
+  const input = { ...x.input, personId: '  __proto__  ' }
+  assert.equal((await x.run(input)).status, 'recorded')
+  assert.equal(projectEmotion(x.dir, input).events, 1)
+  assert.equal(x.view().events, 0)
+})
+
+test('日志中同一范围的消息号重复时停止回放', async t => {
+  const x = setup(t)
+  await x.run(x.input, answer(x.input, 'support', 'care'))
+  const row = JSON.parse(fs.readFileSync(x.file, 'utf8'))
+  fs.appendFileSync(x.file, JSON.stringify({ ...row, id: 'copy', rootId: 'copy' }) + '\n')
+  assert.throws(() => x.view(), /Duplicate turn/)
+})
+
+test('空澄清目标不能悄悄变成独立事件', async t => {
+  const x = setup(t)
+  for (const supersedes of ['', false, 0]) {
+    await assert.rejects(x.run(x.input, answer(x.input), { supersedes }), /Invalid/)
+  }
+  assert.equal(x.view().events, 0)
+})
+
+test('无效结算政策不能当成缺字段的历史记录', async t => {
+  const x = setup(t)
+  await x.run()
+  const row = JSON.parse(fs.readFileSync(x.file, 'utf8'))
+  for (const settlementPolicy of ['', false, null, 'unknown']) {
+    fs.writeFileSync(x.file, JSON.stringify({ ...row, settlementPolicy }))
+    assert.throws(() => x.view(), /settlement policy/)
+  }
+})
+
+test('材料范围和本轮有同样的首尾空白时保留证据', () => {
+  const input = context('这次', ['上次'], [['concern', '在意']])
+  for (const row of [input, ...input.history, ...input.memories]) row.scope = ' 交谈 '
+  input.history.push({ ...input.history[0], id: 'other', scope: '另一处' })
+  assert.deepEqual(prepareContext(input).sources.map(s => s.text), ['这次', '上次', '在意'])
+})
+
+function checkFailedSampling(t, entry, count, report) {
+  const dir = tmpDir('provider-errors-')
+  t.after(() => safeRemove(dir))
+  const provider = path.join(dir, 'offline.mjs')
+  fs.writeFileSync(provider, 'export function generate() { throw Error("offline") }')
+  const output = path.join(dir, 'result')
+  const script = fileURLToPath(new URL(`../examples/${entry}.mjs`, import.meta.url))
+  assert.throws(() => execFileSync(process.execPath, [script, '--provider', provider, '--out', output], { stdio: 'pipe' }), { status: 1 })
+  assert.equal(JSON.parse(fs.readFileSync(path.join(output, report))).results.length, count)
+}
+test('文字情感采样全部失败时保留报告并返回非零状态', t => checkFailedSampling(t, 'text-emotion/evaluate', 36, ''))
+test('对话节奏采样全部失败时保留报告并返回非零状态', t => checkFailedSampling(t, 'conversation-rhythm/run', 40, 'report.json'))
+
+test('自带的文字情感适配器没配钥匙时直接提示，不占用报告路径', t => {
+  const output = path.join(setup(t).dir, 'report.json')
+  const script = fileURLToPath(new URL('../examples/text-emotion/evaluate.mjs', import.meta.url))
+  const provider = path.join(path.dirname(script), 'provider.example.mjs')
+  const env = { ...process.env, EMOTION_API_KEY: '', EMOTION_API_URL: 'http://127.0.0.1', EMOTION_MODEL: 'pretend' }
+  assert.throws(() => execFileSync(process.execPath, [script, '--provider', provider, '--out', output], { env, stdio: 'pipe' }), /EMOTION_API_KEY/)
+  assert.equal(fs.existsSync(output), false)
+})

@@ -209,13 +209,15 @@ function makeChat({ baseUrl, apiKey, fetchImpl, callsFile, prices, state, sleep,
   return async function chat(kind, key, body) {
     const text = jsonText(body)
     const inputTokens = estimateTokens(body.messages[0].content.length, charsPerToken)
-    // 发之前按最坏情况（输入按字数估、输出写满 max_tokens）预留额度。已记的 + 在途预留的 + 这一个 超过上限时：
-    // 还有在途请求就等它们回来再算；没有在途的还超，就整批停（一个请求最坏情况就超上限，也停）
-    const reserve = estimateUsd(inputTokens, body.max_tokens, prices)
+    // 平均字数只够做粗估。预留时至少按请求体每个 UTF-8 字节一个 token，输出按写满上限算。
+    const budgetTokens = Math.max(inputTokens, Buffer.byteLength(text))
+    const inputPrice = Math.max(prices.input, prices.cachedInput ?? prices.input)
+    const reserve = (budgetTokens * inputPrice + body.max_tokens * prices.output) / 1e6
+    // 还有在途请求就等它们回来再算；没有在途的还超，就整批停。
     while (maxUsd !== null && state.spent + state.reserved + reserve > maxUsd) {
       if (state.stop) throw new StopRun(state.stop)
       if (state.inflight === 0) {
-        state.stop = `花费到上限 $${maxUsd}（已记 $${fmtUsd(state.spent)}，下一个请求最坏要 $${fmtUsd(reserve)}）`
+        state.stop = `${kind === 'reader' ? '作答' : '判卷'} ${key} 未发送，预计会超过上限 $${maxUsd}（已记 $${fmtUsd(state.spent)}，本次需预留 $${fmtUsd(reserve)}）`
         throw new StopRun(state.stop)
       }
       await new Promise((resolve) => state.waiters.push(resolve))

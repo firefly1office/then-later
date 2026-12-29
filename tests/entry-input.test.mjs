@@ -77,7 +77,7 @@ test('MCP 读工具：字段名拼错、类型不对要报错；醒来那一次�
   seed()
   refused(call('memory_recall', { query: '灯塔', ranker: '' }), /arguments.ranker/)
   refused(call('memory_read', { as_of: '2020-01-01' }), /Unknown field arguments\.as_of（.*可用：.*asOf/)
-  refused(call('memory_recall', { query: '灯塔', limit: '' }), /arguments\.limit must be a number/)
+  refused(call('memory_recall', { query: '灯塔', limit: '' }), /arguments\.limit must be an integer/)
   refused(call('memory_waking', { peek: 'true' }), /arguments\.peek must be a boolean/)
   refused(call('memory_waking', '{"peek":true}'), /arguments must be an object/)
   assert.match(call('memory_waking', { peek: true }).structuredContent.block, /灯是谁点的/, '今天的这一次还在')
@@ -123,17 +123,17 @@ test('MCP 和本机服务用的是同一份核对；工具表里每个字段的�
 // ── 命令行开关 ──────────────────────────────────────────────────────────
 test('CLI：不认识的开关、别的命令的开关、单横线、少了横线、多出来的词，都报错，什么都不做', (t) => {
   const data = tmp(t)
-  const cli = (...args) => { const r = run('memory-cli.mjs', [...args, '--data', data], data); return { code: r.status, json: JSON.parse(r.stdout) } }
+  const cli = (...args) => { const r = run('memory-cli.mjs', [...args, '--data', data, '--lang', 'en'], data); return { code: r.status, json: JSON.parse(r.stdout) } }
   const { id } = cli('write', '--text', '在花园里种了月季').json
   const file = path.join(data, 'plugin-data', 'biomimetic-memory', 'self-experience.jsonl')
   const before = fs.readFileSync(file, 'utf8')
   for (const [args, pattern] of [
-    [['seal', '--id', id, '--dryRun', 'true'], /Unknown option --dryRun for seal\..*--dry-run.*（seal 不认识 --dryRun；可用：--id --note --dry-run --data --lang）/],
+    [['seal', '--id', id, '--dryRun', 'true'], /Unknown option --dryRun for seal.*--id --note --dry-run --data --lang/],
     [['seal', '--id', id, '--dryRun=true'], /--dryRun/],
     // 认得，但不是这个命令的：以为在预览，其实真写了
     [['revise', '--id', id, '--thought', '想', '--dry-run', 'true'], /Unknown option --dry-run for revise/],
     [['read', '--asof', '2020-01-01'], /Unknown option --asof for read.*--as-of/],
-    [['seal', '--id', id, '-dry-run', 'true'], /extra argument.*（多出/],
+    [['seal', '--id', id, '-dry-run', 'true'], /extra argument/],
     [['seal', '--id', id, 'dry-run=true'], /extra argument/],
     [['chapter', 'list', 'extra'], /extra argument/],
     [['write', '--text', '今天', '下雨了'], /extra argument/],
@@ -158,7 +158,7 @@ test('MCP：不认识的开关、单横线、少了横线、写了两次，都�
     const r = run('mcp.mjs', ['--data', data, ...extra], cwd)
     assert.equal(r.status, 2, extra.join(' ') + '：' + r.stderr)
     assert.equal(r.stdout, '')
-    assert.match(r.stderr, /^then-later-mcp: .*（/)
+    assert.match(r.stderr, /^then-later-mcp: .*\p{Script=Han}/u)
   }
   assert.throws(() => parseArgs(['--read-only', 'true']), /Unknown option --read-only（.*--readonly/)
   assert.equal(fs.existsSync(data), false)
@@ -184,11 +184,11 @@ const flagsIn = (text) => [...new Set([...text.matchAll(/--([a-z][a-z-]*)/g)].ma
 test('开关名单、帮助文字、代码里真读的开关，三处一致', (t) => {
   // CLI：每个命令的帮助行。seal 和 unseal 写在同一行
   const usage = JSON.parse(run('memory-cli.mjs', ['--help'], tmp(t)).stdout).usage
-  assert.deepEqual(flagsIn(usage.find((line) => line.startsWith('Global: '))).filter((x) => x !== 'help'), [...CLI_GLOBAL_FLAGS].sort())
+  assert.deepEqual(flagsIn(usage.find((line) => line.startsWith('全局：'))).filter((x) => x !== 'help'), [...CLI_GLOBAL_FLAGS].sort())
   for (const [cmd, flags] of Object.entries(CLI_FLAGS)) {
     const line = usage.find((x) => x.split(' ')[0] === cmd || x.includes(' / ' + cmd + ' '))
     assert.ok(line, '帮助里没有 ' + cmd)
-    assert.deepEqual(flagsIn(line), [...flags].sort(), cmd + ' 的帮助和名单对不上')
+    assert.deepEqual(flagsIn(line), (cmd === 'import' ? ['data', ...flags] : [...flags]).sort(), cmd + ' 的帮助和名单对不上')
   }
   // CLI：分支里 arg('x')、limitArg('x') 读到的
   const source = fs.readFileSync(bin('memory-cli.mjs'), 'utf8')
@@ -251,7 +251,7 @@ test('CLI：开关冲突、布尔值写错时不删、不封、不写；相同�
   ]) {
     const r = cli(...args)
     assert.equal(r.status, 1, args[0])
-    assert.match(JSON.parse(r.stdout).error, /（/)
+    assert.match(JSON.parse(r.stdout).error, /\p{Script=Han}/u)
     assert.doesNotMatch(r.stdout, /隐私正文/)
   }
   assert.equal(cli('seal', '--id', id, '--dry-run', '--dry-run=true').status, 0)

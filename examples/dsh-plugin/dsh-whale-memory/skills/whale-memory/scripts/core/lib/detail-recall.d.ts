@@ -13,3 +13,9 @@ export interface DetailResult {
   candidates: Array<{ id: string; day: string; match: 'phrase' | 'terms'; evidence: DetailEvidence[] }>
 }
 export function recallDetail(dir: string, query: string, opts?: { asOf?: AsOf; context?: string | null }): DetailResult
+
+import type { ReadFields } from './read-fields.js'
+export type ReadDetailEvidence = ReadFields<DetailEvidence, 'at'>
+export type ReadDetailResult = Omit<DetailResult, 'candidates'> & {
+  candidates: Array<ReadFields<Omit<DetailResult['candidates'][number], 'evidence'>, 'day'> & { evidence: ReadDetailEvidence[] }>
+}

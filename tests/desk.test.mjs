@@ -11,6 +11,125 @@ const desk = fileURLToPath(new URL('../packages/desk/', import.meta.url))
 const [major, minor] = process.versions.node.split('.').map(Number)
 const deskTest = major > 22 || (major === 22 && minor >= 13) ? test : test.skip
 
+test('重装保留两种写法指定的书桌目录', () => {
+  const src = fs.readFileSync(path.join(desk, 'setup/setup.mjs'), 'utf8')
+  const desired = new Function('path', 'entry', 'defaultData', 'WIN',
+    src.slice(src.indexOf('const samePath'), src.indexOf('const sameLaunch')) + 'return desired')(path, 'desk.mjs', 'default', true)
+  for (const args of [['--data=我的 稿'], ['--data', '我的 稿']]) {
+    assert.deepEqual(desired({ args: ['desk.mjs', ...args] }).args, ['desk.mjs', '--data', '我的 稿'])
+  }
+})
+
+deskTest('写作中时钟倒退，未决时核验不报匹配', async (t) => {
+  const { fixture, invoke } = await reservation(t, true)
+  const { admin, env } = fixture
+  assert.ok((await invoke('workspace_list', {})).ok)
+  env.scheduler.now = () => Date.now() - 10_000
+  env.scheduler.tick()
+  for (let n = 0; n < 40 && !admin.plan().writerExited; n++) await sleep(100)
+  assert.equal(admin.plan().state, 'unresolved')
+  assert.equal((await admin.verify()).verdict, 'indeterminate')
+})
+
+deskTest('作品库读不了时不留下无人收尾的回合', async (t) => {
+  const { fixture, invoke } = await reservation(t, true)
+  const file = path.join(fixture.env.cfg.root, 'desk.sqlite')
+  fs.renameSync(file, file + '.offline')
+  assert.equal((await invoke('workspace_list', {})).code, 'storage_error')
+  fs.renameSync(file + '.offline', file)
+  assert.equal(fixture.admin.plan().state, 'closed')
+  assert.equal(fixture.admin.plan().canSchedule, true)
+})
+
+test('两种语言都说明撤回和清空后仍能读旧稿', () => {
+  for (const file of ['README.md', 'README.en.md', 'mcp-zh.md', 'mcp.md']) {
+    const doc = fs.readFileSync(path.join(desk, file), 'utf8')
+    assert.match(doc, /清空正文.*撤回.*旧版.*可读|clearing the text.*withdrawing.*earlier versions.*readable/i, file)
+  }
+})
+
+test('接入说明区分 JSON 备份和命令行登记', () => {
+  for (const file of ['mcp-zh.md', 'mcp.md', 'setup/先看我-README.txt', 'setup/setup.mjs']) {
+    const doc = fs.readFileSync(path.join(desk, file), 'utf8')
+    assert.match(doc, /JSON.*备份|back(?:s|ed)? up.*JSON/i, file)
+    assert.match(doc, /命令行.*不.*备份|without making its own backup|no backup for CLI/i, file)
+  }
+})
+
+test('MCP 源码说明里的仓库和根包名与当前仓库一致', () => {
+  const { name } = JSON.parse(fs.readFileSync(path.join(desk, '../../package.json')))
+  for (const file of ['mcp-zh.md', 'mcp.md']) {
+    const doc = fs.readFileSync(path.join(desk, file), 'utf8')
+    assert.ok(doc.includes('github.com/firefly1office/' + name + '.git'))
+    assert.ok(doc.includes('node ' + name + '/packages/desk/mcp.mjs'))
+    assert.ok(!doc.includes('whale-memory-core'))
+  }
+})
+
+test('MCP 两份说明都交代重启后的重试和核验边界', () => {
+  for (const file of ['mcp-zh.md', 'mcp.md']) {
+    const doc = fs.readFileSync(path.join(desk, file), 'utf8')
+    assert.match(doc, /operation_conflict/)
+    assert.match(doc, /no_writer/)
+    assert.match(doc, /不要把数据目录放在程序安装目录里|outside the installation directory/i)
+  }
+})
+
+deskTest('写满一千版提示容量，旧稿仍可读', async (t) => {
+  const { fixture, invoke } = await reservation(t, true)
+  const { vault } = await import('../packages/desk/api.mjs')
+  const db = vault(fixture.env.cfg), itemId = 'it_0123456789abcdef'
+  db.access(db.switchAccess(true), 'stage', ({ state }) => {
+    const versions = Array.from({ length: 1000 }, (_, i) => ({ revision: i + 1, text: String(i), operationId: 'seed-000' + i }))
+    state.items[itemId] = { title: '', version: 1000, status: 'active', seq: state.nextSeq++, versions }
+    return { dirty: true, result: {} }
+  })
+  db.switchAccess(false)
+  await invoke('workspace_read', { itemId })
+  const args = { itemId, baseVersion: 1000, baseRevision: 1000, operationId: 'save-1001', text: 'new' }
+  assert.equal((await invoke('workspace_save', args)).code, 'capacity_exceeded')
+  assert.equal((await invoke('workspace_read', { itemId })).text, '999')
+})
+
+deskTest('读完就用完轮次，没发给模型的稿子不算交付', async (t) => {
+  const { createEnvironment, seedItems, runOpportunity, classify } = await import('../packages/desk/api.mjs')
+  const env = createEnvironment()
+  t.after(() => env.close())
+  await seedItems(env, [{ title: '', text: '虚构' }])
+  const script = [{ id: 'l', action: 'workspace_list' }, { id: 'r', action: 'workspace_read', args: { handle: 'h1_1' } }, { id: 'n', action: 'noop' }]
+  for (const maxRounds of [2, 3]) {
+    const grantRef = env.issueGrant({ budget: { maxRounds, maxActions: 8, maxWallMs: 60000 } })
+    const window = { from: env.now() + 100, until: env.now() + 60100 }
+    const { run, before } = await runOpportunity(env, { grantRef, window, script })
+    assert.equal(classify(script, run.effects, before, run.end).perEffect[1].label, maxRounds === 2 ? 'read_not_delivered' : 'retrieved')
+  }
+})
+
+deskTest('核验缺少写前快照，不能把未知当成空桌', async (t) => {
+  const { createEnvironment, verifySealed, snapshotState } = await import('../packages/desk/api.mjs')
+  const env = createEnvironment()
+  t.after(() => env.close())
+  const { cfg } = env
+  const input = { paths: cfg, keyBase64: cfg.key.toString('base64'), scope: cfg.scope, operations: [] }
+  assert.equal(verifySealed(input).verdict, 'indeterminate')
+  assert.equal(verifySealed({ ...input, before: snapshotState(env) }).verdict, 'match')
+})
+
+test('重装保留手改的接入示例并备份旧文件', (t) => {
+  const appDir = tmpDir('desk-config-')
+  t.after(() => safeRemove(appDir))
+  const file = path.join(appDir, 'mcp-config.json')
+  const old = '{"mcpServers":{"other":{"command":"example"}}}'
+  fs.writeFileSync(file, old)
+  const src = fs.readFileSync(path.join(desk, 'setup/setup.mjs'), 'utf8')
+  const helpers = src.slice(src.indexOf('function stamp()'), src.indexOf('// ---------- CLI clients'))
+  const snippet = src.slice(src.indexOf('const snippetFile ='), src.indexOf('const registered ='))
+  const vars = "const NAME = 'whale-desk', entry = 'desk.mjs', defaultData = 'data', WIN = false, BOM = '\\ufeff', ok = () => {}"
+  new Function('fs', 'path', 'appDir', [vars, helpers, snippet].join('\n'))(fs, path, appDir)
+  assert.equal(JSON.parse(fs.readFileSync(file)).mcpServers.other.command, 'example')
+  assert.equal(fs.readFileSync(path.join(appDir, fs.readdirSync(appDir).find(n => n.includes('.bak-'))), 'utf8'), old)
+})
+
 async function reservation(t, offered) {
   const { createHostEnvironment, createInteractiveFixture } = await import('../packages/desk/api.mjs')
   const base = tmpDir('whale-grant-')
@@ -168,4 +287,16 @@ deskTest('没有写者时核验也返回 Promise，宿主声明保留核验和�
   const types = fs.readFileSync(path.join(desk, 'index.d.ts'), 'utf8')
   assert.match(types, /verify\(\): Promise<VerificationResult>/)
   assert.match(types, /readClosedVault\(.*\): \{ value: .*epoch: string; stamp: string \}/)
+})
+
+deskTest('声明要求调度器的目录、授权表和签发方', async () => {
+  const { Scheduler, createScheduler } = await import('../packages/desk/api.mjs')
+  for (const make of [opts => new Scheduler(opts), createScheduler]) assert.throws(() => make({}), /dir required/)
+  assert.equal(fs.readFileSync(path.join(desk, 'index.d.ts'), 'utf8').match(/options: SchedulerOptions/g)?.length, 2)
+})
+
+deskTest('声明要求私有书桌提供授权判断', async () => {
+  const { privateDesk } = await import('../packages/desk/api.mjs')
+  assert.throws(() => privateDesk({}), /authorize required/)
+  assert.match(fs.readFileSync(path.join(desk, 'index.d.ts'), 'utf8'), /privateDesk\([^)]*authorize:/)
 })

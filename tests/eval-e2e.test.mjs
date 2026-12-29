@@ -545,3 +545,39 @@ test('400 只记在那一题、别的题照跑；401 整批停，停的原因和
     if (fs.existsSync(p)) assert.doesNotMatch(fs.readFileSync(p, 'utf8'), /test-ke/)
   }
 })
+
+test('--max-usd 在作答前按输入字节预留，不能先超支再停', async (t) => {
+  const { dir, mat, lme } = await bm25Setup(t, 'whale-e2e-bytes-')
+  const out = path.join(dir, 'run')
+  const logs = []
+  let sent = 0
+  const fetchImpl = async (_, { body }) => {
+    sent++
+    const prompt_tokens = Buffer.byteLength(JSON.parse(body).messages[0].content)
+    return Response.json({ choices: [{ message: { content: 'green' } }], usage: { prompt_tokens, completion_tokens: 1 } })
+  }
+  const code = await main(['run', '--dataset=longmemeval', `--data=${lme}`, `--materials=${mat}`, `--out=${out}`, '--name=cap',
+    '--repeat=1', '--concurrency=1', '--price-input=1000', '--price-output=0', '--max-usd=0.8'],
+  envFor('http://127.0.0.1:9/v1'), { fetchImpl, log: s => logs.push(s) })
+  const progress = JSON.parse(fs.readFileSync(path.join(out, 'progress.json')))
+  assert.equal(progress.spentUsdTotal, 0)
+  assert.equal(sent, 0)
+  assert.equal(code, 3)
+  assert.match(progress.stopReason, /作答.*inv-lamp.*已记 \$0\.0000/)
+  assert.ok(logs.some(s => s.includes(progress.stopReason)))
+})
+
+test('--max-usd 续跑判卷时，已花的费用和较高的缓存单价也算在内', async (t) => {
+  const { dir, mat, questions } = await bm25Setup(t, 'whale-e2e-judge-')
+  const fake = await fakeModel(t)
+  const opts = { dataset: 'longmemeval', out: path.join(dir, 'run'), name: 'cap', repeat: 1, materialsFile: mat,
+    questions, answerModel: 'a', judgeModel: 'j', baseUrl: fake.baseUrl, apiKey: 'test-key-not-real',
+    concurrency: 1, retries: 0, log: quiet, prices: { input: 0, output: 1e5 }, maxUsd: 100 }
+  const first = await runQa({ ...opts, answerOnly: true })
+  assert.equal(first.progress.spentUsdTotal, 1.5)
+  const next = await runQa({ ...opts, prices: { ...opts.prices, cachedInput: 1000 }, maxUsd: 2.5 })
+  assert.equal(next.exitCode, 3)
+  assert.match(next.progress.stopReason, /判卷.*inv-lamp.*已记 \$1\.5000/)
+  assert.equal(fake.requests.length, 3)
+  assert.equal(next.progress.spentUsdThisRun, 0)
+})

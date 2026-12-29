@@ -8,7 +8,8 @@ export function budgetCases({ rounds = 24, hard = false } = {}) {
   const en = ['cat', 'dog', 'lighthouse', 'Book', 'rain', "needn't", 'coffee', 'train', 'bread', 'key', 'kite', 'café']
   const filler = (n) => {
     let s = ''
-    while ([...s].length < n) s += rnd() < 0.5 ? '的了在是我你他'[Math.floor(rnd() * 7)] : ' lorem ipsum '
+    // 填料只有这些单个 UTF-16 码元的字，直接读长度，不在每次追加前展开整串。
+    while (s.length < n) s += rnd() < 0.5 ? '的了在是我你他'[Math.floor(rnd() * 7)] : ' lorem ipsum '
     return s
   }
   const text = () => {

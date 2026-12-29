@@ -31,10 +31,30 @@ export interface ArchiveManifestMismatch extends Error {
   unlisted: string[]
 }
 
+export interface ImportWouldLose extends Error {
+  code: 'IMPORT_WOULD_LOSE'
+  count: number
+  /** 最近一天 YYYY-MM-DD，没有可辨认的日期时为空串 */
+  newest: string
+}
+
 export interface ImportReceipt {
   ok: true
   files: number
   restoreTo: string
+  into?: string
+  skippedTombstoned: number
+  skippedOrphanEvents: number
+  purged: Record<string, number>
+  removedIds: string[]
+  recovered: boolean
+  recoveredFrom: string
+  keptSealed?: number
+  dropped?: number
+  /** 另存时：现库里有、这份里没有的条数 */
+  onlyInCurrent?: number
+  newest?: string
+  note?: string
   /** 目标目录里原有的数据挪到了哪；原来没有就是空串 */
   backup: string
   counts: { experiences: number }
@@ -54,11 +74,16 @@ export interface ImportReceipt {
  * 只有清单自己对不上、列着的文件都没坏时，抛的是 ArchiveManifestMismatch。
  */
 export function verifyArchive(fromDir: string): ArchiveManifest
+type ImportOptions = { into?: string; force?: boolean; dropNewer?: boolean; allowRestoringWithdrawnOrSealed?: boolean; /** 回执里 note、warning 用哪种语言；不传就中英都写 */ lang?: 'zh' | 'en' }
+
 /**
+ * into 恢复到不存在的新文件夹，memDir 是只读的现有记忆目录，用于合并撤回和封存。没有现库可以传空串、null 或 undefined。
+ * force 覆盖会丢记录时抛 ImportWouldLose，只有 dropNewer 为 true 才继续。
  * 先校验并暂存完整副本，再替换；force 保留旧目录备份，替换报错时尝试还原。源与目标不得互相包含。
  * 只有清单自己对不上、列着的文件都没坏的包，也要给 force 才收，回执带 manifestMismatch 和 warning。
  */
-export function importArchive(fromDir: string, memDir: string, opts?: { force?: boolean; allowRestoringWithdrawnOrSealed?: boolean }): ImportReceipt
+export function importArchive(fromDir: string, memDir: string | null | undefined, opts: ImportOptions & { into: string }): ImportReceipt
+export function importArchive(fromDir: string, memDir: string, opts?: ImportOptions): ImportReceipt
 
 /** 这个目录是备份包、或者在备份包里头：返回包的目录和清单的文件名；不是就返回 null。会写目录的命令动手前先问。目录不在就抛错 */
 export function packageAround(dir: string): { root: string; manifestName: string } | null
@@ -84,3 +109,6 @@ export interface ImportRecovery {
 
 /** 恢复被打断的导入（断电/崩溃后调用）：能自动恢复就恢复，不能就保留日志和产物等人工处理 */
 export function recoverImport(memDir: string): ImportRecovery
+
+type ImportHook = null | ((target: string, stage: string) => void)
+export const internals: { beforeInstall: ImportHook; beforeRename: ImportHook }

@@ -50,3 +50,7 @@ export { renderHitsForContext } from './lib/context-budget.js'
 export { recallWithCandidates } from './lib/recall-candidates.js'
 export { searchMemory } from './lib/memory-search.js'
 export { refreshVectors } from './lib/refresh-vectors.js'
+
+export type { ReadDetailResult, ReadDetailEvidence } from './lib/detail-recall.js'
+export type { ReadRecallTrace, ReadRecallExplanation } from './lib/recall-explain.js'
+export type { ReadRecallCandidate, ReadRecallCandidates } from './lib/recall-candidates.js'

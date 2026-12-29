@@ -26,7 +26,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { withFileLock, withWriteLock, writeFileAtomic } from './file-lock.js'
-import { readLines } from './jsonl-stream.js'
+import { lineSplitter, readWhole } from './jsonl-stream.js'
 import { syncLog } from './append-line.js'
 import * as tombstones from './tombstones.js'
 import * as audit from './audit.js'
@@ -68,28 +68,23 @@ const LIMIT_REASON = 500
 const coded = (message, code, extra = {}) => Object.assign(new Error(message), { code }, extra)
 
 function readLinesOf(dir, name) {
-  const file = path.join(dir, name)
-  let fd
-  try {
-    fd = fs.openSync(file, 'r')
-  } catch (error) {
-    if (error && error.code === 'ENOENT') return { exists: false, lines: [], bad: 0, size: 0 }
+  let raw
+  try { raw = readWhole(path.join(dir, name)) } catch (error) {
+    if (error && error.code === 'ENOENT') return { exists: false, lines: [], bad: 0, raw: null }
+    if (error && error.code === 'EIO') throw error // 只读到一半：原样抛，里面写着请重试
     throw coded('要擦除的文件读不出来（' + name + '）：' + String(error && error.message ? error.message : error), 'ERASE_UNREADABLE', { cause: error })
   }
-  try {
-    const lines = []
-    let bad = 0
-    const size = fs.fstatSync(fd).size
-    for (const line of readLines(fd)) {
-      if (!line.text.trim()) continue
-      let row
-      try { row = JSON.parse(line.text) } catch { row = undefined; bad += 1 }
-      lines.push({ text: line.text, row })
-    }
-    return { exists: true, lines, bad, size }
-  } finally {
-    fs.closeSync(fd)
-  }
+  const lines = []
+  let bad = 0
+  const split = lineSplitter((text, offset, bytes) => {
+    if (!text.trim()) return
+    let row
+    try { row = JSON.parse(text) } catch { row = undefined; bad += 1 }
+    lines.push({ text, offset, bytes, row })
+  })
+  split.push(raw, 0)
+  split.end()
+  return { exists: true, lines, bad, raw }
 }
 
 // 这一行事件指向了哪些经历 id：只按**这个文件自己的**键表取（联想是 from/to，事实是 expId，其余是 id）
@@ -240,11 +235,11 @@ function leftoverCopies(dir, { stuck = [], unchecked = false } = {}) {
 
 // 改写一个文件（真正的删除动作）。写之前把原来的字节记进 journal：任何一步失败都能原样放回去。
 // 返回删掉的行数；一行都没删就不碰文件。
-function rewriteTracked(dir, name, { lines, size }, keep, journal) {
+function rewriteTracked(dir, name, { lines, raw }, keep, journal) {
   const kept = []
   let removed = 0
   for (const line of lines) {
-    if (keep(line)) kept.push(line.text)
+    if (keep(line)) kept.push(line)
     else removed += 1
   }
   if (!removed) return 0
@@ -252,9 +247,11 @@ function rewriteTracked(dir, name, { lines, size }, keep, journal) {
   // 有行要删，文件一定在：这时读不出来就停，不能当成「原来没有这个文件」，否则放回去的时候会把它删掉
   const before = fs.readFileSync(file)
   const { ino, nlink } = fs.statSync(file, { bigint: true })
-  if (before.length !== size) throw coded(name + ' 在撤回期间被别的进程改动（没拿写锁的旧版本？），停掉写入再撤一次。（the file changed during the erase）', 'CONCURRENT_WRITE')
+  // 要裁哪几段是照先前读到的那份算的。只比大小不够：同步软件换上一份一样长、内容不同的，照原位置裁会裁掉别的行
+  if (!before.equals(raw)) throw coded(name + ' 在撤回期间被别的进程改动（没拿写锁的旧版本？），停掉写入再撤一次。（the file changed during the erase）', 'CONCURRENT_WRITE')
   journal.push({ name, before, ino, nlink })
-  writeFileAtomic(file, kept.length ? kept.join('\n') + '\n' : '')
+  // 解码只用于判断归属。连同行尾原样复制，末行没有换行时 subarray 截到文件末尾。
+  writeFileAtomic(file, Buffer.concat(kept.map(({ offset, bytes }) => before.subarray(offset, offset + bytes + 1))))
   return removed
 }
 
@@ -441,7 +438,8 @@ export function eraseExperience(dir, { id, reason = '', actor = '', now = new Da
     try {
       internals.auditRecord(dir, { actor: actorText, action: 'erase', ids: [key], note: done ? 'erase-resumed' : retired ? 'erase-resurrected' : 'tombstone' })
     } catch (error) {
-      throw coded('记录与墓碑都在，但审计追加失败：' + String(error && error.message ? error.message : error) + '。（audit write failed after erase）', 'ERASE_AUDIT_FAILED', { cause: error, erased: true })
+      throw coded('撤回已生效，记录已删除，墓碑已写入。这次撤回的审计行追加失败，重复撤回不会自动补记，请核对 audit.jsonl 后手动补上。' +
+        'Erase took effect. The record was deleted and the tombstone was written. Appending the withdrawal audit entry failed. Retrying does not backfill it. Check audit.jsonl and add the missing entry manually. ' + String(error?.message || error), 'ERASE_AUDIT_FAILED', { cause: error, erased: true })
     }
     return completed
   }), { missing: nothingHere, interrupted })

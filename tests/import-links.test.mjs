@@ -19,7 +19,7 @@ test('覆盖恢复保留联接，原盘和入口仍是同一份', (t) => {
   const { dir, link, pack } = setup(t)
   fs.symlinkSync(dir, link, 'junction')
   addExperience(dir, { text: '雪桥' })
-  const receipt = importArchive(pack, link, { force: true })
+  const receipt = importArchive(pack, link, { force: true, dropNewer: true })
   assert.ok(fs.lstatSync(link).isSymbolicLink())
   assert.equal(fs.realpathSync(link), fs.realpathSync(dir))
   assert.equal(receipt.restoreTo, link)

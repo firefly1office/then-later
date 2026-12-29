@@ -8,9 +8,10 @@ export interface DualOptions extends LayerOptions {
   deep?: boolean
 }
 /**
- * 两样都没给是 undefined，只给一样、端口不对抛错。signal 中止了，手上的请求就停下；不给也只等 30 秒。
+ * 端口为 0 或 NaN 且无模型时停用。启用须给有效端口和非空模型。signal 中止了，手上的请求就停下；不给也只等 30 秒。
  * 服务回的不是 2xx，抛的错带 status（状态码）和 tooLong（正文里说了字太长）。
  */
+export function localEmbedder(port: 0, model?: '' | undefined): undefined
 export function localEmbedder(port: number, model?: string): ((texts: string[], signal?: AbortSignal) => Promise<number[][]>) | undefined
 export function recallDual(dir: string, query: string, options: DualOptions): Promise<{
   status: 'related' | 'unmatched'

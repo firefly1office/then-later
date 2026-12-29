@@ -1,7 +1,7 @@
 // 身份模块的 IO 边界：逐行读出分类结果，再交给纯函数建表。认领规则只在 identity.js。
 import fs from 'node:fs'
 import path from 'node:path'
-import { readLines } from './jsonl-stream.js'
+import { readLines, readLogText } from './jsonl-stream.js'
 import { buildIdentityTable, classifyRow, classifyTombstone } from './identity.js'
 
 const FILE = 'self-experience.jsonl'
@@ -36,7 +36,7 @@ export function readClassifiedRows(dir) {
 
 export function readClassifiedTombstones(dir) {
   let raw
-  try { raw = fs.readFileSync(path.join(dir, TOMBSTONES), 'utf8') }
+  try { raw = readLogText(path.join(dir, TOMBSTONES)) }
   catch (error) {
     if (error.code === 'ENOENT') return { rows: [], bad: 0 }
     const wrapped = new Error('墓碑文件读不出来：' + String(error?.message || error))

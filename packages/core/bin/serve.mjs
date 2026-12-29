@@ -47,6 +47,7 @@ import { assertSealReadable } from '../lib/visibility.js'
 import { searchError } from '../lib/memory-search.js'
 import { checkArgShape, decodeUtf8, NOT_UTF8, validateArgs } from '../lib/entry-input.js'
 import { envName, readEnv } from '../lib/env.js'
+import { cliLang, cliMessage } from '../lib/cli-language.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const VERSION = (() => { try { return JSON.parse(fs.readFileSync(path.join(HERE, '..', 'package.json'), 'utf8')).version } catch { return '0.0.0' } })()
@@ -286,6 +287,10 @@ export function createApp(cfg, { doctor = null, tools: toolsOverride = null, now
   if (typeof cfg.mem !== 'string' || !cfg.mem) {
     if (typeof cfg.data !== 'string' || !cfg.data) throw new Error('createApp needs cfg.data (the data root) or cfg.mem (the memory directory)（createApp 需要 cfg.data（数据根）或 cfg.mem（记忆目录））')
     cfg = { ...cfg, mem: path.join(cfg.data, 'plugin-data', 'biomimetic-memory') }
+  } else if (typeof cfg.data !== 'string' || !cfg.data) {
+    const mem = path.resolve(cfg.mem)
+    const data = path.dirname(path.dirname(mem))
+    cfg = { ...cfg, data: path.relative(data, mem) === path.join('plugin-data', 'biomimetic-memory') ? data : undefined }
   }
   // 想象抽屉（0.40）第一版不走本机 HTTP：这里按工具名统计调用、记请求日志，等于在数用量；
   // 远程入口也把「谁的一对一」推得更远。不管 cfg 和 toolsOverride 怎么给，都滤掉
@@ -416,6 +421,17 @@ export function createApp(cfg, { doctor = null, tools: toolsOverride = null, now
     // 查询档的整数原来由工具拒绝，沿用它的错误码，不能让旧客户端误判。
     if (problem && tool.name === 'memory_search' && /^arguments[.](limit|maxChars) /.test(problem)) {
       return fail(400, 'rejected', searchError('SEARCH_ARG_INVALID').message)
+    }
+    // 这些数值原本由工具拒绝。校验提前后，仍计入该工具的调用和失败次数。
+    if (problem && /^arguments\.(limit|turn) /.test(problem)) {
+      const field = tool.name === 'memory_attention' ? 'turn' : 'limit'
+      if (['memory_read', 'memory_recall', 'memory_recall_local', 'memory_attention'].includes(tool.name) &&
+          Number.isFinite(args[field])) {
+        const stat = toolStat(tool.name)
+        stat.count += 1
+        stat.errors += 1
+        return fail(400, 'rejected', problem)
+      }
     }
     if (problem) return fail(400, 'invalid_arguments', problem)
     if (Object.prototype.hasOwnProperty.call(args, 'asOf')) {
@@ -619,6 +635,23 @@ export function listen(cfg, deps = {}) {
   })
 }
 
+const USAGE_EN = `then-later-serve ${VERSION} — Local HTTP/JSON server (loopback only, token required)
+
+  --data <data-root>     Contains plugin-data/. Defaults to THEN_LATER_DATA_DIR or ./data.
+  --token-file <file>    Read or create a token outside the data root, or set THEN_LATER_SERVE_TOKEN.
+  --port <port>          Default ${DEFAULT_PORT}. Use 0 for an assigned port. The first JSON line gives the address.
+  --host <address>       127.0.0.1, ::1 or localhost (127.0.0.1).
+  --readonly true        Offer read tools only.
+  --owner true           Enable the local owner's private unsaid drawer.
+  --quiet true           Skip request logs. Server errors still go to stderr.
+  --exit-on-stdin-close true  Finish pending requests and stop at EOF. Requires piped stdin.
+  --similar-check true   Ask before writing a similar recent entry. Off by default.
+  --lang zh|en           Language for help and model text. Defaults to THEN_LATER_LANG or system locale.
+
+Use --name value or --name=value. Unknown, repeated or extra arguments exit with code 2.
+GET /healthz (no token), /v1/info, /v1/tools, /v1/doctor, /v1/metrics
+POST /v1/tools/<name> with JSON arguments.`
+
 export const USAGE = [
   'then-later-serve ' + VERSION + ' —— 本机服务（HTTP/JSON，只听回环地址，必须带令牌）',
   '',
@@ -656,7 +689,7 @@ const stdinIsPipe = () => { try { const s = process.stdin; return s instanceof n
 
 /** 命令行入口：then-later-serve ... / then-later serve ...。返回 listen() 的结果。 */
 export async function main(argv = process.argv.slice(2)) {
-  if (argv.includes('--help') || argv.includes('-h')) { process.stdout.write(USAGE + '\n'); return null }
+  if (argv.includes('--help') || argv.includes('-h')) { process.stdout.write((cliLang(argv) === 'en' ? USAGE_EN : USAGE) + '\n'); return null }
   let cfg
   let token
   try {
@@ -665,7 +698,7 @@ export async function main(argv = process.argv.slice(2)) {
     token = loadToken({ tokenFile: cfg.tokenFile })
   } catch (e) {
     // 参数或令牌不对就别启动：宁可什么都不给，也不能拿错档位悄悄跑起来
-    process.stderr.write('then-later-serve: ' + String(e && e.message ? e.message : e) + '\n')
+    process.stderr.write('then-later-serve: ' + cliMessage(e.message || e, cliLang(argv)) + '\n')
     process.exitCode = 2
     return null
   }

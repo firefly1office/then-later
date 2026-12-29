@@ -258,6 +258,14 @@ test('契约 §2.2-6：宿主写的会话键 chatKey，库读得出、旧格式�
   assert.equal(schema.additionalProperties, false)
 })
 
+test('契约 §2.2-6：来源不给是 own-time，给了就原样存——宿主靠它认是哪边来的，数字 12 和文字 12 不能混成一个', (t) => {
+  const dir = withDir(t)
+  const given = [undefined, null, '', 'chat', 12, '12', { from: 'chat' }]
+  const got = given.map((source) => addExperience(dir, { text: '来源', source }).source)
+  assert.deepEqual(got, ['own-time', ...given.slice(1)])
+  assert.deepEqual(loadAll(dir).map((r) => r.source), got)
+})
+
 test('契约 §2.2-2：at 是写入时刻（ISO 8601），day 是本地日', (t) => {
   const dir = withDir(t)
   const row = addExperience(dir, { text: '时间语义' })

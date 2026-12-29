@@ -1,6 +1,6 @@
 # DSH 适配示例：dsh-whale-memory
 
-一个最小可用的 DSH skill 包，把 `whale-memory` 的命令行交给 DSH 的 agent 调用。
+一个最小可用的 DSH skill 包，把 then-later 的记忆命令行交给 DSH 的 agent 调用。
 
 ## 结构
 
@@ -47,16 +47,16 @@ Windows 上这可能会装成指回克隆仓库的链接。实际入口是：
 $DATA = "$env:LOCALAPPDATA\whale-memory-demo"     # 或者任何你希望长期保留的位置
 ```
 
-之后每条命令都带 `--data "$DATA"`：
+进入上面选定的 `whale-memory/scripts` 目录，再带上 `--data "$DATA"` 运行。
 
 ```sh
 node memory-cli.mjs doctor --data "$DATA"
 ```
 
-也可以设环境变量（不设时 CLI 会退回当前目录下的 `data/`，**自检时不要依赖这个默认值**）：
+也可以设环境变量。CLI 先看 `--data`，再看 `THEN_LATER_DATA_DIR` 或旧名 `WHALE_DATA_DIR`，最后才用当前工作目录下的 `data/`。新旧变量别指向不同目录。
 
 ```powershell
-$env:WHALE_DATA_DIR = $DATA
+$env:THEN_LATER_DATA_DIR = $DATA
 ```
 
 ## 自检
@@ -70,7 +70,7 @@ $CLI = "<你的 DSH skills 目录>\whale-memory\scripts\memory-cli.mjs"
 $CLI = "<宿主项目>\node_modules\dsh-whale-memory\skills\whale-memory\scripts\memory-cli.mjs"
 ```
 
-然后逐条执行（每条都带 `--data`）：
+从步骤 A 或 B 对应的路径选一条给 `$CLI` 赋值，然后逐条执行（每条都带 `--data`）。
 
 ```powershell
 node $CLI doctor --data $DATA
@@ -78,14 +78,14 @@ node $CLI write --text "试一条" --unfinished "想知道明天会不会下雨"
 node $CLI read --limit 1 --data $DATA
 ```
 
-看到 `{"ok": true...}` 就通了。记下 `read` 里的 id，试一次“想通”：
+看到 `"ok": true` 就通了。把下面的 `<id>` 换成 `read` 里 `items[0].id` 的值，试一次“想通”。
 
 ```powershell
 node $CLI unfinished --id <id> --state done --data $DATA
 node $CLI read --limit 1 --data $DATA   # unfinishedState.choice 应为 done
 ```
 
-“第二天第一次醒来”：**当天跑不会有内容**，因为昨天确实没有记录。
+在新库里当天预览，也会看到今天的日期和昨天没有记录的提示。
 
 ```powershell
 node $CLI waking --chat "local:owner" --peek true --data $DATA
@@ -99,7 +99,7 @@ node $CLI waking --chat "local:owner" --peek true --data $DATA
 git -C "<仓库克隆>" status --ignored --short
 ```
 
-不应该出现 `examples/dsh-plugin/dsh-whale-memory/skills/whale-memory/scripts/data/`。如果出现，说明某条命令漏了 `--data`，把那个目录删掉，按上面的命令重来。
+留意运行命令时所在目录下的 `data/`，不只看 `scripts/data/`。如果有，先核对来源并备份，确认是否误写，再调整 `--data`。不要直接删。
 
 ## 它不会自动做的事
 

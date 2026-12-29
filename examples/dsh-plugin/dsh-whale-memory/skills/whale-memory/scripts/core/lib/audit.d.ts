@@ -47,9 +47,9 @@ export function verifyChain(dir: string, opts?: { expectHead?: string | null }):
 /** 现在的链尾：最后一个上链行的封印（没有就是 GENESIS）。抄到别处，以后拿来验 */
 export function chainHead(dir: string): string
 /** 读一条并留 read 审计（找不到也留；返回 null） */
-export function readRecord(dir: string, id: string, opts?: { actor: string; note?: string; backend?: StorageBackendName; asOf?: AsOf; includeSealed?: boolean; reason?: string }): Experience | null
+export function readRecord(dir: string, id: string, opts: { actor: string; note?: string; backend?: StorageBackendName; asOf?: AsOf; includeSealed?: boolean; reason?: string }): Experience | null
 /** 召回一次并留 recall 审计（只留查询哈希 + 命中 id） */
-export function recall(dir: string, query: string, opts?: {
+export function recall(dir: string, query: string, opts: {
   actor: string
   note?: string
   limit?: number
@@ -64,4 +64,4 @@ export function recall(dir: string, query: string, opts?: {
 }): Experience[]
 export function noteRead(dir: string, opts: { actor: string; ids?: string[]; note?: string }): AuditRow
 export function noteRecall(dir: string, opts: { actor: string; ids?: string[]; query?: string; note?: string }): AuditRow
-export const internals: { FILE: string }
+export const internals: { FILE: string; HASH_RE: RegExp }

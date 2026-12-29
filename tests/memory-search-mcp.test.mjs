@@ -20,7 +20,7 @@ const codeOf = (fn) => { try { fn(); return 'no error' } catch (e) { return e.co
 const EXPECTED_SCHEMA = {
   type: 'object',
   properties: {
-    query: { type: 'string', description: '想查什么，一句话' },
+    query: { type: 'string', description: '想查什么，最多 500 字' },
     limit: { type: 'integer', minimum: 1, maximum: 20, description: '最多给几组，默认 10' },
     maxChars: { type: 'integer', minimum: 2000, maximum: 64000, description: '交回的文字最多多少字，默认中文 16000、英文 32000，最多 64000' },
     asOf: { type: 'string', description: '可选：翻回那天的自己，比如 2026-11-15（只看那天及以前写下的、想过的）' }

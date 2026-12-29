@@ -6,6 +6,7 @@ export interface Quote {
 }
 
 export interface LaterEntry {
+  id?: string
   at: string
   day?: string
   thought: string
@@ -43,7 +44,7 @@ export interface Experience {
     text: string
     scene?: string
     feeling?: string[]
-    thought?: string
+    thought?: string | null
     unfinished?: string
     quote?: Quote | null
     state?: Record<string, unknown> | null
@@ -74,6 +75,11 @@ export interface Experience {
   chapters?: Array<{ id: string; name: string }>
   recalls?: number
   lastRecalledAt?: string
+  hybridScore?: number
+  hybridCover?: number
+  embedScore?: number
+  embedCover?: number
+  embedKind?: string
   matchedIn?: Array<'then' | 'quote' | 'later'>
   /** 支持这次检索命中的可见原文。具体属性由 detail 单独核对。 */
   hybridMatch?: 'passage' | 'verified' | 'semantic'
@@ -102,6 +108,7 @@ export interface Experience {
   }
   /** 0.10.0 之前的旧 id（只在唯一对应时出现）；用它也能 revise / currentView */
   formerId?: string
+  duplicateOf?: string
   status?: string
   legacy?: boolean
 }
@@ -150,21 +157,23 @@ export interface WriteOptions {
   backend?: StorageBackendName
 }
 
+/** 除了 text 和 source，给 null 都当没给 */
 export function addExperience(dir: string, opts: {
   text: string
-  scene?: string
+  scene?: string | null
   /** 数组，或逗号分隔的字符串（, ， 、）；去空白、去重 */
-  feeling?: string[] | string
-  thought?: string
-  unfinished?: string
+  feeling?: string[] | string | null
+  thought?: string | null
+  unfinished?: string | null
   /** 直接给一段字等于 { text } */
   quote?: Quote | string | null
-  weight?: Weight
-  kind?: string
+  weight?: Weight | null
+  kind?: string | null
   state?: Record<string, unknown> | null
+  /** 从哪儿来的，不给就是 own-time。给什么存什么 */
   source?: string
   /** 出处：数组，或逗号分隔的字符串；引用不存在的经历会抛错，整条不写 */
-  refs?: string[] | string
+  refs?: string[] | string | null
 }, writeOpts?: WriteOptions): Experience & { /** JSONL 已写成、库没写上（③ 3.1） */ storeStale?: true }
 
 /** 最近记过的相近一条（只给没封存的；正文只给开头一段） */
@@ -234,6 +243,9 @@ export function recall(dir: string, query: string, opts?: {
    * verified 为实验模式，仅查未封存的原文，不能与 graphExpand 或 includeSealed 同用。
    * hybrid 和 verified 下 mode / minOverlap / minRatio / gate 都不参与，空查询返回空。 */
   ranker?: 'literal' | 'hybrid' | 'verified' | 'embed' | null
+  /** 同步向量函数。embed 模式不传时用测试桩，hybrid 不传时跳过语义补查。 */
+  embed?: (text: string) => ArrayLike<number>
+  embedKind?: string
   /** 上一轮查询（字符串或数组），给多轮追问用；字面检索拼到查询前面，混合检索只用它排序 */
   context?: string | string[] | null
   /** 图扩展（1 跳），默认 false：不传时结果与以前逐条相同。打开后只填 limit 剩下的名额，
@@ -287,7 +299,7 @@ export interface RecallContextItem {
   id: string
   day: string
   text: string
-  thought: string
+  thought: string | null | undefined
   weight: Weight
   raw: Experience
 }
@@ -310,3 +322,36 @@ export const internals: {
  * 全量视图里按「那一刻」的口径封存着的条数（翻回那天时不数 afterAsOf 的），不受 from / to / limit 影响；点名读时不给
  */
 export function readTimeline(dir: string, opts?: { from?: string; to?: string; asOf?: AsOf; backend?: StorageBackendName; limit?: number; id?: string; includeSealed?: boolean; reason?: string }): { rows: Experience[]; sealedHidden?: number }
+
+import type { ReadFields } from './read-fields.js'
+
+/** 新写回执保留完整日期。旧行只补 weight 和 later，不补时间或类别。 */
+export type WrittenExperience = ReturnType<typeof addExperience>
+export type ReadLaterEntry = ReadFields<LaterEntry, 'at' | 'day' | 'reason'>
+export type ReadExperienceBrief = ReadFields<Omit<ExperienceBrief, 'laterSince'>, 'day'> & {
+  laterSince?: ReadFields<NonNullable<ExperienceBrief['laterSince']>, 'at' | 'day'>
+}
+export type ReadExperience = ReadFields<Omit<Experience,
+  'later' | 'matchedLater' | 'sealed' | 'unfinishedState' | 'refsInfo' | 'citedBy' | 'links'
+>, 'at' | 'day' | 'kind' | 'formerId'> & {
+  later: ReadLaterEntry[]
+  matchedLater?: ReadLaterEntry[]
+  /** 行内旧标记可能只有 true 或空对象。封存事件重放才会补 note。 */
+  sealed?: true | ReadFields<NonNullable<Experience['sealed']>, 'at' | 'day' | 'note'>
+  unfinishedState?: ReadFields<NonNullable<Experience['unfinishedState']>, 'at' | 'day'>
+  refsInfo?: ReadExperienceBrief[]
+  citedBy?: ReadExperienceBrief[]
+  links?: Array<(ReadExperienceBrief & { reason: string; linkDay?: string | null; sealed?: undefined }) | { id: string; sealed: true }>
+}
+export type ReadRecallContextItem = ReadFields<Omit<RecallContextItem, 'raw'>, 'day'> & { raw: ReadExperience }
+
+/** 有旧数据时可写 const reader: selfExperience.ExperienceReader = selfExperience。 */
+export interface ExperienceReader {
+  loadAll(...args: Parameters<typeof loadAll>): ReadExperience[]
+  currentView(...args: Parameters<typeof currentView>): ReadExperience | null
+  iterate(...args: Parameters<typeof iterate>): AsyncGenerator<ReadExperience, void, unknown>
+  page(...args: Parameters<typeof page>): Promise<Omit<Awaited<ReturnType<typeof page>>, 'rows'> & { rows: ReadExperience[] }>
+  readTimeline(...args: Parameters<typeof readTimeline>): { rows: ReadExperience[]; sealedHidden?: number }
+  recall(...args: Parameters<typeof recall>): ReadExperience[]
+  recallForContext(...args: Parameters<typeof recallForContext>): ReadRecallContextItem[]
+}

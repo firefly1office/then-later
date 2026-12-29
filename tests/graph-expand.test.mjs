@@ -93,6 +93,11 @@ test('邻接表：refs 无向、link 无向、章节成组；封存 / 找不到�
   assert.deepEqual(neighboursOf(graph, 'iso'), [], '孤立的记录没有邻居')
 })
 
+test('单成员章节不把经历自己列为邻居', () => {
+  const graph = buildAdjacency([{ id: 'solo', chapters: [{ id: 'only' }] }])
+  assert.deepEqual(neighboursOf(graph, 'solo'), [])
+})
+
 // ---------------------------------------------------------------- 只补一跳、只填空位
 
 test('1 跳邻居被补进来；2 跳不补；封存不补；via 写清关系', (t) => {

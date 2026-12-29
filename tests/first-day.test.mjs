@@ -33,3 +33,46 @@ test('隔天接着读：第二天宿主自己把昨天递回来，不需要 reca
   const expected = readme.match(/^- 当时没弄完的.+$/m)[0]
   assert.ok(done.stdout.replace(/（\d{4}-\d{2}-\d{2}）/g, '（...）').includes(expected), done.stdout)
 })
+test('第一天启动失败也清掉默认临时库', t => {
+  const dir = tmpDir('first-day-failure-')
+  t.after(() => safeRemove(dir))
+  const run = path.join(dir, 'run.mjs')
+  fs.copyFileSync(path.join(root, 'examples/first-day/run.mjs'), run)
+  const result = spawnSync(process.execPath, [run], { env: { ...process.env, TEMP: dir, TMP: dir, TMPDIR: dir }, encoding: 'utf8' })
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /day\.mjs/)
+  assert.deepEqual(fs.readdirSync(dir), ['run.mjs'])
+})
+test('拷走后打印的后续命令不依赖仓库目录', t => {
+  const dir = tmpDir('first day-')
+  t.after(() => safeRemove(dir))
+  const run = path.join(dir, 'run.mjs')
+  fs.copyFileSync(path.join(root, 'examples/first-day/run.mjs'), run)
+  fs.writeFileSync(path.join(dir, 'day.mjs'), "import fs from 'node:fs'; fs.mkdirSync(process.argv[3].slice(7) + '/plugin-data/biomimetic-memory', { recursive: true })")
+  const r = spawnSync(process.execPath, [run, '--keep', 'true'], { env: { ...process.env, TEMP: dir, TMP: dir, TMPDIR: dir }, encoding: 'utf8' })
+  assert.ok(r.stdout.includes('"' + path.join(fs.realpathSync.native(dir), 'choose.mjs') + '"') && r.stdout.includes('npx --offline then-later read'), r.stdout)
+})
+test('追加后记或选择状态失败时，示例必须报错退出', t => {
+  const dir = tmpDir('day-denied-')
+  t.after(() => safeRemove(dir))
+  const day = path.join(root, 'examples/first-day/day.mjs')
+  const data = '--data=' + dir
+  assert.equal(spawnSync(process.execPath, [day, '--day=1', data]).status, 0)
+  const deny = `import fs from 'node:fs'
+const open = fs.openSync
+fs.openSync = (f, m, ...rest) => { if (m === 'a+' && String(f).endsWith('-events.jsonl')) throw Object.assign(Error(), { code: 'EACCES' }); return open(f, m, ...rest) }`
+  const r = spawnSync(process.execPath, ['--import', 'data:text/javascript,' + encodeURIComponent(deny), day, '--day=2', data], { encoding: 'utf8' })
+  assert.match(r.stderr, /EACCES/)
+  assert.notEqual(r.status, 0)
+  const choose = path.join(root, 'examples/first-day/choose.mjs')
+  const args = ['--import', 'data:text/javascript,' + encodeURIComponent(deny), choose, data, '--state', 'done']
+  const failed = spawnSync(process.execPath, args, { encoding: 'utf8' })
+  assert.notEqual(failed.status, 0)
+  assert.match(failed.stderr, /EACCES/)
+  const vector = path.join(root, 'examples/with-vector/host.mjs')
+  const env = { ...process.env, TEMP: dir, TMP: dir, TMPDIR: dir }
+  const v = spawnSync(process.execPath, ['--import', 'data:text/javascript,' + encodeURIComponent(deny), vector], { env, encoding: 'utf8' })
+  assert.notEqual(v.status, 0)
+  assert.match(v.stderr, /EACCES/)
+  assert.ok(!fs.readdirSync(dir).some(name => name.startsWith('then-later-vector-')))
+})

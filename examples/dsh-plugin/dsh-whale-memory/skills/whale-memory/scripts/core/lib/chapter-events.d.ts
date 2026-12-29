@@ -27,7 +27,7 @@ export interface Chapter {
 }
 
 export function eventsFile(memDir: string): string
-export function readAll(memDir: string): { rows: ChapterEvent[]; bad: number }
+export function readAll(memDir: string, opts?: { strictUtf8?: boolean }): { rows: ChapterEvent[]; bad: number }
 export function chapters(memDir: string, opts?: { until?: number | null }): Chapter[]
 /** 同 chapters，但输入是已经读出的行（不碰文件） */
 export function chapterRows(rows: ChapterEvent[], opts?: { until?: number | null }): Chapter[]
@@ -42,3 +42,19 @@ export function rename(memDir: string, opts: { id: string; name: string }, lockO
 /** to 默认今天；再 close 一次可以改结束日期 */
 export function close(memDir: string, opts: { id: string; to?: string }, lockOpts?: Record<string, unknown>): { ok: true; noop: false; id: string; at: string; to: string } | { ok: true; noop: true }
 export const internals: { FILE: string }
+
+import type { ReadFields } from './read-fields.js'
+
+/** 新写的行用 ChapterEvent，读含旧记录的日志用 ChapterEventReader。 */
+export type ReadChapterEvent = ReadFields<ChapterEvent, 'at' | 'day' | 'name' | 'from' | 'to' | 'note'>
+/** 旧 open 只校验 id 和 action。缺日期的多行排序还可能抛 TypeError。 */
+export type ReadChapter = ReadFields<Omit<Chapter, 'names'>, 'openedAt' | 'name' | 'from' | 'to'> & {
+  names: Array<string | null | undefined>
+}
+
+export interface ChapterEventReader {
+  readAll(...args: Parameters<typeof readAll>): { rows: ReadChapterEvent[]; bad: number }
+  chapters(...args: Parameters<typeof chapters>): ReadChapter[]
+  chapterRows(rows: ReadChapterEvent[], opts?: Parameters<typeof chapterRows>[1]): ReadChapter[]
+  chaptersOn(list: ReadChapter[], day: string): ReadChapter[]
+}

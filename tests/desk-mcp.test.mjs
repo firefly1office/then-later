@@ -103,6 +103,113 @@ deskTest('搬家后保留指针并提示原位置，不泄露路径', async (t) 
   assert.deepEqual(fs.readFileSync(path.join(moved, 'current.json')), before)
 })
 
+deskTest('损坏或未知版本的指针不能被新书桌覆盖', async () => {
+  const { createMcpSession } = await import('../packages/desk/mcp.mjs')
+  const dir = dataDir(), pointer = path.join(dir, 'current.json')
+  fs.mkdirSync(dir)
+  for (const raw of ['{}', '{"version":2,"base":"future"}']) {
+    fs.writeFileSync(pointer, raw)
+    await assert.rejects(createMcpSession(dir).then(s => s.close()))
+    assert.equal(fs.readFileSync(pointer, 'utf8'), raw)
+  }
+})
+
+deskTest('错误参数不能触发进入或被当作空参数', async (t) => {
+  const { call } = await offered(t)
+  for (const [tool, args] of [['workspace_list', []], ['workspace_list', null], ['status', { extra: 1 }],
+    ['noop', { extra: 1 }], ['verify', { extra: 1 }], ['wait', { extra: 1 }], ['wait', { timeoutMs: null }]]) {
+    assert.equal((await call('desk_' + tool, args)).code, 'invalid', tool)
+  }
+  assert.equal((await call('desk_status')).state, 'offered')
+})
+
+deskTest('入口换名失败后停止调度并清理临时指针', async (t) => {
+  const { createMcpSession } = await import('../packages/desk/mcp.mjs')
+  const dir = dataDir(), timer = {}
+  t.mock.method(globalThis, 'setInterval', () => timer)
+  const cleared = t.mock.method(globalThis, 'clearInterval')
+  t.mock.method(fs, 'renameSync', () => { throw Error('busy') })
+  await assert.rejects(createMcpSession(dir), /busy/)
+  assert.ok(cleared.mock.calls.some(c => c.arguments[0] === timer))
+  assert.deepEqual(fs.readdirSync(dir).filter(n => n.endsWith('.tmp')), [])
+})
+
+deskTest('重开时计划缺失不能给撤回过的书桌另发授权', async () => {
+  const { createMcpSession } = await import('../packages/desk/mcp.mjs')
+  const dir = dataDir(), s = await createMcpSession(dir)
+  const { admin, _db } = s.fixture
+  admin.stopGrant(admin.state().planRow.grant_ref)
+  assert.equal(admin.plan().canSchedule, false)
+  _db.exec('DELETE FROM plan')
+  await s.close()
+  await assert.rejects(createMcpSession(dir).then(next => next.close()), /plan/)
+})
+
+deskTest('新预约没进入，核验不能沿用上次的写入', async (t) => {
+  const { call } = await offered(t)
+  assert.ok((await call('desk_workspace_create', { title: '稿', text: '一', operationId: 'create-001' })).ok)
+  await call('desk_time_cancel', { baseVersion: 1, operationId: 'cancel-001' })
+  for (let n = 0; n < 40 && !(await call('desk_status')).writerExited; n++) await sleep(100)
+  assert.equal((await call('desk_verify')).verdict, 'match')
+  const startMs = Date.now() + 5000
+  assert.ok((await call('desk_time_set', { startMs, endMs: startMs + 5000, baseVersion: 2, operationId: 'reserve-002' })).ok)
+  assert.deepEqual(await call('desk_verify'), { verdict: 'indeterminate', reasons: ['no_writer'], operations: 0 })
+})
+
+deskTest('等空档时系统时间倒退也按时返回', async (t) => {
+  const { serve } = await import('../packages/desk/mcp.mjs')
+  const { PassThrough } = await import('node:stream')
+  const input = new PassThrough(), output = new PassThrough()
+  serve({ fixture: { admin: { plan: () => ({ state: 'scheduled' }) } }, otherDesks: [], close() {} }, input, output)
+  let first = true
+  t.mock.method(Date, 'now', () => first ? (first = false, 2000) : 1000)
+  const result = new Promise(resolve => output.once('data', b => resolve(JSON.parse(b).result.structuredContent)))
+  input.end(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'desk_wait', arguments: { timeoutMs: 5 } } }))
+  assert.ok((await Promise.race([result, sleep(500, null, { ref: false })]))?.timeout)
+})
+
+deskTest('原时段记录丢失时不能把未决当成空桌', async () => {
+  const { createMcpSession } = await import('../packages/desk/mcp.mjs')
+  const dir = dataDir(), s = await createMcpSession(dir)
+  const startMs = Date.now() + 10_000
+  assert.ok((await s.invoke('time_set', { startMs, endMs: startMs + 1000, baseVersion: 0, operationId: 'plan-001' })).ok)
+  s.fixture.env.scheduler.db.exec("UPDATE slots SET state='unresolved'")
+  assert.equal(s.fixture.admin.plan().canSchedule, false)
+  s.fixture.env.scheduler.db.exec('DELETE FROM slots')
+  await s.close()
+  await assert.rejects(createMcpSession(dir).then(next => next.close()), /slot/)
+})
+
+deskTest('会让角色进入的列目录和读稿不能标成无副作用', async () => {
+  const { serve } = await import('../packages/desk/mcp.mjs')
+  const { PassThrough } = await import('node:stream')
+  const input = new PassThrough(), output = new PassThrough()
+  serve({ close() {} }, input, output)
+  input.end(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }))
+  const { tools } = JSON.parse((await createInterface({ input: output })[Symbol.asyncIterator]().next()).value).result
+  for (const name of ['desk_workspace_list', 'desk_workspace_read', 'desk_noop', 'desk_status']) {
+    assert.equal(tools.find(t => t.name === name).annotations.readOnlyHint, !name.startsWith('desk_workspace'))
+  }
+})
+
+deskTest('核验文件占用时不把本机路径发给客户端', async () => {
+  const { serve } = await import('../packages/desk/mcp.mjs')
+  const { PassThrough } = await import('node:stream')
+  const input = new PassThrough(), output = new PassThrough()
+  const admin = { async verify() { throw Error('EBUSY private-folder/ops.jsonl') } }
+  serve({ fixture: { admin }, close() {} }, input, output)
+  input.end(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'desk_verify' } }))
+  const { value } = await createInterface({ input: output })[Symbol.asyncIterator]().next()
+  assert.doesNotMatch(value, /private-folder/)
+  assert.equal(JSON.parse(value).result.structuredContent.verdict, 'indeterminate')
+})
+
+deskTest('显式给空数据目录时不打开默认书桌', async (t) => {
+  const { main } = await import('../packages/desk/mcp.mjs')
+  t.mock.method(fs, 'mkdirSync', () => { throw Error('unexpected mkdir') })
+  await assert.rejects(main(['--data=']), /requires a value/)
+})
+
 async function offered(t) {
   const client = connect(t, dataDir())
   assert.ok(await client.init())

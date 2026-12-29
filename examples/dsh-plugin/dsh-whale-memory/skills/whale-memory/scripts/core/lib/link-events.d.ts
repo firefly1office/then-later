@@ -19,4 +19,19 @@ export function linksByExp(memDir: string, opts?: { until?: number | null; inclu
 export function linksRows(rows: LinkEvent[], opts?: { until?: number | null; includeSealed?: boolean }): Map<string, Array<{ other: string; reason: string; at: string; day: string }>>
 /** 一行算不算合格的联想事件（文件与 SQLite 同一条判据） */
 export function isValid(row: unknown): boolean
-export const internals: { FILE: string }
+export const internals: {
+  FILE: string
+  link(dir: string, input: Parameters<typeof link>[1] & { fromKeys?: Iterable<string>; toKeys?: Iterable<string> }, opts?: Record<string, unknown>): { row: LinkEvent | null; noop: boolean }
+}
+
+import type { ReadFields } from './read-fields.js'
+
+/** 新写的行用 LinkEvent，读含旧记录的日志用 LinkEventReader。 */
+export type ReadLinkEvent = ReadFields<LinkEvent, 'at' | 'day'>
+export type ReadLink = Omit<ReadLinkEvent, 'from' | 'to'> & { other: string }
+
+export interface LinkEventReader {
+  readAll(...args: Parameters<typeof readAll>): { rows: ReadLinkEvent[]; bad: number }
+  linksByExp(...args: Parameters<typeof linksByExp>): Map<string, ReadLink[]>
+  linksRows(rows: ReadLinkEvent[], opts?: Parameters<typeof linksRows>[1]): Map<string, ReadLink[]>
+}

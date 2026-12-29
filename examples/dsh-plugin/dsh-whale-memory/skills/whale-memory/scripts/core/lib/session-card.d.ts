@@ -1,4 +1,5 @@
 export interface SessionCardInput {
+  lang?: 'en' | 'zh'
   /** 唯一开关：不传就返回空串（默认关，宿主不用加分支） */
   enabled?: boolean
   /** 她现在的名字（认人用，上限 24 字）；空就不写这一行 */

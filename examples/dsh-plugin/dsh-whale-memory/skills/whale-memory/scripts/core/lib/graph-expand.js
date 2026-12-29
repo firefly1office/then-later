@@ -85,7 +85,9 @@ export function neighboursOf(graph, id) {
   const near = graph && graph.edges ? graph.edges.get(id) : null
   if (near) for (const [other, kinds] of near) for (const kind of kinds) out.push({ id: other, kind })
   for (const chapterId of (graph && graph.rowChapters ? graph.rowChapters.get(id) : null) || []) {
-    for (const other of graph.chapters.get(chapterId) || []) out.push({ id: other, kind: 'chapter' })
+    for (const other of graph.chapters.get(chapterId) || []) {
+      if (other !== id) out.push({ id: other, kind: 'chapter' })
+    }
   }
   return out
 }

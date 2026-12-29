@@ -274,3 +274,11 @@ test('N1：让评测用缓存却没预热全——直接失败退出，不静默
   )
   assert.equal(fs.existsSync(another), false)
 })
+test('embed 对极大和极小的有限非零向量都保留方向和单位长度', async (t) => {
+  for (const value of [1e308, Number.MAX_VALUE, Number.MIN_VALUE]) {
+    const model = await fakeModel(t, { vectorize: () => [value, value] })
+    const { vectors: [v] } = await embed(['synthetic'], { url: model.url, model: DEFAULT_MODEL })
+    assert.ok(Math.abs(Math.hypot(...v) - 1) < 1e-6)
+    assert.ok(v[0] > 0 && v[0] === v[1])
+  }
+})

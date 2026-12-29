@@ -79,7 +79,7 @@ export type EraseResult = EraseReceipt & ({
 export function eraseExperience(dir: string, opts: { id: string; reason: string; actor: string; now?: Date | string }): EraseResult
 export declare const internals: {
   RECORDS: string
-  EVENT_FILES: { name: string; keys: string[]; valid(row: unknown): boolean; derived?: true }[]
+  EVENT_FILES: { name: string; keys: string[]; valid(row: unknown): boolean; derived?: true; short?: string }[]
   EVENT_FILE_NAMES: string[]
   beforeDelete: null | ((dir: string, info: {
     id: string

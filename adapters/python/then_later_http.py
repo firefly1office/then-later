@@ -63,7 +63,7 @@ def _parse_retry_after(value: Any) -> Optional[int]:
         return None
     try:
         return int(float(str(value).strip()))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
 
 
@@ -151,6 +151,8 @@ class ThenLaterHTTP:
                 raw = exc.read()
             except Exception:
                 raw = b""
+            finally:
+                exc.close()
             payload = None
             try:
                 payload = json.loads(raw.decode("utf-8"))
@@ -264,7 +266,7 @@ class ThenLaterHTTP:
             result = envelope.get("result")
             if isinstance(result, dict):
                 return result
-        return {}
+        raise ThenLaterHTTPError("响应信封缺少对象类型的 result")
 
     def write(self, text: str, *, idempotency_key: Any = None, **fields: Any) -> Dict[str, Any]:
         """写一条经历。返回 result；参数非法（空正文等）由服务返回 400，抛 ThenLaterHTTPError。"""
@@ -273,7 +275,7 @@ class ThenLaterHTTP:
         return self._result(self.call("memory_write", args, idempotency_key=idempotency_key))
 
     def recall(self, query: str = "", *, limit: Any = 3, **opts: Any) -> Dict[str, Any]:
-        """召回。空 query = 最近 N 条。limit 必须是数字。"""
+        """召回。空 query 在 literal 下列最近 N 条，在 hybrid 和 verified 下返回空列表。limit 必须是非负整数。"""
         args = self._as_args(opts)
         args["query"] = query
         args["limit"] = limit

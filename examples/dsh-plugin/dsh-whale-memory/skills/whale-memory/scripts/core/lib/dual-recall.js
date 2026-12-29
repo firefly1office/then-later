@@ -2,7 +2,7 @@ import { bm25Scores, buildIndex, tokensOf, variantsOf } from './hybrid-recall.js
 import { readRecallLayers, resolveRecallLayer, visibleEvents } from './memory-layers.js'
 import { assertSealReadable } from './visibility.js'
 import { corpusEmbedder } from './context-vectors.js'
-import { judgeCandidates, judgeReflection, recallLocal, reviewCandidate } from './local-recall.js'
+import { modelSignal, judgeCandidates, judgeReflection, recallLocal, reviewCandidate } from './local-recall.js'
 import { malformed, reasonOf } from './embed-error.js'
 import { readEnv } from './env.js'
 
@@ -22,10 +22,8 @@ export function localEmbedder(port, model) {
   if ((port === 0 || Number.isNaN(port)) && !model) return undefined
   if (!Number.isInteger(port) || port < 1 || port > 65535 || !model?.trim()) throw Error('set a local embedding port and model')
   return async (input, signal) => {
-    const timeout = AbortSignal.timeout(30000)
     const res = await fetch('http://127.0.0.1:' + port + '/v1/embeddings', {
-      // Node 20.3 以前没有 AbortSignal.any，叫不停，只能等到 30 秒
-      method: 'POST', redirect: 'error', signal: signal instanceof AbortSignal && AbortSignal.any ? AbortSignal.any([signal, timeout]) : timeout,
+      method: 'POST', redirect: 'error', signal: modelSignal(signal, 30000),
       headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model, input: input.map((text) => text.toWellFormed()), encoding_format: 'float' })
     })
     if (!res.ok) {
@@ -78,7 +76,7 @@ function eventOrder(hits, docs) {
 
 export async function recallDual(dir, query, options) {
   const { port, model = readEnv('LOCAL_RECALL_MODEL'), context = '' } = options
-  const endpoint = { port, model }
+  const endpoint = { port, model, signal: options.signal }
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('expected local judge port')
   if (typeof query !== 'string' || typeof context !== 'string' || query.length > 500 || context.length > 500) throw Error('expected query and context of up to 500 characters')
   const empty = { status: 'unmatched', items: [] }
@@ -92,7 +90,7 @@ export async function recallDual(dir, query, options) {
   // A question about a specified time must select evidence from that time.
   if (options.deep !== false && layer === 'all') {
     const anchored = await recallLocal(() => visibleEvents(dir, options), query, {
-      port, model, context, review: 'premise', deep: true, limit: 10
+      ...endpoint, context, review: 'premise', deep: true, limit: 10
     })
     if (anchored.items.length) {
       const current = new Map(read().map(r => [r.id, r.fields]))
@@ -120,7 +118,7 @@ export async function recallDual(dir, query, options) {
   }
   const subject = context ? context + '\n' + query : query
   const lex = ranked(bm25Scores(buildIndex(texts), tokensOf(variantsOf(subject).join(' '))))
-  const response = await embed([subject])
+  const response = await embed([subject], options.signal)
   if (response.length !== 1) throw Error('missing query embedding')
   const q = normalize(response[0], corpusMode)
   const sims = new Array(docs.length).fill(0)
@@ -130,7 +128,7 @@ export async function recallDual(dir, query, options) {
     const current = corpusMode ? null : snapshot()
     const batch = docs.slice(offset, offset + BATCH).map((p, i) => ({ p, i })).filter(({ p }) => !current || visible(p, current))
     if (!batch.length) continue
-    const vectors = await embed(batch.map(({ p }) => p.searchText))
+    const vectors = await embed(batch.map(({ p }) => p.searchText), options.signal)
     if (vectors.length !== batch.length) throw Error('incomplete embedding batch')
     for (const [j, vector] of vectors.entries()) {
       const unit = normalize(vector, corpusMode)

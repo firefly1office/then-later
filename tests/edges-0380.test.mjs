@@ -108,7 +108,7 @@ test('导入：最后一次核墓碑之后、挪走旧目录之前有人撤回�
     return realRename.apply(this, arguments)
   }
   try {
-    assert.throws(() => archive.importArchive(pkg.dir, mem, { force: true }), /withdrawn in the target directory while importing/)
+    assert.throws(() => archive.importArchive(pkg.dir, mem, { force: true, dropNewer: true }), /withdrawn in the target directory while importing/)
   } finally {
     fs.renameSync = realRename
   }

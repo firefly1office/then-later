@@ -4,7 +4,7 @@
 
     python adapters/python/smoke_http.py
 
-它在一个**临时目录**里起一次本机服务（then-later-serve），把 HTTP 客户端的每条路径都走一遍：
+它在一个**临时目录**里起一次本机服务（then-later-serve），检查 HTTP 客户端的常用操作，包括
 探活、写、召回、改主意、翻回那天、幂等、封存、体检、指标，外加几条反向检查
 （不带令牌 401、空正文 400、封存不存在的 id 返回 ok:false）。
 不碰任何真实数据；临时目录是它自己 mkdtemp 出来的，跑完只删它自己建的那个。

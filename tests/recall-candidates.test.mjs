@@ -20,6 +20,7 @@ test('sealed and future matches cannot influence counts, candidate scores, or ev
   write(dir, 'self-experience.jsonl', [publicRow])
   const queries = ['铜铃刺绣', '铜铃松柏刺绣', '灯塔']
   const before = queries.map(inspect)
+  assert.match(fs.readFileSync(new URL('../packages/core/lib/recall-explain.d.ts', import.meta.url), 'utf8'), /mark\?: false/)
   write(dir, 'self-experience.jsonl', [publicRow, hidden, future])
   write(dir, 'seal-events.jsonl', [{ id: hidden.id, action: 'seal', at: '1999-01-01T12:00:00Z', day: '1999-01-01' }])
   assert.deepEqual(queries.map(inspect), before)
@@ -45,6 +46,8 @@ test('hits retain baseline sealed link stubs while excerpts, omitted and trace h
   const result = recallWithCandidates(dir, query, { mark: true })
   assert.deepEqual(result.hits, baseline)
   const opts = { query, excerptChars: 80, budgetChars: 8000 }
+  assert.deepEqual(renderHitsForContext(hits, { budgetChars: 8000 }), renderHitsForContext(hits, { query: '', budgetChars: 8000 }))
+  assert.match(fs.readFileSync(new URL('../packages/core/lib/context-budget.d.ts', import.meta.url), 'utf8'), /query\?: string/)
   const view = renderHitsForContext(hits, opts)
   assert.ok(!view.text.includes('一件你封存了的事'), '不写「有一条已封存」')
   const omitted = renderHitsForContext(hits, { ...opts, budgetChars: 0 })

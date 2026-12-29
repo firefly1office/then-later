@@ -17,7 +17,7 @@ const CLIS = [
 
 function makeRunner(dir, script) {
   return (args) => spawnSync(process.execPath, [path.join(root, script), ...args], {
-    cwd: dir, env: { ...process.env, THEN_LATER_DATA_DIR: dir }, encoding: 'utf8'
+    cwd: dir, env: { ...process.env, THEN_LATER_DATA_DIR: dir, THEN_LATER_LANG: 'zh' }, encoding: 'utf8'
   })
 }
 
@@ -115,7 +115,7 @@ for (const script of CLIS) {
     const blank = run(['write', '--text', '   '])
     assert.equal(blank.status, 1)
     assert.match(JSON.parse(blank.stdout).error, /不能是空白/)
-    assert.match(JSON.parse(blank.stdout).error, /^Missing --text \(it cannot be blank\)（/, 'English first, Chinese kept after it')
+    assert.doesNotMatch(JSON.parse(blank.stdout).error, /Missing/)
 
     const tooLong = run(['write', '--text', '字'.repeat(2001)])
     assert.equal(tooLong.status, 1)
@@ -145,7 +145,7 @@ for (const script of CLIS) {
     const neg = run(['read', '--limit', '-1'])
     assert.equal(neg.status, 1)
     assert.match(JSON.parse(neg.stdout).error, /非负整数/)
-    assert.match(JSON.parse(neg.stdout).error, /--limit must be a non-negative integer/)
+    assert.match(JSON.parse(run(['read', '--limit', '-1', '--lang', 'en']).stdout).error, /^--limit must be a non-negative integer$/)
   })
 
   test(`空 query（${path.basename(path.dirname(script))}）：最近 N 条，不是报错也不是硬凑`, t => {

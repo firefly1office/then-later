@@ -249,7 +249,7 @@ test('审23-阻断4 导入换目录期间另一个进程写章节：等导入装
     assert.equal(fs.existsSync(live), false, '换目录窗口里目标目录不能被别人建出来')
   }
   t.after(() => { archiveHook.beforeRename = null })
-  const result = importArchive(pkg, target, { force: true })
+  const result = importArchive(pkg, target, { force: true, dropNewer: true })
   archiveHook.beforeRename = null
   assert.equal(result.ok, true)
   assert.equal(windowSeen, true, '钩子确实落在旧目录挪走、新目录没装上的窗口里')
@@ -543,7 +543,7 @@ test('审23b-阻断1 撤回撞上导入换目录：等导入装完再撤，写�
   let windowSeen = false
   archiveHook.beforeRename = (live) => { windowSeen = !fs.existsSync(live); child.start() }
   t.after(() => { archiveHook.beforeRename = null })
-  assert.equal(importArchive(pkg, target, { force: true }).ok, true)
+  assert.equal(importArchive(pkg, target, { force: true, dropNewer: true }).ok, true)
   archiveHook.beforeRename = null
   assert.equal(windowSeen, true)
   const { erase } = await child.result()
@@ -623,7 +623,7 @@ test('审23b-阻断2 注入：导入换目录、目录暂时不在时，旧线�
     during = surface(live, { chatKey: OWNER, text: '灯塔守灯人整晚没睡', cueTable: table })
   }
   t.after(() => { archiveHook.beforeRename = null })
-  assert.equal(importArchive(pkg, target, { force: true }).ok, true)
+  assert.equal(importArchive(pkg, target, { force: true, dropNewer: true }).ok, true)
   archiveHook.beforeRename = null
   assert.ok(during, '钩子里真的跑了一次注入')
   assert.equal(during.block, '')

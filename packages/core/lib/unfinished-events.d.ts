@@ -1,6 +1,10 @@
 export type UnfinishedChoice = 'done' | 'shelved' | 'reopen'
 
 export const CHOICES: Set<UnfinishedChoice>
+export const internals: {
+  FILE: string
+  decide(dir: string, input: Parameters<typeof decide>[1] & { keys?: Iterable<string> }, opts?: Record<string, unknown>): { row: UnfinishedEvent | null; noop: boolean }
+}
 
 export interface UnfinishedEvent {
   id: string
@@ -34,3 +38,15 @@ export function latestRows(rows: UnfinishedEvent[], opts?: { until?: number | nu
 /** 一行算不算合格的「没弄完」事件（文件与 SQLite 同一条判据） */
 export function isValid(row: unknown): boolean
 export function countByExp(memDir: string, opts?: { includeSealed?: boolean; reason?: string }): Map<string, number>
+
+import type { ReadFields } from './read-fields.js'
+
+/** 新写的行用 UnfinishedEvent，读含旧记录的日志用 UnfinishedEventReader。 */
+export type ReadUnfinishedEvent = ReadFields<UnfinishedEvent, 'at' | 'day' | 'note'>
+export type ReadUnfinishedLatest = ReadFields<UnfinishedLatest, 'at' | 'day'>
+
+export interface UnfinishedEventReader {
+  readAll(...args: Parameters<typeof readAll>): { rows: ReadUnfinishedEvent[]; bad: number }
+  latestByExp(...args: Parameters<typeof latestByExp>): Map<string, ReadUnfinishedLatest>
+  latestRows(rows: ReadUnfinishedEvent[], opts?: Parameters<typeof latestRows>[1]): Map<string, ReadUnfinishedLatest>
+}
