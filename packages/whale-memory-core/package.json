@@ -1,6 +1,6 @@
 {
   "name": "whale-memory-core",
-  "version": "0.50.1",
+  "version": "0.51.0",
   "description": "Renamed to then-later. This package keeps working and forwards everything to it.",
   "type": "module",
   "main": "./index.js",
@@ -201,10 +201,22 @@
       "types": "./lib/ops/resign-storage.d.ts",
       "default": "./lib/ops/resign-storage.js"
     },
-    "./storage/backend": "./lib/storage/backend.js",
-    "./storage/file-backend": "./lib/storage/file-backend.js",
-    "./storage/sqlite-backend": "./lib/storage/sqlite-backend.js",
-    "./serve": "./bin/whale-memory-serve.mjs"
+    "./storage/backend": {
+      "types": "./lib/storage/backend.d.ts",
+      "default": "./lib/storage/backend.js"
+    },
+    "./storage/file-backend": {
+      "types": "./lib/storage/file-backend.d.ts",
+      "default": "./lib/storage/file-backend.js"
+    },
+    "./storage/sqlite-backend": {
+      "types": "./lib/storage/sqlite-backend.d.ts",
+      "default": "./lib/storage/sqlite-backend.js"
+    },
+    "./serve": {
+      "types": "./bin/whale-memory-serve.d.mts",
+      "default": "./bin/whale-memory-serve.mjs"
+    }
   },
   "files": [
     "LICENSE",
@@ -221,7 +233,7 @@
     "then-later.mjs"
   ],
   "dependencies": {
-    "then-later": "0.50.1"
+    "then-later": "0.51.0"
   },
   "engines": {
     "node": ">=20"

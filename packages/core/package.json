@@ -1,6 +1,6 @@
 {
   "name": "then-later",
-  "version": "0.50.1",
+  "version": "0.51.0",
   "description": "Autobiographical memory for AI characters: what happened then and what she thinks later, append-only. MCP server, CLI and library.",
   "type": "module",
   "main": "./index.js",
@@ -200,10 +200,22 @@
       "types": "./lib/ops/resign-storage.d.ts",
       "default": "./lib/ops/resign-storage.js"
     },
-    "./storage/backend": "./lib/storage/backend.js",
-    "./storage/file-backend": "./lib/storage/file-backend.js",
-    "./storage/sqlite-backend": "./lib/storage/sqlite-backend.js",
-    "./serve": "./bin/serve.mjs"
+    "./storage/backend": {
+      "types": "./lib/storage/backend.d.ts",
+      "default": "./lib/storage/backend.js"
+    },
+    "./storage/file-backend": {
+      "types": "./lib/storage/file-backend.d.ts",
+      "default": "./lib/storage/file-backend.js"
+    },
+    "./storage/sqlite-backend": {
+      "types": "./lib/storage/sqlite-backend.d.ts",
+      "default": "./lib/storage/sqlite-backend.js"
+    },
+    "./serve": {
+      "types": "./bin/serve.d.mts",
+      "default": "./bin/serve.mjs"
+    }
   },
   "files": [
     "index.js",

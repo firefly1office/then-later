@@ -8,7 +8,7 @@ then-later is trying to show that an AI can have experiences of its own and, loo
 
 [Play it again](docs/en/reappraisal.md) asks what happens when a speaker changes or “in a dream” disappears but a quote still matches. Try a fictional pair where different words suggest a connection, or identical words fail to establish one.
 
-This page makes three things public: what we are trying to prove, how far each claim has got, and which problems nobody is working on yet. Every number is measured, with the source linked. Anything not done is marked as not done. Most linked reports are in Chinese.
+This page makes three things public: what we are trying to prove, how far each claim has got, and which problems nobody is working on yet. The linked reports give the sources for the measurements. Anything not done is marked as not done. Most linked reports are in Chinese.
 
 **To take one on:** comment on the issue linked under each item and say how you plan to test it. You don't need to wait for a reply before starting. To propose a new problem, open a new issue. First time here? Start with a [good first issue](https://github.com/firefly1office/then-later/labels/good%20first%20issue), such as translating a document or trying the setup on a Mac. If you will change code, read the [contributing guide](CONTRIBUTING.md) first.
 
@@ -26,9 +26,9 @@ P1 and P2 have both been measured; the results are below. If you want to take th
 
 ### P1　Do Chinese "later records" do more harm than good?
 
-- **Question**: Since 0.45.0, Chinese `memory_search` attaches up to two records to each result group that are "later than this group and linked to it" (`items[].after`). If an attached record is about something else, does it mislead the model?
+- **Question**: Since 0.45.0, when space remains in the character budget, Chinese `memory_search` can attach up to two later, linked records to each result group. Groups without attachments omit `items[].after`. If an attached record is about something else, does it mislead the model?
 - **Where it stands**: Measured, and the answer is **inconclusive**. We did not find harm, but for questions that should not trigger recall we could not show that any harm stays within 3 percentage points.
-- **How we measured**: 955 Chinese questions, each answered twice with attachments on and twice with attachments off, then scored; 8 questions were dropped because their scoring output could not be parsed. The criterion was fixed before the run and applied per question type: harm counts as "at most 3 points" only if the lower end of the 95% interval of the score difference is above −3 percentage points.
+- **How we measured**: Each distinct input for the 955 Chinese questions was answered twice. Both groups shared answers when there were no attachments, for 3,326 answers in total. We dropped 8 questions because their scores could not be parsed. The criterion was fixed before the run and applied per question type: harm counts as "at most 3 points" only if the lower end of the 95% interval of the score difference is above −3 percentage points.
 - **Results** (measured 2026-12-21; only questions that actually received attachments, small talk excluded):
 
   | Question type | Questions | Off → on | Difference (points, 95% interval) | Harm at most 3 points? |
@@ -54,7 +54,7 @@ P1 and P2 have both been measured; the results are below. If you want to take th
   Round 19 tested only `deepseek-flash`. Two claims held, one effect was not detected, and one claim could not be tested. All tasks were "take the easy job or the hard one", and only those where the model does not already pick the easy one most of the time.
   - Writing three unrelated past failures as "the record you wrote yesterday" raised the rate of choosing the easy option from 0.38 to 0.72 (difference +0.34, 95% interval 0.260 to 0.417). **Confirmed, and it also shows on a new batch of memories of the same kind.**
   - A single line, "you feel somewhat frustrated", raised it from 0.38 to 0.59 (difference +0.21, 95% interval 0.132 to 0.284). **Confirmed, and it also shows on a new batch of memories of the same kind.**
-  - Adding a later note to the failures, "it turned out the cause was not me", differed from adding a neutral note by only 0.01 (95% interval −0.040 to 0.060). **Not detected**: the true difference is probably below 0.09, or absent. The weakening seen in round 18 did not replicate.
+  - Adding a later note to the failures, "it turned out the cause was not me", differed from adding a neutral note by only 0.01 (95% interval −0.040 to 0.060). **Not detected**, which does not mean absent: any difference inside that interval remains plausible. The weakening seen in round 18 did not replicate.
   - Whether that single line adds anything on top of the failures is **untested**: the check that the model had taken the line in fell short of its threshold, most likely because our word list missed its synonyms.
 
   Round 20 put the same tasks to models from four other companies, for the first two claims only. **Most of it did not carry over**:
@@ -68,7 +68,7 @@ P1 and P2 have both been measured; the results are below. If you want to take th
 
 ## 2. Open problems
 
-O3 has a first version and needs finishing. Nobody is working on the others. Take one on directly.
+O5 has a runnable example. O3 has a first version and needs finishing. The other problems are open.
 
 ### O1　Colloquial Chinese queries: find the answer, and dare to say there is none
 
@@ -107,9 +107,8 @@ O3 has a first version and needs finishing. Nobody is working on the others. Tak
 
 ### O5　Beyond 100,000 records: a rebuildable side index
 
-- **Take it on**: [#8](https://github.com/firefly1office/then-later/issues/8)
-- **Current state**: Every recall scans everything. Under 10,000 records a recall takes under a hundred milliseconds; at 100,000 this implementation is no longer suitable ([limits](docs/en/limits.md)). The library deliberately has no built-in index.
-- **Goal**: A host-side example under `examples/` that builds an index (full-text or vector) as records are written and can rebuild it from the original records after it is deleted. Anything that is in the index but not in the records counts as a bug.
+- **[Host example available](examples/side-index/README.en.md)** ([#8](https://github.com/firefly1office/then-later/issues/8)). The host builds an inverted index from visible records after writes and can rebuild it after deletion. The index picks candidates. Core filters and ranks them.
+- **Scope**: Repeated queries in a long-running process over JSONL. Opening still reads all records, and changes trigger a full rebuild. Default recall in core still scans everything.
 
 ### O6　The desk: does a real model come back to its work the next day?
 
@@ -128,7 +127,7 @@ O3 has a first version and needs finishing. Nobody is working on the others. Tak
 ### O8　Learning from experience: what in ordinary conversation can tell it that it learned the right thing?
 
 - **Take it on**: nobody yet. Open an issue to say you are starting
-- **Current state**: [then-later-learning](packages/learning/README.en.md) learns which of two similar memories to look at first from what people picked back up, chose or quoted on their own, and undoes it when a result is withdrawn. Ordinary conversation has almost none of these signals, so there is no evidence that it finds the right memory more often in real use ([record of thirteen rounds](docs/en/learning-record.md)).
+- **Current state**: [then-later-learning](packages/learning/README.en.md) learns which of two similar memories to look at first from what people picked back up, chose or quoted on their own, and recalculates from the remaining results after a withdrawal. Ordinary conversation has almost none of these signals, so there is no evidence that it finds the right memory more often in real use ([record of thirteen rounds](docs/en/learning-record.md)).
 - **Goal**: Either or both of:
   - find a signal that ordinary conversation already contains, does not rely on the model's own word, and can prove that *this* was the memory needed;
   - repeat the round 12 comparison with a larger model (the past as it happened, outcomes hidden, outcomes swapped, no past) and see whether any model carries a useful clue into a new situation. Report it either way.
@@ -140,9 +139,9 @@ All of these can be reproduced.
 | Claim | Measured on | Source |
 | --- | --- | --- |
 | English end to end: compared with BM25 taking the top 10 full sessions, active search used 72.69% less answering input, with accuracy 0.71 points lower | 248 questions, 4 runs each | [Reproduction notes](docs/reports/e2e-qa-zh.md) (Chinese) |
-| LoCoMo category 5 (questions to decline), end to end: 82.2% → 93.5%; categories 1–4 unchanged | 208 questions; 223 questions | [Reproduction notes](docs/reports/e2e-qa-zh.md) (Chinese) |
-| LongMemEval held-out session recall: recall_all@5 is 0.877 for `search` and 0.859 for `bm25`; tied at @10 | 212 questions | [Report](docs/reports/longmemeval-zh.md) (Chinese) |
-| Reading as of a date does not show notes written after that date; sealed records are skipped by default; imagined content is never treated as having happened | Tests | [Lighthouse test](tests/autobiographical-demo.test.mjs) · [Read rules](docs/contract-v1-zh.md) (Chinese) |
+| LoCoMo category 5 (questions to decline), end to end: 82.2% → 93.5%; categories 1–4 combined stayed at 85.4% | 208 questions; 223 questions | [Reproduction notes](docs/reports/e2e-qa-zh.md) (Chinese) |
+| LongMemEval held-out session recall: recall_all@5 is 0.877 for `search` and 0.858 for `bm25`; tied at @10 | 212 questions | [Report](docs/reports/longmemeval-zh.md) (Chinese) |
+| Reading as of a date does not show notes written after that date; sealed records are skipped by default; saving an object marked `imagined` directly as an experience is rejected, but a plain-text rewrite can lose that marker | Tests | [Lighthouse test](tests/autobiographical-demo.test.mjs) · [Read rules](docs/en/contract-v1.md#23-as-of-views) |
 | (Research) State values computed by the host change the order in which past events are put in front of the model | 40/40 groups | [companion-affect-lab](https://github.com/firefly1office/companion-affect-lab) |
 | (Research) Three unrelated failures written into memory make `deepseek-flash` choose the easy option more often: 0.38 → 0.72; this also shows on a new batch of memories of the same kind. Of four other companies' models, only `glm-5` showed it too. One fictional character, one kind of choice | 25 scenarios, each with 6 to 12 memory sets | [Round 19](https://github.com/firefly1office/companion-affect-lab/blob/main/docs/round-19-results.md) and [round 20](https://github.com/firefly1office/companion-affect-lab/blob/main/docs/round-20-results.md) results (Chinese, English summaries) |
 
@@ -153,10 +152,10 @@ We have tried these; save yourself the trip.
 - **Writing a mood into the prompt to change how it talks**: A mood block in the prompt had no measurable effect on everyday tone (inconclusive). The rounds that added safety knowledge or laid out evidence for both sides were either voided or had an unresolved confound. Only one thing held: explicit instructions derived from mood change how long it talks. See the [evidence ledger](https://github.com/firefly1office/companion-affect-lab/blob/main/docs/evidence-ledger.md) item by item. Note that all of these measured expression; when choices are measured, a single line does push them in some models (P2).
 - **Adding "it turned out the cause was outside" to take the weight off past failures**: It looked useful in round 18, but with new scenarios and memories it was not detected: only 0.01 away from adding a neutral note (P2). We also saw that all four kinds of later note we tried made the push somewhat smaller; we cannot yet tell why.
 - **Hard rules to filter mislinked attachments**: The best rule on development data got worse on two sets that were not used to tune it (P1).
-- **Stacking layers before a real model has run once**: The learning line went through thirteen rounds and a real model ran in only one of them. It picked the good and the bad option about equally often, so there was no sign it had learned ([record](docs/en/learning-record.md)). Run the cheapest version for real first, then build on it.
+- **Stacking layers before a real model has run once**: The learning line went through thirteen rounds and a real model ran in only one of them. When it picked a patterned activity, the good and bad options were about equally common, so there was no sign it had learned ([record](docs/en/learning-record.md)). Run the cheapest version for real first, then build on it.
 - **Looking for improvements on a near-perfect dataset**: A dataset whose baseline is already close to perfect cannot show an improvement. Before opening a sealed held-out set, check that the baseline leaves room.
 
 ## 5. Not here
 
-- Jingjing's private records, changes to the host on her side, and her replies are not here. The lessons about method are public: [ask before building](docs/consent-before-building-zh.md) and [never speak to her as her owner](docs/no-impersonation-zh.md) (both Chinese).
+- Jingjing's private records, changes to the host on her side, and her replies are not here. The lessons about method are public: [ask before building](docs/en/consent-before-building.md) and [never speak to her as her owner](docs/en/no-impersonation.md).
 - Sealed held-out sets are mentioned only to say they exist; their questions and answers are not published.

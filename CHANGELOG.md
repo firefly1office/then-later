@@ -2,6 +2,113 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.51.0] - 2026-12-30
+
+主要是修毛病、补说明，照常升级，记忆库不用迁移。恢复备份更稳：覆盖会丢记录时先停下来告诉你，也可以先恢复到一个新目录里看看。文件没读全、被别的程序占着的时候，不再把读到的一半当成全部。命令行、体检、本机管理页和星图有了英文，大部分说明也有了英文版。
+
+English: mostly fixes and documentation. Upgrade as usual; nothing has to be migrated. Restoring a backup is safer: if overwriting would lose records it stops and tells you, and you can restore into a new folder first to look. When a file is only partly read or held by another program, the part that was read is no longer taken for the whole. The command line, the health check, the local memory manager and the star map now speak English, and so do most of the guides.
+
+### 升级前先看
+
+- **`import --force true` 会丢记录时，先停下来。**以前现库里有、备份里没有的记录，盖掉了也不说。现在报 `IMPORT_WOULD_LOSE`，写明会少几条、最近一条是哪天。确定不要了，加 `--drop-newer true`，直接调库是 `dropNewer: true`。写过自动恢复脚本的，要看一眼。
+- **恢复以后，现在封着的仍然封着。**备份里后来解过封也一样，想看要自己再解封。
+- **命令行的帮助、体检、恢复演练和报错跟着系统语言出，只出一种。**以前前三样只有中文，报错中英都写。英文系统升级后看到的是英文，想留中文就加 `--lang zh`，或者设 `THEN_LATER_LANG=zh`。脚本里靠「可恢复」这几个字判断的，改看退出码。直接调库的没变，不传 `lang` 还是中文。
+- **`allows` 要当场回答。**`memoryLayers`、`recallDual` 和 `createActiveMemory` 的 `allows` 写成异步函数，以前会被当成每条都放行，现在报 `SEARCH_ALLOWS_INVALID`。`searchMemory` 早就这样拦。
+- 命令行参数写错，报错代号从 `WRITE_FAILED` 改成 `INVALID_INPUT`；读失败是 `READ_FAILED`。退出码没变。
+- `recap` 的天数填 0，MCP 和本机服务以前当成 7 天，现在跟命令行一样报错。
+- 用 TypeScript 的：`searchMemory` 要传 `allows`，`audit.readRecord` 和 `audit.recall` 要传 `actor`，`explainRecall` 不收 `mark: true`。前两样漏了，运行时本来就会报错；第三样写了也不起作用。现在编译时就能看出来。
+
+### Added — 恢复到新目录
+
+- **`then-later import --from <备份包目录> --into <新的数据根> --data <现在用的数据根>`**，把备份恢复到一个新地方。现在的库不动，它的撤回和封存会带过去。`--data` 填错了层级，会先停下来指出对的那一层。用 `then-later read --data <新的数据根>` 看过没问题，再把程序的数据目录改成它。直接调库是 `importArchive(备份包目录, 现库, { into })`。做法见[撤回和恢复备份](docs/storage-files-zh.md#撤回和恢复备份)（[English](docs/en/storage-files.md#withdrawals-and-restoring-backups)）。
+
+### Fixed — 读到一半、被别的程序占着
+
+- **文件没读全的时候，以前会当成读完了。**网盘里的、正被别的程序占着的文件会这样。现在封存和撤回日志没读全就先停下，不把该藏的记忆露出来；撤回也不会把后面没读到的记录一起删掉。经历、事件、事实卡、备份、SQLite 迁移和重签也一样，停下来提示重试。
+- 锁的持有者信息被占着或没读全时，别的写入会等，不再抢走还在用的锁。
+- 撤回、补撤回、合并审计和清理过期向量时，行里原有的坏字节照原样留着，不再被换成别的字。
+- 撤回已经生效、审计却没写进去的，报错会说清：记录删了，墓碑写了，还差补一行审计。
+- 设置、提示词和醒来标记被占用时会短暂重试，写失败会收拾临时文件。别的会话的醒来标记不会被清空。向量缓存写失败时，留着旧的那份。
+
+### Fixed — 备份和体检
+
+- 备份时有文件读不了，会报错并收拾掉半包，不再打出一份写着零条的备份。
+- 同步软件有时会留下 `self-experience (1).jsonl` 这样的冲突副本。体检、备份和撤回现在会提醒你核对，原文件不动；新备份里这些副本少了或变了，轮换时旧包会留着。
+- 带着 SQLite 库的备份，恢复时会核对一遍：和 JSONL 一致就签好，马上能用。迁移以后又写过东西、对不上的，照样恢复，库原样留着，回执里会说清楚。
+- 体检也看事实日志 `fact-events.jsonl`，坏行会报出来。
+- 恢复演练删不掉临时目录时，会说是哪个目录，不再因此说备份恢复不了。
+- 撤回过带旧编号的经历，体检不再多算一条。
+
+### Fixed — 醒来和搜索
+
+- 醒来、提醒和回顾里没弄完的事，写明是哪天写下的。翻读列表里，每条后记也带日期。
+- 同一会话同时醒了两次，24 小时内同一件事只提醒一次。
+- 有的旧记录没有「想法」这一栏，用宽松搜法搜「undefined」会把它们都带出来，现在不会了。
+- `searchMemory` 参数不对时，会说是哪一项、可以填什么。
+
+### Fixed — MCP 和本机服务
+
+- 客户端取消请求以后，不再收到迟到的结果，正在等的本机模型请求也会断开。
+- 几个客户端共用一个 MCP HTTP 服务时，提醒、回合和连续失败次数各算各的。服务现在会发会话号。不带会话号的客户端照旧共用一份；服务重启以后，旧会话号也照样能用。
+- HTTP 客户端没带协议版本头的，按 2025-03-26 处理，可以批量调用。
+- 工具说明写明每个操作要填哪几项、最多多少字。填错了会说是哪一项。
+- 向量配置少一项时，服务照样启动，按字面搜，并提示缺哪个变量。
+- `createApp` 只传 `mem` 也能醒来。
+- Python 的 HTTP 客户端收到不认识的回应会报错，不再当成空结果。
+
+### Changed — 命令行
+
+- 子命令拼错时会猜一个最像的。`then-later doctor` 也可以直接填数据根。读到坏行时，报错里给出能直接跑的体检命令。
+- 读的地方还没有记忆，会提醒一句，并写明找的是哪个目录。
+- 同一句正文写了两遍，照旧两条都留着，第二次的回执会说前一条的编号。
+
+### Added — 英文和示例
+
+- 三个程序的 `--help`、`doctor`、`backup`、`restore-check`、`resign-storage`、本机管理页和星图都有英文。直接调库的，`sessionCard`、`describeSource`、`cueHintLine`、`renderReport` 和 `restoreCheck` 可以传 `lang: 'en'`。
+- 英文说明新添了二十七篇，从[这一页](docs/en/README.md)进。另有六个示例也写了英文。
+- 新示例[再见面](examples/meet-again/README.md)（[English](examples/meet-again/README.en.md)）：记事的时候写上跟谁，又碰见这个人，就把跟这个人的上回摆回来。几个人共用一个库时怎么隔开，也写在里面。
+- 新示例[可重建的旁路索引](examples/side-index/README.md)（[English](examples/side-index/README.en.md)）：反复查同一份 JSONL 时用。索引用不了，就回到核心的全量扫描。
+- 多数示例可以单独拷出来，装好 `then-later` 就能跑。出错时会说清楚，并以失败退出。
+
+### Types
+
+- 补齐或改准了一批类型：召回的分数和来源、导入回执、文件锁、SQLite 后端、本机服务、体检的坏行数。锁只管同步的回调，`withWriteLock` 传异步函数现在编译不过。旧记录的 `thought` 可能是 `null` 或 `undefined`，类型现在也这么写。
+
+### Known limits — 还没解决
+
+- 少见的报错还有几十句只有中文，书桌的页面也只有中文。
+- 参考宿主里，两个私聊共用一个库时互相看得见。要分开，就给每个人各用一个数据目录；非共用不可的，看[再见面](examples/meet-again/README.md#几个人共用一个库)。
+
+English, in short. Before you upgrade: `import --force true` now stops with `IMPORT_WOULD_LOSE` when the current library has records the backup lacks, and says how many and how recent; add `--drop-newer true` (`dropNewer: true` in the library) once you are sure. What is sealed now stays sealed after a restore, even if the backup had it unsealed. Command-line help, the health check, the restore drill and errors follow the system language and come in one language only; use `--lang zh` or `THEN_LATER_LANG=zh` to keep Chinese, and let scripts check the drill's exit code rather than its wording. Library calls are unchanged: without `lang` they still return Chinese. Wrong command-line arguments now report `INVALID_INPUT` instead of `WRITE_FAILED`, and failed reads report `READ_FAILED`; exit codes are the same. An `allows` that returns a promise used to let everything through in `memoryLayers`, `recallDual` and `createActiveMemory`; it now fails with `SEARCH_ALLOWS_INVALID`, as `searchMemory` already did. `recap` with zero days is now an error over MCP and the local service, as it already was on the command line. In TypeScript, `searchMemory` requires `allows`, `audit.readRecord` and `audit.recall` require `actor`, and `explainRecall` rejects `mark: true`.
+
+New: `import --into <new-data-root>` restores a backup into a new folder, leaves the current library alone and carries over its withdrawals and seals; if `--data` points at the wrong directory level, it stops and names the right one. Partly read files now stop reads, withdrawals, backups, migrations and re-signing with a request to retry, instead of being taken for complete, and a lock whose owner cannot be read is no longer taken over. A backup that cannot read a file fails instead of reporting zero records. Conflict copies left by sync software are pointed out and never touched. A backup with a SQLite database is checked on restore: if it matches the JSONL files it is ready to use, and if it does not, everything is still restored and the receipt says so. Unfinished items in waking passages, reminders and recaps show the day they were written, and two wake-ups at once no longer remind twice. Over MCP, cancelled requests stop, clients sharing one HTTP service keep separate reminders and turn counts, old session ids still work after a restart, and argument errors name the field. Mistyped commands get a suggestion, and `doctor` also accepts a data root. There are 27 new English guides and two new examples: a rebuildable side index, and [Meet again](examples/meet-again/README.en.md), which brings back your last times with the person in front of you. Known limits: a few dozen rare errors and the desk page are still Chinese only, and in the reference host two private chats that share one library can see each other's memories.
+
+## [drafts-v0.1.1] - 2026-12-30
+
+稿本 `whale-drafts` 修了几处读写的毛病，旧稿子照样读得出来。
+
+- 稿子里有坏字节、残缺的行或重复的版本时，计入坏行，不再当成原稿交给你。同一版以第一条完整的为准。
+- 每一行都会核对是哪个会话、哪件作品，特殊字符不会让两份稿串在一起。
+- 会话号、作品号和操作号可以是文字或整数，类型声明也跟上了。传对象、布尔值会拒绝，以前不同的对象会混成同一个。
+- 认不出的保存时间会拒绝，不再悄悄换成现在。
+- 指定的版本不存在时返回 `revision_missing`，查询时间认不出时返回 `invalid_input`。
+- 锁的持有者信息没读全时会等，不再让两个写者同时进来。
+
+English: fixes for the drafts package; existing drafts still open. Lines with invalid bytes, missing fields or repeated versions count as `corrupt` instead of being returned as text, and every line is checked against its conversation and item. Keys and operation ids may be strings or integers; objects and booleans are refused because different ones used to be mixed together. An unreadable save time is refused instead of being replaced with the current time. Asking for a version that does not exist returns `revision_missing`, and an unreadable `asOf` returns `invalid_input`. A lock whose owner cannot be read is waited for, not taken over.
+
+## [emotion-v0.1.2] - 2026-12-30
+
+情绪采集 `whale-emotion-intake` 改准了几类判断，也认得一些简短的英文。
+
+- 「我特别难过」「特别开心」以前被「别」字当成否定，什么都没留下，现在认得。「别难过了」「我不难过了」不再记成难过。
+- 「我不太喜欢你了」「我没有喜欢你」不再当成喜欢。「安慰」「不喜欢」不再因为一个「安」或「喜」字被当成开心。
+- 认得简短的英文自述和直接的喜恶，比如 `I feel tired`、`I don't like you`。引语、举例和问句跳过。复杂的英文句子可能漏掉。
+- 时间认不出、日志不是列表时，不写、不触发，也不占当天的次数。时间照旧可以传毫秒、`Date` 或 ISO 文字。
+- 回合号倒退时，时刻候选不再引用后面回合的来源。
+- 补上了类型声明。
+
+English: several judgements are more accurate, and short English statements are now understood. “我特别难过” (I'm especially sad) was read as a negation and is now recognized; “别难过了” (don't be sad) and “我没有喜欢你” (I don't like you) no longer count as sadness or liking. English works for short self-reports and direct likes or dislikes such as “I feel tired” or “I don't like you”; quotes, examples and questions are skipped, and complex sentences may be missed. An unreadable time or a damaged log no longer uses up the daily quota. Type declarations are included.
+
 ## [0.50.1] - 2026-12-29
 
 修了三处毛病，照常升级，记忆库不用迁移。留下所有备份的，备份不再越攒越慢；中途停掉恢复演练，会先清掉恢复到一半的原文；别的进程正在写的时候，读的那边不再误报「封存历史核不出来」。
