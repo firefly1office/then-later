@@ -58,9 +58,9 @@ r.sources       // ['other_evidence', 'self_felt']
 | 分句 | 处理 |
 | --- | --- |
 | 第一人称 + 体感/情绪词 | 进维度（strong） |
-| 省略主语，且上一句在问她感受 | 进维度（weak） |
+| 省略主语、无评价对象，有程度词和感受词，且 `prevAskedSelf` 为真 | 进维度（weak） |
 | 第二、三人称或假设 | 感受词可作证据，不算她的自感 |
-| 转述 | 感受词记入 `transferEvidence` |
+| 识别到「他说」「听说」等转述标记 | 同一分句的感受词记入 `transferEvidence`，引号本身不算标记 |
 | 识别出的疑问或否定 | 不记普通证据。对方直接表达不喜欢时仍按偏好处理 |
 | 评价 | 她说「这首歌好听」留下评价证据，对方只说这句话时不留证据 |
 
@@ -68,10 +68,12 @@ r.sources       // ['other_evidence', 'self_felt']
 - 每回合最多写一次，Δ≤0.15；跨来源同样要求回合号至少相差 2（第 1 回合写入后最早第 3 回合再写），前 3 回合已写 2 次则跳过，按上海时间每天最多 6 次
 - moment：≥2 个独立源，且至少一个是强源（`self_felt` / `other_direct` / `other_evidence`）；`self_weak` + `contagion` 这组弱源组合也算够（与 `scoreTurn` 的判定一致）。用 `momentDue` 判断，采纳后用 `recordMoment` 记下，同一组来源当天只触发一次，按上海时间每天一共最多 3 次（`MOMENT_DAY_CAP`）。
 
-`momentDue` allows up to three recorded moments per Shanghai calendar day. Call `recordMoment` after accepting one. Questions and negated feelings can leave both evidence lists empty. Reported feelings go to `transferEvidence`. A simple appraisal such as “这首歌好听” counts as evidence for the companion but not for the other speaker.
+`momentDue` allows up to three recorded moments per Shanghai calendar day. Call `recordMoment` after accepting one. Questions and negated feelings can leave both evidence lists empty. Only recognized reporting cues route feeling words to `transferEvidence`. The Chinese rules can mistake empathy for a personal feeling or miss a feeling when both speakers are mentioned. A simple appraisal such as “这首歌好听” counts as evidence for the companion but not for the other speaker.
 
 ## 边界
 
+- 英文按整句判断。`I feel tired.` 是自述，`She said, "I feel tired."` 不算。复杂句、混合语言和一段里的多句话可能漏掉。
+- English works best with one short statement per turn. “I feel tired” describes the speaker. “She said I feel tired” does not count. Questions, examples and quotes are skipped. A direct “I don’t like you” from the other person still counts as a negative preference.
 - 词表是手写的，方言、反讽、新词会漏；
 - 它只给"候选"，是否写入、怎么写由宿主决定；
 - 不含任何真实对话数据，测试全部是合成样本。
@@ -91,12 +93,12 @@ r.sources       // ['other_evidence', 'self_felt']
 | `sources` | `string[]`（独立来源，用于 moment 判定） | 没有来源时 `[]` |
 | `moment` | `boolean` | 不够 moment 时 `false` |
 
-**注意**：证据与 `write` 相互独立。「房间有点闷」会得到 `write: null`，但 `otherEvidence: ['闷']`——宿主不要在 `write` 为空时丢弃证据。
+**注意**：证据与 `write` 相互独立。把「房间有点闷」放在 `otherText` 会得到 `write: null`，但 `otherEvidence: ['闷']`——宿主不要在 `write` 为空时丢弃证据。
 
 **证据 vs 可写维度**：证据是按上表筛选后留下的词，**不会直接改情绪**，但可以作为 moment 的独立来源参与判定；`write` 才是允许改情绪的量，且每回合最多一次。
 
 `allowWrite(state, opts)` 只读，不修改 `state`；省略 `now` 会读系统时钟，跨上海时区午夜可能得到不同的“当天”，生产建议显式传入。
-`recordWrite(state, opts)` **不修改**入参，返回一个新的 state（`intakeLog` 追加一条并裁剪到 100 条）；是否采用由调用方决定。`now` 必须由调用方传入；非法 state、缺 `now`、缺 `dim/value/source` 的候选均返回 `null`（不占配额）。
+`recordWrite(state, opts)` **不修改**入参，返回一个新的 state（`intakeLog` 追加一条并裁剪到 100 条）；是否采用由调用方决定。非法 state、缺少 `now`、缺 `dim/value/source` 的候选均返回 `null`（不占配额）。
 
 ## 依赖边界
 
@@ -111,6 +113,11 @@ r.sources       // ['other_evidence', 'self_felt']
 版本 `0.1.x`，接口**不保证稳定**；升级可能改名或调整返回结构，届时在 CHANGELOG 注明。
 
 ## 已知局限（首版保留）
+
+「我懂这种委屈」「我理解你这几天一直都特别难过」可能误记成自己的感受。「看你难过我也很难过」反而会漏。遇到转述或共情，先核对谁在说、谁在感受，再决定是否采纳。
+`askedSelf` 只看人称和附近的词。「我知道你很开心」也会返回 `true`，下一句「有点累」就可能被当成回答。宿主确认上一句确实在问她时，再传 `prevAskedSelf: true`。
+
+写入前用 `allowWrite`，记录时刻前用 `momentDue`。记录函数不复查配额，重复调用会重复记。
 
 这是词表 + 规则的启发式模块，不做句法分析。下面几类会误判，已在测试里固定为“当前行为”，用前请知道：
 

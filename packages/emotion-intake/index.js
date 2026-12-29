@@ -35,27 +35,129 @@ const FELT_POS = new Set(['开心', '高兴', '松', '暖', '舒服', '轻松', 
 const FELT_RE = FELT.join('|')
 const EVAL = ['好听', '好看', '不错', '喜欢', '可爱', '帅', '美', '棒', '行', '可以', '难听', '难看', '不行', '讨厌', '丑', '差', '冲', '快']
 const DIRECT_POS = ['我喜欢你', '爱你', '想你', '喜欢你', '我喜欢这个']
-const DIRECT_NEG = ['我讨厌你', '烦你', '不想理你', '不喜欢你', '我不喜欢这个', '不爱你', '不爱你了']
-export const LEXICON_WORDS = [...new Set([...DIRECT_POS, ...DIRECT_NEG, ...FELT, ...EVAL])]
+const DIRECT_NEG = ['我讨厌你', '烦你', '不想理你', '不喜欢你', '我不太喜欢你', '我没有喜欢你', '我不喜欢这个', '不爱你', '不爱你了']
+// 按中文词逐项配对，极性和类别只认原来那一份。英文短语按整句匹配，不能用 includes。
+const EN = {
+  我喜欢你: 'i like you', 爱你: 'i love you', 想你: 'i miss you', 喜欢你: 'i really like you', 我喜欢这个: 'i like this',
+  我讨厌你: 'i hate you', 烦你: "i'm sick of you", 不想理你: "i don't want to talk to you",
+  不喜欢你: "i don't like you", 我不太喜欢你: "i'm not fond of you", 我没有喜欢你: "i don't have feelings for you", 我不喜欢这个: "i don't like this", 不爱你: "i don't love you", 不爱你了: "i don't love you anymore",
+  烦: 'annoyed', 闷: 'bored', 累: 'tired', 疼: 'in pain', 怕: 'scared', 慌: 'panicky', 难受: 'upset',
+  委屈: 'wronged', 堵: 'choked up', 酸: 'sore', 丧: 'discouraged', 难过: 'sad', 低落: 'down', 焦虑: 'anxious',
+  孤单: 'lonely', 生气: 'angry', 冲: 'irritable', 开心: 'happy', 高兴: 'glad', 松: 'relieved', 暖: 'warm',
+  舒服: 'comfortable', 轻松: 'relaxed', 踏实: 'at ease', 爽: 'refreshed', 安: 'safe', 喜: 'joyful',
+  好听: 'sounds good', 好看: 'looks good', 不错: 'nice', 喜欢: 'like', 可爱: 'cute', 帅: 'handsome',
+  美: 'beautiful', 棒: 'great', 行: 'fine', 可以: 'okay', 难听: 'sounds bad', 难看: 'looks bad', 不行: 'no good',
+  讨厌: 'dislike', 丑: 'ugly', 差: 'bad', 快: 'fast'
+}
+const chineseWords = [...new Set([...DIRECT_POS, ...DIRECT_NEG, ...FELT, ...EVAL])]
+const translation = new Map(chineseWords.map(word => [EN[word], word]))
+
+const englishText = text => /[a-z]/i.test(text) && !/\p{Script=Han}/u.test(text)
+const normalize = text => text.trim().toLowerCase().replaceAll('’', "'").replace(/\s+/g, ' ')
+const modifiers = 'a little|a bit|very|really|so|quite|pretty|too|slightly'
+const degreeEn = new RegExp('^(?:' + modifiers + ') ')
+const hasDegreeEn = new RegExp('\\b(?:' + modifiers + ')\\b')
+const negativeEn = /\b(?:not|never|no longer)\b|n't\b/
+const reportEn = /\b(?:said|says|told|quoted|wrote|according to)\b|["“”‘]|(?:^|\s)'/
+const questionEn = /[?？]|^(?:am|are|is|do|does|did|why|how|what|can|would|could)\b/
+const aliases = new Map([
+  ['afraid', '怕'], ['nervous', '慌'], ['hurt', '疼'], ['exhausted', '累'], ['stressed', '焦虑'],
+  ['frustrated', '烦'], ['calm', '安'], ['pleased', '高兴'], ['unhappy', '难过'], ['uncomfortable', '难受'],
+  ['i dislike you', '不喜欢你'], ['i dislike this', '我不喜欢这个']
+])
+export const LEXICON_WORDS = [...chineseWords, ...translation.keys(), ...aliases.keys()]
+const meaning = text => translation.get(text) || aliases.get(text)
+
+function englishQuestion(text) {
+  const s = normalize(text).replace(/[?？.!]+$/, '')
+  if (/^how (?:do you feel|are you feeling)(?: today| now| right now)?$/.test(s)) return true
+  const ask = /^(?:are you(?: feeling)?|do you feel) (.+)$/.exec(s)
+  return Boolean(ask && FELT.includes(meaning(ask[1].replace(degreeEn, ''))))
+}
+
+// 保留引号、前提和引语前的逗号，避免把 “For example, I'm sad” 的后半截单独认成自述。
+function classifyEnglish(text, speaker, prevAskedSelf) {
+  const empty = reason => ({ evidence: [], cue: null, reason })
+  const s = normalize(text).replace(/[.!！。]+$/, '')
+  if (reportEn.test(s)) return empty('hearsay')
+  if (questionEn.test(s)) return empty('question')
+  const direct = s.replace(/^i do not /, "i don't ").replace(/^i am /, "i'm ")
+  const preference = meaning(direct)
+  if (speaker === 'other' && (DIRECT_POS.includes(preference) || DIRECT_NEG.includes(preference))) {
+    const sign = DIRECT_NEG.includes(preference) ? -1 : 1
+    return {
+      evidence: [{ word: direct, strong: true }],
+      cue: { source: 'other_direct', dim: 'v', value: sign * C_HIS_DIRECT, strong: true },
+      reason: 'direct'
+    }
+  }
+  if (speaker === 'self' && (s === 'i like this' || s === 'i dislike this')) {
+    return { evidence: [{ word: s.split(' ')[1], strong: false }], cue: null, reason: 'evaluation' }
+  }
+  if (negativeEn.test(s)) return empty('negated')
+  const felt = /^(?:i(?: am|'m)(?: feeling)?|i feel|(?:you make|(?:it|this|that|he|she|this song) makes) me(?: feel)?) (.+)$/.exec(s)
+  const phrase = (felt ? felt[1] : s).replace(/^(?:also|still) /, '').replace(/ (?:today|right now|now|too)$/, '')
+  const adjective = phrase.replace(degreeEn, '')
+  const word = meaning(adjective)
+  if (FELT.includes(word)) {
+    const evidence = [{ word: adjective, strong: true }]
+    if (speaker === 'other') return felt ? { evidence, cue: null, reason: 'his-evidence' } : empty('evidence')
+    const sign = FELT_POS.has(word) ? 1 : -1
+    if (felt) return {
+      evidence, reason: 'self-felt',
+      cue: { source: 'self_felt', dim: 'v', value: sign * C_HER_FELT, strong: true, a: sign < 0 ? 1 : 0 }
+    }
+    if (prevAskedSelf && degreeEn.test(phrase)) return {
+      evidence, reason: 'weak-anchor',
+      cue: { source: 'self_weak', dim: 'v', value: sign * C_HER_FELT, strong: false }
+    }
+    return { evidence, cue: null, reason: 'evidence' }
+  }
+  const evaluation = s.replace(/^(?:it|this|that)(?:'s| is)? /, '')
+  if (speaker === 'self' && EVAL.includes(meaning(evaluation))) {
+    return { evidence: [{ word: evaluation, strong: false }], cue: null, reason: 'evaluation' }
+  }
+  return empty('evidence')
+}
 
 const FIRST_PERSON = /我|咱/
 const HEARSAY = /(他说|她说|听说|据说|别人说|好像说)/
 const QUESTION = /[?？]\s*$|(吗|呢)\s*[。.!！]?\s*$|怎么样/
-const NEGATION = /(不|没|别|勿)\s*\S{0,2}$/
+const NEGATION = /(不|没|(?<!特)别|勿)\s*\S{0,2}了?$/
 const PREV_ASK_SELF = /(你|你自己).{0,8}(烦|闷|累|怕|难受|开心|高兴|舒服|感觉|觉得|感受)/
 
 export function askedSelf(text) {
-  return PREV_ASK_SELF.test(String(text || ''))
+  const s = String(text || '')
+  return englishText(s) ? englishQuestion(s) : PREV_ASK_SELF.test(s)
 }
 
 /** 受限句法标记：只出布尔/粗桶，不保留原句。 */
 export function wordsInText(text) {
   const s = String(text || '')
+  if (englishText(s)) {
+    const word = meaning(normalize(s))
+    if (word) return [normalize(s)]
+    const evidence = ['other', 'self'].flatMap(speaker => classifyClause(s, { speaker }).evidence)
+    return [...new Set(evidence.map(e => e.word))]
+  }
   return [...new Set([...hits(s, DIRECT_POS), ...hits(s, DIRECT_NEG), ...hits(s, FELT), ...hits(s, EVAL)])]
 }
 
 export function featureFlags(text) {
   const s = String(text || '')
+  const punct_bucket = /[!！]{2,}/.test(s) ? 'excl' : /[?？]/.test(s) ? 'q' : /(…{2,}|\.{3,})/.test(s) ? 'ellipsis' : 'plain'
+  if (englishText(s)) {
+    const normalized = normalize(s)
+    return {
+      first_person: /\bi\b|\bme\b/.test(normalized) ? 1 : 0,
+      degree: hasDegreeEn.test(normalized) ? 'mild' : 'none',
+      negation: negativeEn.test(normalized) ? 1 : 0,
+      question: questionEn.test(normalized) ? 1 : 0,
+      rhetorical: /^(?:as if|yeah right)\b/.test(normalized) ? 1 : 0,
+      reported: reportEn.test(normalized) ? 1 : 0,
+      punct_bucket
+    }
+  }
   return {
     first_person: FIRST_PERSON.test(s) ? 1 : 0,
     degree: /(有点|有些|挺|很|太|特别|好)/.test(s) ? 'mild' : 'none',
@@ -63,13 +165,14 @@ export function featureFlags(text) {
     question: QUESTION.test(s) ? 1 : 0,
     rhetorical: /(难道|怎么可能|你说呢|呵呵)/.test(s) ? 1 : 0,
     reported: HEARSAY.test(s) ? 1 : 0,
-    punct_bucket: /[!！]{2,}/.test(s) ? 'excl' : /[?？]/.test(s) ? 'q' : /(…{2,}|\.{3,})/.test(s) ? 'ellipsis' : 'plain'
+    punct_bucket
   }
 }
 
 /** 词 → 7 类粗语义；不细分原词。 */
 export function categoryOf(word) {
-  const w = String(word || '')
+  const raw = String(word || '')
+  const w = meaning(normalize(raw)) || raw
   if (DIRECT_POS.includes(w)) return 'direct_like'
   if (DIRECT_NEG.includes(w)) return 'direct_dislike'
   if (FELT.filter((x) => !FELT_POS.has(x)).includes(w)) return 'body_neg'
@@ -80,11 +183,14 @@ export function categoryOf(word) {
 }
 
 const splitClauses = (text) => {
-  const parts = String(text || '').split(/([，,。！!？?；;\n])/)
+  const raw = String(text || '')
+  if (englishText(raw)) return [raw]
+  const parts = raw.split(/([，,。！!？?；;\n])/)
   const out = []
   for (let i = 0; i < parts.length; i += 2) {
     const s = (parts[i] + (parts[i + 1] || '')).trim()
-    if (s) out.push(s)
+    // 中文里的英文例句不单独判定，例如「举例，I am sad」。
+    if (s && !englishText(s)) out.push(s)
   }
   return out
 }
@@ -108,13 +214,16 @@ export function toneFactor(clause) {
 export function classifyClause(clause, { speaker = 'other', prevAskedSelf = false } = {}) {
   const c = String(clause || '').trim()
   if (!c) return { evidence: [], cue: null }
+  if (englishText(c)) return classifyEnglish(c, speaker, prevAskedSelf)
   const firstPerson = FIRST_PERSON.test(c)
   const hearsay = HEARSAY.test(c)
   const question = QUESTION.test(c)
   const negated = NEGATION.test(c.replace(/[，,。！!？?；;]/g, ''))
   const directPos = hits(c, DIRECT_POS)
   const directNeg = hits(c, DIRECT_NEG)
-  const felt = hits(c, FELT)
+  // 保留字的位置，避免把动作「安慰」和偏好「喜欢」拆成感受。
+  const feltText = c.replace(/安慰|喜欢/g, '··')
+  const felt = hits(feltText, FELT)
   const evalWords = hits(c, EVAL)
 
   // 转述/引用/疑问/否定：不归她，也不产生 C；转述保留证据（记的是"他说的"）
@@ -147,7 +256,7 @@ export function classifyClause(clause, { speaker = 'other', prevAskedSelf = fals
   // 她：第一人称 / "让我" + 感受/躯体 → 强情绪
   // 但「我觉得房间有点闷」是在评价对象，不是她的体感
   const OBJECT = /(房间|屋子|天气|这个|那个|它|歌|视频|声音|音色|电影|剧|书|饭|菜|作业|题)/
-  const feltIdx = felt.length ? Math.min(...felt.map((w) => c.indexOf(w)).filter((i) => i >= 0)) : -1
+  const feltIdx = felt.length ? Math.min(...felt.map((w) => feltText.indexOf(w)).filter((i) => i >= 0)) : -1
   const objIdx = c.search(OBJECT)
   // 「让我」要直接支配感受词（中间只允许程度副词）；「让我看看房间有多闷」不算
   const letCause = new RegExp(`让我\\s*(很|有点|有些|挺|太|特别|好|真)?\\s*(${FELT_RE})`).test(c)
@@ -194,13 +303,15 @@ export function classifyClause(clause, { speaker = 'other', prevAskedSelf = fals
 /** 整段（他 + 她）评估：证据分账、C 合并、moment 判定。 */
 export function scoreTurn({ otherText = '', selfText = '', prevAskedSelf = false, contagion = null, tone = true } = {}) {
   const hisClauses = splitClauses(otherText).map((s) => classifyClause(s, { speaker: 'other' }))
-  const herClauses = splitClauses(selfText).map((s) => classifyClause(s, { speaker: 'self', prevAskedSelf }))
+  selfText = String(selfText || '')
+  const selfParts = splitClauses(selfText)
+  const herClauses = selfParts.map((s) => classifyClause(s, { speaker: 'self', prevAskedSelf }))
   const otherEvidence = [...new Set(hisClauses.flatMap((r) => r.evidence.map((e) => e.word)))]
   const transferEvidence = [...new Set([...hisClauses, ...herClauses].flatMap((r) => (r.transfer || []).map((e) => e.word)))]
   // 疑问/反问里的裸感受词是"回声"，不记成她的证据（S16「难过？呵呵」）
   const echo = /[?？]/.test(String(selfText || ''))
   const selfEvidence = [...new Set(herClauses.flatMap((r, i) => {
-    const raw = splitClauses(selfText)[i] || ''
+    const raw = selfParts[i] || ''
     if (echo && /^(烦|闷|累|疼|怕|慌|难受|委屈|堵|酸|丧|难过|低落|焦虑|孤单|生气|开心|高兴|松|暖|舒服|轻松|踏实|爽|安|喜)$/.test(raw)) return []
     return r.evidence.map((e) => e.word)
   }))]
@@ -235,15 +346,31 @@ export function scoreTurn({ otherText = '', selfText = '', prevAskedSelf = false
   return { otherEvidence, selfEvidence, transferEvidence, otherFeatures: featureFlags(otherText), selfFeatures: featureFlags(selfText), cues, write, moment, sources: [...sources] }
 }
 
+// 时间收毫秒、Date 和 ISO 文字，回合号收数字和数字文字。认不出的才不写。
+function clockOf(now, turnIndex) {
+  const text = value => typeof value === 'string' && value.trim()
+  const at = typeof now === 'number' || now instanceof Date || text(now) ? new Date(now).getTime() : NaN
+  const turn = turnIndex === null ? 0 : text(turnIndex) ? Number(turnIndex) : turnIndex
+  return Number.isFinite(at) && Number.isFinite(turn) ? { turn, day: new Date(at).toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' }) } : null
+}
+
+// 旧日志里缺回合号的行照样算进当天的次数，只是不参与冷却。
+function validWriteState(state) {
+  return state && typeof state === 'object' && !Array.isArray(state)
+    && (state.intakeLog === undefined || (Array.isArray(state.intakeLog)
+      && state.intakeLog.every(row => row && typeof row === 'object')))
+}
+
 /** 跨回合配额：冷却 2 回合、每 3 回合≤2 次、每天≤6 次。 */
 export function allowWrite(state, { turnIndex = 0, now = Date.now() } = {}) {
-  if (!state || typeof state !== 'object') return false;
+  const clock = clockOf(now, turnIndex)
+  if (!clock || !validWriteState(state)) return false
+  const { turn, day } = clock
   const log = Array.isArray(state.intakeLog) ? state.intakeLog : []
   const last = log[log.length - 1]
-  if (last && turnIndex - last.turn < COOLDOWN_TURNS) return false
-  const recent = log.filter((x) => turnIndex - x.turn <= 3)
+  if (last && turn - last.turn < COOLDOWN_TURNS) return false
+  const recent = log.filter((x) => turn - x.turn <= 3)
   if (recent.length >= 2) return false
-  const day = new Date(now).toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' })
   if (log.filter((x) => x.day === day).length >= DAY_CAP) return false
   return true
 }
@@ -253,15 +380,14 @@ export function allowWrite(state, { turnIndex = 0, now = Date.now() } = {}) {
  * `now` 必须由调用方传入（不隐藏时钟）；`write` 为空时返回 null，不占配额。
  */
 export function recordWrite(state, { turnIndex = 0, now, write = null } = {}) {
-  if (!state || typeof state !== 'object') return null;
-  if (!Number.isFinite(now)) return null;
+  const clock = clockOf(now, turnIndex)
+  if (!clock || !validWriteState(state)) return null
   if (!write || typeof write !== 'object') return null;
   if (!['v', 'a'].includes(write.dim)) return null;
   if (typeof write.value !== 'number' || !Number.isFinite(write.value)) return null;
   if (typeof write.source !== 'string' || !write.source.trim()) return null;
   const prev = Array.isArray(state.intakeLog) ? state.intakeLog.slice() : []
-  const day = new Date(now).toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' })
-  prev.push({ turn: turnIndex, day, dim: write.dim || '', value: write.value || 0, source: write.source || '' })
+  prev.push({ ...clock, dim: write.dim || '', value: write.value || 0, source: write.source || '' })
   return { ...state, intakeLog: prev.slice(-100) }
 }
 
@@ -270,10 +396,12 @@ export function recordWrite(state, { turnIndex = 0, now, write = null } = {}) {
  * 返回 true 才允许 noteCandidate。
  */
 export function momentDue(state, { turnIndex = 0, sources = [], now = Date.now() } = {}) {
+  const clock = clockOf(now, turnIndex)
+  if (!clock) return false
+  const { turn, day } = clock
   const norm = normalizeSources(sources)
   if (norm.length < 2) return false
-  if (Number.isFinite(state.lastMomentTurn) && turnIndex - state.lastMomentTurn < 2) return false
-  const day = new Date(now).toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' })
+  if (Number.isFinite(state.lastMomentTurn) && turn - state.lastMomentTurn < 2) return false
   const pair = norm.sort().join('+')
   const pairs = Array.isArray(state.momentPairs) ? state.momentPairs : []
   if (pairs.filter(p => p.day === day).length >= MOMENT_DAY_CAP) return false
@@ -282,17 +410,20 @@ export function momentDue(state, { turnIndex = 0, sources = [], now = Date.now()
 }
 
 export function recordMoment(state, { turnIndex = 0, sources = [], now = Date.now() } = {}) {
-  const day = new Date(now).toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' })
+  const clock = clockOf(now, turnIndex)
+  if (!clock) return
+  const { turn, day } = clock
   state.momentPairs = Array.isArray(state.momentPairs) ? state.momentPairs : []
-  state.momentPairs.push({ day, pair: normalizeSources(sources).sort().join('+'), turn: turnIndex })
+  state.momentPairs.push({ day, pair: normalizeSources(sources).sort().join('+'), turn })
   state.momentPairs = state.momentPairs.slice(-50)
-  state.lastMomentTurn = turnIndex
+  state.lastMomentTurn = turn
 }
 
 /** 传染源门槛：置信度 ≥0.4 且 |push| ≥0.12，两个条件同时满足才算（宿主入口同口径）。 */
 export function contagionCueOf(contagion) {
   const confidence = Number(contagion?.confidence ?? 0)
   const push = Number(contagion?.push ?? 0)
+  if (!Number.isFinite(confidence) || !Number.isFinite(push)) return null
   if (confidence < 0.4 || Math.abs(push) < 0.12) return null
   return { source: 'contagion', dim: 'v', value: Math.sign(push) * C_CONTAGION, strong: false }
 }
@@ -323,7 +454,7 @@ export function mergeMomentWindow(state, { turnIndex = 0, sources = [] } = {}) {
   }
   for (const s of normalizeSources(sources)) last[s] = turnIndex
   // 只保留 3 回合内出现过的来源；空回合不会给旧证据续期
-  const alive = Object.fromEntries(Object.entries(last).filter(([, t]) => turnIndex - t <= 3))
+  const alive = Object.fromEntries(Object.entries(last).filter(([, t]) => t <= turnIndex && turnIndex - t <= 3))
   w.sources = Object.keys(alive)
   w.last = alive
   w.turn = turnIndex

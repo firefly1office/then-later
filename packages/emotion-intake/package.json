@@ -1,15 +1,20 @@
 {
   "name": "whale-emotion-intake",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "type": "module",
   "description": "Turn a message into emotion candidates: clause-level experiencer check, evidence vs felt separation, per-turn caps.",
   "license": "MIT",
   "main": "index.js",
+  "types": "./index.d.ts",
   "exports": {
-    ".": "./index.js"
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    }
   },
   "files": [
     "index.js",
+    "index.d.ts",
     "example.mjs",
     "README.md",
     "LICENSE"
