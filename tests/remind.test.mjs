@@ -107,6 +107,21 @@ test('醒来主动递：到日子的那件天天排头，别的照样一天换�
   assert.equal(got.join(''), 'ac' + 'bd' + 'be' + 'ba' + 'bc' + 'bd')
 })
 
+test('醒来主动递：好几件都到了日子就轮着来，没有哪件一直被挡着', async (t) => {
+  const run = async (ons) => {
+    const root = store(t, ['a', 'b', 'c', 'd'].map((x) => row('exp_' + x, '尾巴' + x, ons[x] ? { remindOn: day(ons[x]) } : {})))
+    let now = 0
+    let turn = 0
+    const on = createActiveMemory(memOf(root), { chatKey: OWNER, allows: () => true, now: () => now })
+    const got = []
+    for (let n = 10; n < 14; n++) for (const hour of [9, 20]) { now = new Date(2026, 11, n, hour).getTime(); got.push((await on({ turn: ++turn, trigger: 'wake' })).id.slice(-1)) }
+    return got.join('')
+  }
+  assert.equal(await run({ a: 10, b: 10, c: 10 }), 'ab' + 'ca' + 'bc' + 'ab')
+  // 日子错开的：刚到的那件先递，之后一样轮
+  assert.equal(await run({ a: 10, b: 11, c: 12 }), 'ad' + 'ba' + 'cb' + 'ac')
+})
+
 test('引用了封存那件的，三条路都不提；没写过这两栏的库不多读', async (t) => {
   const root = store(t, [row('exp_s', ''), row('exp_d', '问问灯塔的事', { remindWhen: ['灯塔'] })])
   const dir = memOf(root)

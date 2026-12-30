@@ -24,6 +24,7 @@ const LABELS = {
 export function createActiveMemory(dir, { chatKey, allows, port, embed, now = Date.now, lang = 'zh' }) {
   if (typeof allows !== 'function') throw Error('a host visibility predicate is required')
   const seen = new Map()
+  const dueShown = new Map()
   let lastWakeId = null
   let latestTurn = -1
   return async function onEvent({ turn, trigger, text = '', context = '' }, signal) {
@@ -43,8 +44,9 @@ export function createActiveMemory(dir, { chatKey, allows, port, embed, now = Da
       if (trigger === 'wake') {
         const open = readLayers(dir, { ...options, layer: 'working' })
         const start = open.findIndex(r => r.id === lastWakeId) + 1
-        // 写了哪天想起的：没到不递，到了排在前头
+        // 写了哪天想起的：没到不递，到了排在前头；好几件都到了，就轮着来，最久没递过的先
         const { due, waiting } = sortByDay(hasReminders(dir) ? sourcedVisibleRows(dir, { allows }).filter(stillOpen) : [], new Date(time))
+        due.sort((a, b) => (dueShown.get(a.id) ?? 0) - (dueShown.get(b.id) ?? 0))
         const early = new Set(waiting.map(r => r.id))
         const turn = due.map(r => open.find(o => o.id === r.id)).filter(Boolean).concat(open.slice(start), open.slice(0, start))
         const row = turn.find(r => !recent(r.id) && !early.has(r.id))
@@ -76,7 +78,8 @@ export function createActiveMemory(dir, { chatKey, allows, port, embed, now = Da
       if (seen.has(planned.item.id)) return quiet('nothing-due')
       seen.set(planned.item.id, delivered)
       // 到日子的那件不算轮到了哪儿：不然它天天排头，后面总从它的下一件起，别的几件一周都轮不上
-      if (trigger === 'wake' && !planned.item.due) lastWakeId = planned.item.id
+      if (planned.item.due) dueShown.set(planned.item.id, delivered)
+      else if (trigger === 'wake') lastWakeId = planned.item.id
     }
     return planned.result
   }
