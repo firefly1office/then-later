@@ -702,6 +702,8 @@ else try {
   }
 } catch (e) {
   const failure = writeFailure(e, readsMemory() ? 'READ_FAILED' : 'WRITE_FAILED')
+  // 文件系统错误经公共回执隐藏了细节。本地命令仍需给出库生成的恢复指引。
+  if (e.archiveStatus && !failure.error.includes(e.archiveStatus)) failure.error += ' ' + e.archiveStatus
   if (e.code === 'IMPORT_WOULD_LOSE') Object.assign(failure, { count: e.count, newest: e.newest })
   if (!e.code && e.archiveOption) {
     failure.code = 'INVALID_INPUT'

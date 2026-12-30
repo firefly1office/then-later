@@ -66,6 +66,7 @@ export interface ImportReceipt {
   manifestMismatch?: true
   /** 包里有、清单没列的文件，没有导入 */
   unlisted?: string[]
+  leftovers?: string[]
   warning?: string
 }
 
@@ -105,6 +106,8 @@ export interface ImportRecovery {
   /** 恢复失败或目标冲突时说明卡在哪 */
   error?: string
   stage?: string
+  leftovers?: string[]
+  warning?: string
 }
 
 /** 恢复被打断的导入（断电/崩溃后调用）：能自动恢复就恢复，不能就保留日志和产物等人工处理 */

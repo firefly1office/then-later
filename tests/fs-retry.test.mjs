@@ -61,3 +61,65 @@ test('建锁失败和立刻再试均提示空锁路径和回收期限', t => {
   fs.utimesSync(lock, 0, 0)
   assert.equal(run(), 42)
 })
+
+import { exportArchive, importArchive, recoverImport, verifyArchive } from '../packages/core/lib/archive.js'
+
+function archiveFiles(t) {
+  const root = fixture(t)
+  const target = path.join(root, 'mem')
+  fs.mkdirSync(target)
+  fs.writeFileSync(path.join(target, 'entry'), 'new')
+  const pack = exportArchive(target, root).dir
+  fs.writeFileSync(path.join(target, 'entry'), 'old')
+  const install = () => importArchive(pack, target, { force: true })
+  return { target, install, root, journal: target + '.import-journal.json' }
+}
+
+test('导入换名和回滚都失败，恢复接回旧库并报告清理残留', t => {
+  const { target, install, journal } = archiveFiles(t)
+  const rename = fail(t, 'renameSync', (_, dest) => dest === target)
+  let message
+  assert.throws(install, e => { message = e.message; return true })
+  const { stage, backup } = JSON.parse(fs.readFileSync(journal))
+  const failed = recoverImport(target)
+  assert.equal(failed.action, 'restore-failed')
+  for (const text of [message, failed.error]) {
+    for (const p of [target, stage, backup, journal]) assert.ok(text.includes(p), text)
+    assert.match(text, /旧库/)
+  }
+  rename.restore()
+  const remove = fail(t, 'rmSync', p => p === stage || p === journal)
+  const result = recoverImport(target)
+  assert.equal(result.action, 'restored-backup')
+  assert.deepEqual(result.leftovers, [stage, journal])
+  assert.match(result.warning, /已还原/)
+  assert.equal(fs.readFileSync(path.join(target, 'entry'), 'utf8'), 'old')
+  remove.restore()
+  recoverImport(target)
+  assert.ok(!fs.existsSync(stage) && !fs.existsSync(journal))
+})
+
+test('已安装但日志没删掉，保留并指出旧库', t => {
+  const { target, install, journal } = archiveFiles(t)
+  const remove = fail(t, 'rmSync', p => p === journal)
+  const receipt = install()
+  assert.equal(receipt.ok, true)
+  assert.deepEqual(receipt.leftovers, [journal])
+  assert.match(receipt.warning, /已装好/)
+  assert.ok(receipt.warning.includes(receipt.backup))
+  remove.restore()
+  recoverImport(target)
+  assert.ok(!fs.existsSync(journal))
+  assert.equal(fs.readFileSync(path.join(receipt.backup, 'entry'), 'utf8'), 'old')
+})
+
+test('导出失败点名没清掉的半包，另存可重试', t => {
+  const { target, root } = archiveFiles(t)
+  const partial = path.join(root, 'partial')
+  const write = fail(t, 'writeFileSync', p => String(p).endsWith('manifest.json'), 'ENOSPC')
+  const remove = fail(t, 'rmSync', p => p === partial)
+  assert.throws(() => exportArchive(target, root, { name: 'partial' }), e => e.message.includes(partial))
+  write.restore()
+  remove.restore()
+  verifyArchive(exportArchive(target, root, { name: 'again' }).dir)
+})

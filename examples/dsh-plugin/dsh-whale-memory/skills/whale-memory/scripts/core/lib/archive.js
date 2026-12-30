@@ -13,7 +13,7 @@ import { pathToFileURL } from 'node:url'
 import { checkImportSource, otherImportLibrary } from './env.js'
 import { loadAll } from './self-experience.js'
 import { writeFileAtomic, fsyncDir, internals as lock, withOuterWriteLock } from './file-lock.js'
-import { conflictMessage, IMPORT_JOURNAL_FORMAT, importJournalPath, readImportJournal, journalArtifacts, scanInterruptedSiblings, interruption } from './import-state.js'
+import { conflictMessage, IMPORT_JOURNAL_FORMAT, importJournalPath, readImportJournal, journalArtifacts, scanInterruptedSiblings } from './import-state.js'
 export { importJournalPath, importInterrupted } from './import-state.js'
 import { appendLog } from './append-line.js'
 import { fileVersion } from './file-version.js'
@@ -156,9 +156,37 @@ function journalOwnerAlive(journal) {
   }
 }
 
-function removeImportJournal(target) {
-  try { fs.rmSync(importJournalPath(target), { force: true }) } catch { }
-  fsyncDir(path.dirname(target))
+function importPaths(target, stage, backup) {
+  return ' 目标 / Target: ' + target + '，暂存 / Stage: ' + (stage || '—')
+    + '，旧库路径，请保留原件 / Original (keep): ' + (backup || '—')
+    + '，日志 / Journal: ' + importJournalPath(target)
+}
+
+function removeArtifact(file, recursive) {
+  try { fs.rmSync(file, { recursive, force: true }) } catch { /* 以实际残留为准 */ }
+  try { return !!fs.lstatSync(file, { throwIfNoEntry: false }) } catch { return true }
+}
+
+const installedStatus = '新库已装好。New library installed.'
+const restoredStatus = '旧库已还原到目标。Original restored to target.'
+
+function cleanupImport(target, stages, backup, status, { journal = true, stage = stages.join(', ') } = {}) {
+  const leftovers = stages.filter(p => removeArtifact(p, true))
+  // 暂存没清完时保留日志，下次按日志重试，不凭目录名字删。
+  if (journal) {
+    const file = importJournalPath(target)
+    if (leftovers.length ? fs.existsSync(file) : removeArtifact(file, false)) leftovers.push(file)
+    fsyncDir(path.dirname(target))
+  }
+  if (!leftovers.length) return {}
+  return { leftovers, warning: status + ' 未清理 / Cleanup pending: ' + leftovers.join(', ') + importPaths(target, stage, backup) }
+}
+
+function restoreFailure(target, stage, backup, error) {
+  return recoverResult(target, 'restore-failed', {
+    backup, stage,
+    error: '未能恢复，请保留原件。Recovery failed. Keep all copies.' + importPaths(target, stage, backup) + ' ' + error.message
+  })
 }
 
 function recoverResult(target, action, extra = {}) {
@@ -189,63 +217,56 @@ export function recoverImport(memDir) {
 
   if (!journal) {
     if (targetExists) {
-      return recoverResult(target, journalExists ? 'journal-unreadable-target-intact' : 'no-journal', interruption(target, true) ? { error: conflictMessage } : {})
+      if (!journalExists) return recoverResult(target, 'no-journal')
+      const { stages, backups } = scanInterruptedSiblings(target)
+      return recoverResult(target, 'journal-unreadable-target-intact', stages.length && backups.length ? {
+        error: conflictMessage + importPaths(target, stages.join(', '), backups.join(', '))
+      } : {})
     }
     // 日志丢了（老版本崩溃/被手工删掉）时按老命名兜底：备份与暂存同时存在才动手
     const siblings = scanInterruptedSiblings(target)
     if (siblings.backups.length && siblings.stages.length) {
       const backup = siblings.backups[siblings.backups.length - 1]
       try { fs.renameSync(backup, target) } catch (error) {
-        return recoverResult(target, 'restore-failed', { backup, error: String(error?.message || error) })
+        return restoreFailure(target, siblings.stages.join(', '), backup, error)
       }
-      for (const stage of siblings.stages) {
-        try { fs.rmSync(stage, { recursive: true, force: true }) } catch { }
-      }
-      try { fs.rmSync(journalFile, { force: true }) } catch { }
-      fsyncDir(path.dirname(target))
-      return recoverResult(target, 'restored-backup-fallback', { recovered: true, backup })
+      return recoverResult(target, 'restored-backup-fallback', {
+        recovered: true, backup, ...cleanupImport(target, siblings.stages, backup, restoredStatus)
+      })
     }
-    return recoverResult(target, journalExists ? 'missing-target-and-artifacts' : 'no-journal')
+    if (!journalExists) return recoverResult(target, 'no-journal')
+    return recoverResult(target, 'missing-target-and-artifacts', {
+      error: '日志不可读，未恢复。Unreadable journal. Recovery stopped.'
+        + importPaths(target, siblings.stages.join(', '), siblings.backups.join(', '))
+    })
   }
 
   if (journalOwnerAlive(journal)) return recoverResult(target, 'in-progress')
   const { backup, stage, backupExists, stageExists } = journalArtifacts(target, journal)
 
   if (!targetExists) {
-    if (backupExists) {
-      try { fs.renameSync(backup, target) } catch (error) {
-        return recoverResult(target, 'restore-failed', { backup, error: String(error?.message || error) })
-      }
-      if (stageExists) {
-        try { fs.rmSync(stage, { recursive: true, force: true }) } catch { }
-      }
-      try { fs.rmSync(journalFile, { force: true }) } catch { }
-      fsyncDir(path.dirname(target))
-      return recoverResult(target, 'restored-backup', { recovered: true, backup })
+    if (!backupExists && !stageExists) {
+      return recoverResult(target, 'missing-target-and-artifacts', {
+        backup, stage, error: '未找到可恢复的目录。No copy found.' + importPaths(target, stage, backup)
+      })
     }
-    if (stageExists) {
-      try { fs.renameSync(stage, target) } catch (error) {
-        return recoverResult(target, 'restore-failed', { stage, error: String(error?.message || error) })
-      }
-      try { fs.rmSync(journalFile, { force: true }) } catch { }
-      fsyncDir(path.dirname(target))
-      return recoverResult(target, 'installed-stage', { recovered: true, backup: '' })
+    try { fs.renameSync(backupExists ? backup : stage, target) } catch (error) {
+      return restoreFailure(target, stage, backup, error)
     }
-    // 目录不见了、备份和暂存也都不在：保留日志，等人看
-    return recoverResult(target, 'missing-target-and-artifacts', { backup })
+    return recoverResult(target, backupExists ? 'restored-backup' : 'installed-stage', {
+      recovered: true, backup: backupExists ? backup : '',
+      ...cleanupImport(target, backupExists && stageExists ? [stage] : [], backup, backupExists ? restoredStatus : installedStatus, { stage })
+    })
   }
 
-  if (backupExists && stageExists) return recoverResult(target, 'target-conflict', { backup, stage, error: conflictMessage })
+  if (backupExists && stageExists) return recoverResult(target, 'target-conflict', {
+    backup, stage, error: conflictMessage + importPaths(target, stage, backup)
+  })
 
-  // target 在：说明新目录已经装好（或还没开始搬），暂存目录只是没来得及清
-  if (stageExists) {
-    try { fs.rmSync(stage, { recursive: true, force: true }) } catch { }
-  }
-  try { fs.rmSync(journalFile, { force: true }) } catch { }
-  fsyncDir(path.dirname(target))
+  const status = backupExists ? installedStatus : '目标目录已保留。Target kept.'
   return recoverResult(target, stageExists ? 'kept-target' : 'kept-installed', {
-    recovered: true,
-    backup: backupExists ? backup : ''
+    recovered: true, backup: backupExists ? backup : '',
+    ...cleanupImport(target, stageExists ? [stage] : [], backup, status, { stage })
   })
 }
 
@@ -258,10 +279,10 @@ function recoveryBusyError() {
 }
 
 function manualRecoveryError(recovery) {
-  if (recovery.action === 'target-conflict' || recovery.action === 'journal-unreadable-target-intact') return Object.assign(new Error(conflictMessage), { code: 'IMPORT_TARGET_CONFLICT' })
+  if (recovery.action === 'target-conflict' || recovery.action === 'journal-unreadable-target-intact') return Object.assign(new Error(recovery.error || conflictMessage), { code: 'IMPORT_TARGET_CONFLICT', archiveStatus: recovery.error })
   return new Error(
     'An earlier import was interrupted and could not be recovered automatically. Keep the journal and inspect the backup/stage directories: '
-    + recovery.journal + '（上一次导入被打断，没能自动恢复。请保留这个日志文件并检查旁边的备份/暂存目录：' + recovery.journal + '）'
+    + recovery.journal + '（上一次导入被打断，没能自动恢复。请保留这个日志文件并检查旁边的备份/暂存目录：' + recovery.journal + '）' + (recovery.error || importPaths(recovery.target, recovery.stage, recovery.backup))
   )
 }
 
@@ -567,6 +588,7 @@ export function exportArchive(memDir, outDir, { name = '' } = {}) {
   const recovery = recoverImport(memDir)
   if (recovery.action === 'in-progress') throw recoveryBusyError()
   if (recoveryNeedsAttention(recovery)) throw manualRecoveryError(recovery)
+  if (recovery.warning) console.warn(recovery.warning)
   if (!fs.existsSync(memDir)) throw archiveArgument('--data', 'Memory directory not found: ' + memDir + '（没有找到记忆目录：' + memDir + '）')
   const target = path.resolve(outDir, name || 'memory-export-' + stamp())
   if (inside(target, memDir) || inside(memDir, target)) throw archiveArgument('--out', 'Export directory and memory directory must not be inside each other: ' + target + '（导出目录不能和记忆目录互相包含：' + target + '）')
@@ -596,7 +618,14 @@ export function exportArchive(memDir, outDir, { name = '' } = {}) {
   let manifestFiles = []
   let bytes = 0
   let done = false
-  const cleanTarget = () => { try { fs.rmSync(target, { recursive: true, force: true }) } catch { } }
+  const cleanTarget = (cause) => {
+    if (!removeArtifact(target, true)) return
+    const error = cause || new Error('无法重新导出。Cannot retry export.')
+    error.leftovers = [target]
+    error.archiveStatus = '半包未清理，请另选目录。Incomplete export remains. Use another folder: ' + target
+    error.message += ' ' + error.archiveStatus
+    throw error
+  }
   for (let attempt = 1; attempt <= EXPORT_ATTEMPTS && !done; attempt += 1) {
     if (attempt > 1) {
       cleanTarget()
@@ -665,7 +694,7 @@ export function exportArchive(memDir, outDir, { name = '' } = {}) {
       if (!(error && error.code === 'ENOENT')) {
         if (db) { try { db.close() } catch { } }
         db = null
-        cleanTarget()
+        cleanTarget(error)
         throw error
       }
       done = false
@@ -698,7 +727,7 @@ export function exportArchive(memDir, outDir, { name = '' } = {}) {
   })
   let manifest
   try { manifest = buildManifest() } catch (error) {
-    cleanTarget()
+    cleanTarget(error)
     throw error
   }
   try {
@@ -707,8 +736,9 @@ export function exportArchive(memDir, outDir, { name = '' } = {}) {
     syncFiles(target, [manifestName])
     fsyncDir(path.dirname(target))
   } catch (cause) {
-    cleanTarget()
-    throw new Error('导出未能落盘，保留旧备份。检查可用空间和写权限后重试。（Export could not be saved. Older backups were kept. Check disk space and permissions, then retry.）', { cause })
+    const error = new Error('导出未能落盘，保留旧备份。检查可用空间和写权限后重试。（Export could not be saved. Older backups were kept. Check disk space and permissions, then retry.）', { cause })
+    cleanTarget(error)
+    throw error
   }
   return { ok: true, dir: target, files: manifestFiles.length, bytes, counts: manifest.counts }
 }
@@ -1137,6 +1167,7 @@ function stageImport(fromDir, memDir, target, { force = false, allowRestoringWit
   const recovery = fresh ? { recovered: false } : recoverImport(target)
   if (recovery.action === 'in-progress') throw recoveryBusyError()
   if (recoveryNeedsAttention(recovery)) throw manualRecoveryError(recovery)
+  if (recovery.warning) console.warn(recovery.warning)
   const src = path.resolve(fromDir)
   const exists = !fresh && fs.existsSync(target) && fs.readdirSync(target).length > 0
   const liveDir = fresh ? memDir : target
@@ -1165,7 +1196,7 @@ function stageImport(fromDir, memDir, target, { force = false, allowRestoringWit
   let backupMoved = false
   let installed = false
   let removedEmpty = false
-  let keepArtifacts = false
+  let journalWritten = false
   try {
     for (const f of manifest.files) {
       const source = safeJoin(src, f.name)
@@ -1347,7 +1378,10 @@ function stageImport(fromDir, memDir, target, { force = false, allowRestoringWit
     if (liveDir) checkLive(liveDir)
 
     // 动手改目录之前先落盘日志：从这一刻起任何崩溃都能自动找回旧数据
-    if (!fresh) writeImportJournal(target, { phase: 'prepared', backup, stage })
+    if (!fresh) {
+      writeImportJournal(target, { phase: 'prepared', backup, stage })
+      journalWritten = true
+    }
     if (exists && force) {
       fs.renameSync(target, backup)
       backupMoved = true
@@ -1369,7 +1403,6 @@ function stageImport(fromDir, memDir, target, { force = false, allowRestoringWit
     fs.renameSync(stage, target)
     installed = true
     fsyncDir(path.dirname(target))
-    if (!fresh) removeImportJournal(target)
     const receipt = {
       ok: true,
       files: manifest.files.length,
@@ -1421,42 +1454,37 @@ function stageImport(fromDir, memDir, target, { force = false, allowRestoringWit
         }
       }
     }
+    const cleanup = cleanupImport(target, [], backup, installedStatus, { stage })
+    if (cleanup.warning) {
+      receipt.leftovers = cleanup.leftovers
+      receipt.warning = [receipt.warning, cleanup.warning].filter(Boolean).join(' ')
+    }
     return receipt
   } catch (error) {
+    const paths = importPaths(target, stage, backup)
+    let status = installed ? installedStatus : '未安装，目标未替换。Target not replaced.'
     // 只要还没装好新目录，就把旧目录滚回去。日志第二次写盘失败也走这里，
     // 不能因为“日志没写成功”就把已经移到备份里的旧目录留在外面。
     if (!installed && backupMoved) {
       try {
         fs.renameSync(backup, target)
-        backupMoved = false
+        status = restoredStatus
         fsyncDir(path.dirname(target))
       } catch (rollbackError) {
         // 回滚也失败：保留日志和暂存目录，下一次 recoverImport 还能把备份装回去
-        keepArtifacts = true
-        throw new Error(
-          'Import failed and restoring the backup also failed. The import journal kept the recovery information: '
-          + importJournalPath(target) + '（导入失败，备份也还原失败。恢复信息保留在日志里：' + importJournalPath(target) + '）'
-          + ' [' + String(error?.message || error) + '; ' + String(rollbackError?.message || rollbackError) + ']'
-        )
+        throw new Error('导入失败，旧库未换回。Import failed and restoring the backup also failed.'
+          + paths + ' ' + error.message + ' / ' + rollbackError.message, { cause: error })
       }
     }
     if (!installed && removedEmpty) {
-      // 目标原本是空目录（rmdir 已经删掉）。保留完整暂存目录和日志，下次 recoverImport 会装回去
-      keepArtifacts = true
-      throw new Error(
-        'Import failed after removing the empty target directory; the staged copy was kept for automatic recovery: '
-        + importJournalPath(target) + '（导入失败。完整暂存副本已保留，下次导入会自动恢复：' + importJournalPath(target) + '）'
-        + ' [' + String(error?.message || error) + ']'
-      )
+      throw new Error('尚未装好，保留暂存和日志供恢复。Staged copy kept for automatic recovery.'
+        + paths + ' ' + error.message, { cause: error })
     }
+    const cleanup = cleanupImport(target, installed ? [] : [stage], backup, status, { journal: journalWritten, stage })
+    if (cleanup.leftovers) error.leftovers = cleanup.leftovers
+    error.archiveStatus = cleanup.warning || status + paths
+    error.message += ' ' + error.archiveStatus
     throw error
-  } finally {
-    if (!keepArtifacts) {
-      try { fs.rmSync(stage, { recursive: true, force: true }) } catch { }
-      // 成功、回滚成功、或根本没动过目录时，日志已无意义；失败且保留产物时上面会置 keepArtifacts
-      if (!fresh && !installed) removeImportJournal(target)
-      // 新建的上级目录由 importArchive 在放开外锁之后清理（见上面）
-    }
   }
 }
 
