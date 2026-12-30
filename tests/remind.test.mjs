@@ -97,6 +97,16 @@ test('醒来主动递的那条路也看日子：没到不递，到了排在前�
   assert.deepEqual(await wakeOn(20), ['exp_a', 'exp_b'])
 })
 
+test('醒来主动递：到日子的那件天天排头，别的照样一天换一件', async (t) => {
+  const root = store(t, ['a', 'b', 'c', 'd', 'e'].map((x) => row('exp_' + x, '尾巴' + x, x === 'b' ? { remindOn: day(10) } : {})))
+  let now = 0
+  let turn = 0
+  const on = createActiveMemory(memOf(root), { chatKey: OWNER, allows: () => true, now: () => now })
+  const got = []
+  for (let n = 9; n < 15; n++) for (const hour of [9, 20]) { now = new Date(2026, 11, n, hour).getTime(); got.push((await on({ turn: ++turn, trigger: 'wake' })).id.slice(-1)) }
+  assert.equal(got.join(''), 'ac' + 'bd' + 'be' + 'ba' + 'bc' + 'bd')
+})
+
 test('引用了封存那件的，三条路都不提；没写过这两栏的库不多读', async (t) => {
   const root = store(t, [row('exp_s', ''), row('exp_d', '问问灯塔的事', { remindWhen: ['灯塔'] })])
   const dir = memOf(root)

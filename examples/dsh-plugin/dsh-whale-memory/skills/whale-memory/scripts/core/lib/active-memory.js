@@ -48,7 +48,7 @@ export function createActiveMemory(dir, { chatKey, allows, port, embed, now = Da
         const early = new Set(waiting.map(r => r.id))
         const turn = due.map(r => open.find(o => o.id === r.id)).filter(Boolean).concat(open.slice(start), open.slice(0, start))
         const row = turn.find(r => !recent(r.id) && !early.has(r.id))
-        if (row) item = { id: row.id, layer: 'working', passage: row.fields[0] }
+        if (row) item = { id: row.id, layer: 'working', passage: row.fields[0], due: due.some(r => r.id === row.id) }
       } else {
         const hit = (await recallDual(dir, text, options)).items[0]
         if (hit) item = { id: hit.id, layer: hit.layer, passage: hit.passages[0] }
@@ -75,7 +75,8 @@ export function createActiveMemory(dir, { chatKey, allows, port, embed, now = Da
     if (planned.item) {
       if (seen.has(planned.item.id)) return quiet('nothing-due')
       seen.set(planned.item.id, delivered)
-      if (trigger === 'wake') lastWakeId = planned.item.id
+      // 到日子的那件不算轮到了哪儿：不然它天天排头，后面总从它的下一件起，别的几件一周都轮不上
+      if (trigger === 'wake' && !planned.item.due) lastWakeId = planned.item.id
     }
     return planned.result
   }
