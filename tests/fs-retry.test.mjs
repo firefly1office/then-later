@@ -209,3 +209,50 @@ test('Markdown 更新链接指向的普通文件，保留符号链接', async t 
   assert.ok(fs.lstatSync(link).isSymbolicLink())
   assert.match(fs.readFileSync(file, 'utf8'), /书里的字/)
 })
+
+import { generateTokenFile } from '../packages/core/bin/private-token.mjs'
+
+test('令牌写到一半没有发布，重试独占发布', t => {
+  const root = fixture(t)
+  const token = path.join(root, 'secret')
+  const run = () => generateTokenFile(token, 'test')
+  const write = fs.writeFileSync
+  const fault = t.mock.method(fs, 'writeFileSync', (fd, text) => {
+    write(fd, text.slice(0, 3))
+    throw Object.assign(new Error('disk full'), { code: 'ENOSPC' })
+  }).mock
+  assert.throws(run, { code: 'ENOSPC' })
+  assert.deepEqual(fs.readdirSync(root), [])
+  fault.restore()
+  const created = run()
+  assert.throws(run, { code: 'EEXIST' })
+  assert.equal(fs.readFileSync(token, 'utf8'), created.token + '\n')
+  assert.deepEqual(fs.readdirSync(root), ['secret'])
+})
+
+test('令牌临时名被替换或正式名被抢先创建时不删别人的文件', t => {
+  const root = fixture(t)
+  const token = path.join(root, 'secret')
+  const run = () => generateTokenFile(token, 'test')
+  const write = fs.writeFileSync
+  let replaced
+  const fault = t.mock.method(fs, 'writeFileSync', () => {
+    replaced = path.join(root, fs.readdirSync(root)[0])
+    fs.renameSync(replaced, replaced + '.moved')
+    write(replaced, '其他文件')
+    throw new Error('stop')
+  }).mock
+  assert.throws(run, /stop/)
+  assert.equal(fs.readFileSync(replaced, 'utf8'), '其他文件')
+  fault.restore()
+  const link = fs.linkSync
+  const race = t.mock.method(fs, 'linkSync', (src, dest) => {
+    write(dest, '先到', { flag: 'wx' })
+    link(src, dest)
+  }).mock
+  assert.throws(run, { code: 'EEXIST' })
+  assert.equal(fs.readFileSync(token, 'utf8'), '先到')
+  race.restore()
+  fs.unlinkSync(token)
+  assert.equal(run().created, true)
+})

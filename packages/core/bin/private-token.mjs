@@ -26,14 +26,27 @@ function restrictWindowsAcl(file) {
 export function generateTokenFile(tokenFile, platform = process.platform) {
   const token = crypto.randomBytes(32).toString('hex')
   fs.mkdirSync(path.dirname(tokenFile), { recursive: true })
-  // wx：别人抢先建了就报错，不覆盖。先建空文件、收紧权限，再经同一个句柄写令牌：令牌不在宽权限下落盘
-  const fd = fs.openSync(tokenFile, 'wx', 0o600)
+  // 先在同目录写全，再用硬链接独占发布。改名会覆盖抢先建好的令牌。
+  const tmp = tokenFile + '.tmp-' + crypto.randomUUID()
+  const fd = fs.openSync(tmp, 'wx', 0o600)
+  const ours = () => {
+    const held = fs.fstatSync(fd, { bigint: true })
+    const named = fs.lstatSync(tmp, { bigint: true, throwIfNoEntry: false })
+    return named?.isFile() && held.ino !== 0n && held.dev === named.dev && held.ino === named.ino
+  }
   let acl = null
   try {
-    if (platform === 'win32') acl = restrictWindowsAcl(tokenFile)
+    if (platform === 'win32') acl = restrictWindowsAcl(tmp)
     fs.writeFileSync(fd, token + '\n', 'utf8')
+    fs.fsyncSync(fd)
+    if (!ours() || fs.fstatSync(fd).size !== token.length + 1) throw new Error('令牌未能完整写入。Token not published.')
+    fs.linkSync(tmp, tokenFile)
   } finally {
-    fs.closeSync(fd)
+    try {
+      if (ours()) fs.unlinkSync(tmp)
+    } catch {
+      console.warn('令牌临时文件未清理，请核对权限。Check temporary token file permissions:', tmp)
+    } finally { fs.closeSync(fd) }
   }
   const out = { token, source: 'file', created: true }
   if (acl) {
