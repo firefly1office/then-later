@@ -26,7 +26,7 @@ export const LOCKED_MESSAGE = 'The file is locked by another process; try again 
 export function isLockTimeout(value) {
   if (value && typeof value === 'object' && value.code === 'LOCK_TIMEOUT') return true
   const message = typeof value === 'string' ? value : value && typeof value.message === 'string' ? value.message : ''
-  return message === LOCKED_MESSAGE
+  return message === LOCKED_MESSAGE || message.startsWith(LOCKED_MESSAGE + ' 空锁')
 }
 
 // N3：目录级写锁。同一个记忆目录里的所有"读-算-写"（记录、后记、封存、想起、撤回）共用这一把：
@@ -183,11 +183,12 @@ export function withFileLock(lockPath, fn, { timeoutMs = DEFAULT_TIMEOUT_MS, sta
   if (pending) release(lockPath, pending)
   const start = performance.now()
   for (;;) {
-    if (acquire(lockPath, owner)) break
+    if (acquire(lockPath, owner, staleAfter)) break
     // 过时锁只在持有者已退出（或跨机心跳过期）时回收；活着就继续等。
     tryReclaimIfStale(lockPath, staleAfter, owner)
-    // code 是给上层分辨「稍后重试」用的（本机服务据此回 503）；消息原文不变，按消息判断的旧代码照常工作
-    if (performance.now() - start >= waitMs) throw Object.assign(new Error(LOCKED_MESSAGE), { code: 'LOCK_TIMEOUT' })
+    if (performance.now() - start >= waitMs) {
+      throw Object.assign(new Error(LOCKED_MESSAGE + emptyLockHint(lockPath, staleAfter)), { code: 'LOCK_TIMEOUT' })
+    }
     sleep(interval)
   }
   heldTokens.add(token)
@@ -197,7 +198,16 @@ export function withFileLock(lockPath, fn, { timeoutMs = DEFAULT_TIMEOUT_MS, sta
   }
 }
 
-function acquire(lockPath, owner, createParent = true) {
+function emptyLockHint(lockPath, staleMs) {
+  try {
+    if (readOwner(lockPath) !== null) return ''
+    const remaining = Math.max(0, Math.ceil(fs.statSync(lockPath).mtimeMs + staleMs - Date.now()))
+    return ' 空锁若仍无主，超过 ' + staleMs + ' 毫秒后再申请会自动回收（还需约 ' + remaining +
+      ' 毫秒）。Ownerless lock reclaimed on retry after ' + staleMs + ' ms: ' + path.resolve(lockPath)
+  } catch { return '' }
+}
+
+function acquire(lockPath, owner, staleMs, createParent = true) {
   try {
     if (createParent) fs.mkdirSync(path.dirname(lockPath), { recursive: true })
     fs.mkdirSync(lockPath)
@@ -209,8 +219,11 @@ function acquire(lockPath, owner, createParent = true) {
   try {
     fs.writeFileSync(path.join(lockPath, OWNER_FILE), JSON.stringify(owner), 'utf8')
   } catch (error) {
+    try { fs.rmSync(lockPath, { recursive: true, force: true }) } catch {
+      error.message += emptyLockHint(lockPath, staleMs) || ' 锁目录未清理。Lock remains: ' + path.resolve(lockPath)
+      throw error
+    }
     if (!createParent && BUSY.has(error.code)) return false
-    try { fs.rmSync(lockPath, { recursive: true, force: true }) } catch { }
     throw error
   }
   return true
@@ -271,7 +284,7 @@ function tryReclaimIfStale(lockPath, staleMs, claimant) {
   const guard = path.join(lockPath, '.reclaim')
   const pending = pendingReleases.get(path.resolve(guard))
   if (pending) release(guard, pending)
-  if (!acquire(guard, claimant, false)) {
+  if (!acquire(guard, claimant, staleMs, false)) {
     if (fs.existsSync(guard)) tryReclaimIfStale(guard, staleMs, claimant)
     return false
   }

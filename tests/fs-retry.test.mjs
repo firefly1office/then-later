@@ -47,3 +47,17 @@ for (const fault of ['read', 'remove', 'changed']) {
     assert.ok(lines.some(line => line.includes(lock)))
   })
 }
+
+test('建锁失败和立刻再试均提示空锁路径和回收期限', t => {
+  const lock = path.join(fixture(t), '.write.lock')
+  const run = () => withFileLock(lock, () => 42, { staleMs: 12345, timeoutMs: 15, pollMs: 1 })
+  const write = fail(t, 'writeFileSync', p => p === path.join(lock, 'owner.json'), 'ENOSPC')
+  const remove = fail(t, 'rmSync', p => p === lock, 'ENOTEMPTY')
+  const check = code => assert.throws(run, e => e.code === code && e.message.includes(lock) && /12345/.test(e.message))
+  check('ENOSPC')
+  write.restore()
+  remove.restore()
+  check('LOCK_TIMEOUT')
+  fs.utimesSync(lock, 0, 0)
+  assert.equal(run(), 42)
+})
