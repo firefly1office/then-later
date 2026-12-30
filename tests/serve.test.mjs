@@ -1170,11 +1170,22 @@ test('HTTP 体检保留命令行的旧副本提醒，不泄露路径或正文', 
   fs.mkdirSync(cfg.mem, { recursive: true })
   const copy = '.memory.sqlite.resign-backup-2026-12-20T08-30-00-123Z-4321'
   fs.writeFileSync(path.join(cfg.mem, copy), '旧正文')
+  // 命令行带完整路径，走 HTTP 只留名字
+  const temps = [path.join(cfg.mem, 'self-settings.json.tmp-42-' + crypto.randomUUID()), path.join(os.tmpdir(), 'then-later-restore-check-Ab12Cd')]
+  fs.writeFileSync(temps[0], '旧正文')
+  fs.mkdirSync(temps[1])
+  t.after(() => fs.rmdirSync(temps[1]))
   const cli = runDoctor(cfg.mem)
   const { report } = client(createApp(cfg, { doctor: runDoctor })).get('/v1/doctor').body
   assert.equal(report.ok, cli.ok)
   assert.ok(cli.notices.some((s) => s.includes(copy)))
-  assert.deepEqual(report.notices, cli.notices)
+  assert.equal(report.notices.length, 3)
+  assert.equal(report.notices.length, cli.notices.length)
+  for (const file of temps) {
+    assert.ok(cli.notices.some((s) => s.includes(file)), file)
+    assert.ok(report.notices.some((s) => s.endsWith(' ' + path.basename(file))), JSON.stringify(report.notices))
+  }
+  for (const dir of [os.tmpdir(), os.homedir(), cfg.mem]) assert.ok(!JSON.stringify(report).includes(JSON.stringify(dir).slice(1, -1)), dir)
   assert.ok(!JSON.stringify(report).includes(path.basename(cfg.data)))
   assert.doesNotMatch(JSON.stringify(report), /旧正文/)
 })

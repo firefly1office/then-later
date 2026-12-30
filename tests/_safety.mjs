@@ -13,6 +13,12 @@ import path from 'node:path'
 
 const roots = new Set()
 
+// 系统临时目录是共用的：别的进程正在跑的演练、以前硬停留下的副本，体检都会点名，考题就碰运气地红。
+// 每个考题进程用自己的一层，起的子进程也跟着用；退出时清掉这一层
+const own = fs.mkdtempSync(path.join(os.tmpdir(), 'tl-'))
+for (const name of ['TMPDIR', 'TEMP', 'TMP']) process.env[name] = own
+process.on('exit', () => { try { fs.rmSync(own, { recursive: true, force: true }) } catch { /* 还被占着就留着 */ } })
+
 const norm = (p) => {
   const r = path.resolve(p)
   return process.platform === 'win32' ? r.toLowerCase() : r

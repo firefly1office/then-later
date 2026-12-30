@@ -529,7 +529,7 @@ function leftoverNotices(inv) {
   const conflicts = copies.filter(isConflictCopy)
   const notices = conflicts.length ? [['发现疑似冲突副本。以下文件不参与回想，撤回也不改它们，可能有遗漏或已撤回的原文。请先备份，再逐份核对（' + conflicts.join('、') + '）。',
     'Possible conflict copies: ' + conflicts.join(', ') + '. Recall ignores them and withdrawals do not change them. They may hold missing or withdrawn text. Back up first, then compare each one.']] : []
-  const names = copies.filter(name => !isConflictCopy(name) && !name.includes('.carry.'))
+  const names = copies.filter(name => !isConflictCopy(name))
   if (!names.length) return notices
   if (names.some(name => name.startsWith('.memory.sqlite.migrating-'))) {
     return [...notices, ['旧副本或迁移临时库可能仍有撤回过的原文（' + names.join('、') + '）。停写，确认迁移已经停止、数据齐全后再手动清理。（Old copies or migration files may contain withdrawn text. Stop writers and confirm migration has stopped and all data is accounted for before removing them.）',

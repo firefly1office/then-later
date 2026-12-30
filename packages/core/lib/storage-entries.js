@@ -46,9 +46,6 @@ export function temporaryNotices(dir, files) {
     const file = path.resolve(dir, name)
     if (hit.category === 'runtime' && type === 'file' && name.includes('.tmp-')) check(file)
     if (hit.category === 'runtime' && type === 'dir' && name.includes('.stale-')) lock(file)
-    if (hit.category === 'record' && name.includes('.carry.')) {
-      report(file, '迁移旧件别删。停写后重跑原迁移命令。', 'Keep this copy. Stop writers and rerun the migration.')
-    }
   }
   const base = path.basename(dir)
   const parent = path.dirname(dir)

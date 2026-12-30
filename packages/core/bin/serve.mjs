@@ -33,6 +33,7 @@
 // 库有多大、一次召回要多久，见 docs/reports/scale-zh.md。
 import fs from 'node:fs'
 import net from 'node:net'
+import os from 'node:os'
 import path from 'node:path'
 import http from 'node:http'
 import crypto from 'node:crypto'
@@ -250,11 +251,17 @@ function badLineCounts(value) {
 }
 
 // 体检的 notices 只含固定说明、数量和按格式认出的副本名。路径、经历 id、正文、自由文本 detail 一律不出门。
-function scrubReport(report) {
+// 体检的提醒给人在终端看，带完整路径；走 HTTP 只留名字，不带本机目录和用户名
+function bareNotice(text, mem) {
+  const dir = path.resolve(mem)
+  return [dir, path.dirname(dir), os.tmpdir()].reduce((s, one) => s.split(one.replace(/[\\/]+$/, '') + path.sep).join(''), String(text))
+}
+
+function scrubReport(report, cfg) {
   const checks = Array.isArray(report?.checks) ? report.checks : []
   return {
     ok: Boolean(report?.ok),
-    ...(Array.isArray(report?.notices) && report.notices.length ? { notices: report.notices } : {}),
+    ...(Array.isArray(report?.notices) && report.notices.length ? { notices: report.notices.map((n) => bareNotice(n, cfg.mem)) } : {}),
     // 审23-建议：只放行结构化坏行计数（固定文件名 → 非负整数），自由文本 detail 照旧一律不出门
     checks: checks.map((c) => {
       const out = { name: String(c?.name || ''), ok: Boolean(c?.ok) }

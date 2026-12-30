@@ -75,8 +75,6 @@ const TMP_UUID_FILES = new Set(['self-settings.json', 'waking-flags.json', 'self
 // （self-settings.js；tools/migrate-later-events.mjs、tools/migrate-recall-events.mjs 改这几个文件时）
 const TMP_B36 = new RegExp('^(.+)[.]tmp-' + PID + '-[0-9a-z]{0,6}$')
 const TMP_B36_FILES = new Set(['self-settings.json', 'self-experience.jsonl', 'later-events.jsonl', 'recall-events.jsonl'])
-// 换名后待核对的旧件，两段长度和 SHA-256 指纹用于续做，不能按普通临时文件清理。
-const CARRY = /^(?:self-experience|later-events|recall-events)[.]jsonl[.]tmp-[1-9][0-9]*-[a-z0-9]{0,6}[.]carry[.][0-9]+[.][\w-]{43}[.][0-9]+[.][\w-]{43}$/
 // SQLite 迁移的临时库：'.memory.sqlite.migrating-' + pid + '-' + Date.now().toString(36) + 0 到 6 位随机（tools/migrate-storage.mjs），连同它的旁文件
 const MIGRATING = new RegExp('^[.]memory[.]sqlite[.]migrating-' + PID + '-[0-9a-z]{8,14}(?:-wal|-shm|-journal)?$')
 // 迁移回滚挪开的经历文件和事件文件：file + '.rolled-back-' + ISO 时间去掉 : 和 . 截到毫秒（tools/lib/migration-backup.mjs）
@@ -99,7 +97,7 @@ export const isConflictCopy = name => /^self-experience(?: \([0-9]+\)|-冲突(?:
 export function isLeftoverCopy(name, type) {
   const n = String(name || '')
   // 提交后、改名前断电，临时库也可能已经有全部原文。共享索引不存数据页。
-  return type === 'file' && (isConflictCopy(n) || CARRY.test(n) || RESIGN_BACKUP.test(n) || ROLLED_BACK.test(n) || (MIGRATING.test(n) && !n.endsWith('-shm')))
+  return type === 'file' && (isConflictCopy(n) || RESIGN_BACKUP.test(n) || ROLLED_BACK.test(n) || (MIGRATING.test(n) && !n.endsWith('-shm')))
 }
 
 // 只在指定库的上一级认兄弟锁和导入日志临时件。
@@ -118,7 +116,6 @@ function match(n, type) {
   if (LOCK_NAMES.has(n)) return is('dir') ? { category: 'runtime', what: '写锁' } : null
   const stale = STALE.exec(n)
   if (stale && LOCK_NAMES.has(stale[1])) return is('dir') ? { category: 'runtime', what: '正在清理的过期锁' } : null
-  if (CARRY.test(n)) return is('file') ? { category: 'record', what: '迁移未核清的旧件，保留并重跑原命令' } : null
   const tmpU = TMP_UUID.exec(n)
   if (tmpU && TMP_UUID_FILES.has(tmpU[1])) return is('file') ? { category: 'runtime', what: '写到一半的临时文件（正式文件不受影响）' } : null
   const tmpB = TMP_B36.exec(n)
