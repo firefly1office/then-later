@@ -59,7 +59,8 @@ test('建锁失败和立刻再试均提示空锁路径和回收期限', t => {
   remove.restore()
   check('LOCK_TIMEOUT')
   fs.utimesSync(lock, 0, 0)
-  assert.equal(run(), 42)
+  // 这次要真的回收，机器忙时十几毫秒不够，用平常的等法
+  assert.equal(withFileLock(lock, () => 42, { staleMs: 12345 }), 42)
 })
 
 import { exportArchive, importArchive, recoverImport, verifyArchive } from '../packages/core/lib/archive.js'
