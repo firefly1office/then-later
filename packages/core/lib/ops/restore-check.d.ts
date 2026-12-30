@@ -21,6 +21,7 @@ export interface RestoreCheckReport {
   expected?: Array<{ id: string; field: string }>
   /** 清单动过、包里又有清单没列的文件时：它们的名字，导入不带上 */
   unlisted?: string[]
+  /** 另存受阻时列出核对提示。提供现库且另存演练通过后才附恢复命令。 */
   notes?: string[]
   /** 原数据读不了时的错误（这时只是没法比对，不算备份坏了） */
   compareError?: string

@@ -215,6 +215,28 @@ function unverifiedRefs(rows, withdrawn) {
 
 const cliWorker = !isMainThread && Array.isArray(workerData?.restoreCheckArgs)
 
+// 空目录能保留坏行，另存时却必须同时核对现库和备份。用真正的另存路径试，目标只在演练目录里。能另存返回空字符串
+function checkInto(from, current, tmp, force, say) {
+  try {
+    archive.importArchive(from, current, { into: path.join(tmp, 'into'), force })
+    return ''
+  } catch (error) {
+    const message = String(error.message)
+    const ledger = message.match(/(现库|备份) \/ (current|backup) ((?:seal-events|tombstones)\.jsonl) 第 (\d+) 行/)
+    if (ledger) {
+      const fix = 'Keep the package intact and make a new backup if needed.'
+      return say('另存会被拒绝。请先核对并修复' + ledger[1] + '里 ' + ledger[3] + ' 第 ' + ledger[4] + ' 行。保留原包，必要时重新备份。 Check this line before restoring. ' + fix,
+        'Restoring into a new folder would be refused. First check and repair line ' + ledger[4] + ' of ' + ledger[3] + ' in the ' + (ledger[2] === 'backup' ? 'backup' : 'current library') + '. ' + fix)
+    }
+    const files = error.code === 'IMPORT_STORAGE_DIVERGED' ? ['memory.sqlite', 'seal-events.jsonl']
+      : error.code === 'IMPORT_SEAL_LOG_DIVERGED' || message.includes('seal-events.jsonl') ? ['seal-events.jsonl']
+        : message.includes('tombstones.jsonl') ? ['tombstones.jsonl'] : []
+    const code = error.code ? ' (' + error.code + ')' : ''
+    const en = 'heck ' + (files.join(' and ') || 'the current library and the backup') + ' before restoring.' + code
+    return say('另存未通过。请先核对' + (files.join('、') || '现库与备份') + '。 C' + en, 'Restoring into a new folder did not pass. C' + en)
+  }
+}
+
 export function restoreCheck({ from, data = '', lang = 'zh' }) {
   const report = drill({ from, data, lang })
   if (lang === 'en') for (const c of report.checks) c.name = NAMES[c.name]
@@ -245,11 +267,9 @@ function drill({ from, data, lang }) {
     const left = e.unlisted.slice(0, 20).join(say('、', ', ')) + (e.unlisted.length > 20 ? ' …' : '')
     check('备份包完整', false, say(edited + '。清单就是包里的 ' + e.manifestName + '，打好以后坏了，或者被改过。'
       + (e.unlisted.length ? '包里有 ' + e.unlisted.length + ' 个文件清单没列，导入时不带上：' + left + '。' : '')
-      + '要从这一份恢复，导入时加 --force true：then-later import --data <数据根目录> --from <备份包目录> --force true。那里已经有数据的话，会先整个改名留在旁边。'
-      + ' The package manifest (' + e.manifestName + ') was damaged or edited after the backup was made. The files it lists (' + manifest.files.length + ') are all intact; whether it should list more cannot be verified. To restore from this package, add --force true to the import; data already there is renamed and kept next to it.',
+      + ' The package manifest (' + e.manifestName + ') was damaged or edited after the backup was made. The files it lists (' + manifest.files.length + ') are all intact; whether it should list more cannot be verified.',
       'The package manifest (' + e.manifestName + ') was damaged or edited after the backup was made. The files it lists (' + manifest.files.length + ') are all intact; whether it should list more cannot be verified.'
-      + (e.unlisted.length ? ' The package also holds ' + e.unlisted.length + ' file(s) that the manifest does not list; import leaves them out: ' + left + '.' : '')
-      + ' To restore from this package, add --force true to the import: then-later import --data <data-root> --from <backup-package> --force true. Data already there is renamed and kept next to it.'),
+      + (e.unlisted.length ? ' The package also holds ' + e.unlisted.length + ' file(s) that the manifest does not list; import leaves them out: ' + left + '.' : '')),
     { fatal: false })
   }
   // 0.46.0 和更早打的包，清单没有自己的校验值：文件都核过了，照样能恢复，但清单本身没法核，要说清
@@ -273,6 +293,7 @@ function drill({ from, data, lang }) {
     { fatal: fresh.some((d) => d.fatal) })
   }
 
+  let intoReady = false
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'then-later-restore-check-'))
   try {
     if (cliWorker) parentPort.postMessage({ restoreDir: path.basename(tmp) })
@@ -284,7 +305,11 @@ function drill({ from, data, lang }) {
     const imported = archive.importArchive(from, restored, { force: Boolean(edited) })
     const purged = (imported && imported.purged) || {}
     // 坏了几处，不等于整份没用：真的导进去过一遍，才说这一句
-    for (const c of report.checks) if (c.name === '文件内容') c.detail += say(' 这一份照样能导入，别整份扔了。 This package can still be imported; do not throw it away.', ' This package can still be imported; do not throw it away.')
+    const blocked = (data || edited || torn.length || damaged.length)
+      ? checkInto(from, origMem || null, tmp, Boolean(edited), say) : ''
+    if (blocked) report.notes = [blocked]
+    else intoReady = true
+    for (const c of report.checks) if (!blocked && c.name === '文件内容') c.detail += say(' 这一份照样能导入，别整份扔了。 This package can still be imported; do not throw it away.', ' This package can still be imported; do not throw it away.')
     // 撤回过的：墓碑里的 id，加上导入按墓碑确认后剔掉的经历的当前 id（只靠旧 id 撤回的，墓碑里没有当前 id）
     const withdrawn = withdrawnIds(tombstones.readAll(restored).rows)
     for (const id of (imported && imported.removedIds) || []) withdrawn.add(String(id))
@@ -370,15 +395,15 @@ function drill({ from, data, lang }) {
       const refused = [recordsHalf && theRecords, factsHalf && theFacts].filter(Boolean)
       let inOriginal = true
       if (hasOrig) { try { inOriginal = torn.every((t) => hasHalf(origMem, t)) } catch { inOriginal = false } }
-      const next = inOriginal
+      const next = blocked ? '' : inOriginal
         ? 'The last line is incomplete. First look at this file in your earlier backups: if it is longer there, or has this line in full, the file was cut short, so recover it from that backup, leaving out anything withdrawn since, and do not delete anything. If neither, the line was never saved (a power cut during a write does this): delete that half line in the memory directory, not in the package, and back up again to stop this note.'
         : 'The original no longer has this half line. Back up again to stop this note.'
       check('文件末尾', false, say(torn.map((t) => t.name + (!t.before ? ' 只有半行，没写完' : (whole(t.name) ? ' 前面 ' + t.before + ' 行都好，' : ' ') + '最后一行没写完')).join('；') + '。'
-        + (inOriginal ? '先看更早的备份里这个文件：那里更长，或者有这一行的整行，就是文件被截短了，从那一份找回来，别删，后来撤回过的别带回来；都没有，才是写到一半断了电、没存成，在记忆目录里把那半行删掉，再打一份备份，就不再提醒。备份包里的别动。' : '原目录里现在没有这半行：那一行后来写完了，或者已经删掉了。再打一份备份，就不再提醒。')
-        + '导入照样能用。' + (refused.length ? '只是恢复以后，宿主会先拒读' + refused.join('、') + (bad ? '：那半行和别处的坏行都要弄好。' : '，弄好那半行就读得了。') : '')
-        + ' ' + next + ' The import still works.' + (refused.length ? ' Normal reads are refused after restoring until the half line is dealt with.' : ''),
-      torn.map((t) => t.name + (!t.before ? ' holds only half a line' : (whole(t.name) ? ': ' + t.before + ' complete line(s), then ' : ' ends with ') + 'half a line')).join('; ') + '. ' + next
-        + ' The import still works.' + (refused.length ? ' After restoring, normal reads will refuse ' + refused.join(', ') + (bad ? ' until the half line and the other damaged lines are dealt with.' : ' until the half line is dealt with.') : '')),
+        + (blocked ? blocked : inOriginal ? '先看更早的备份里这个文件：那里更长，或者有这一行的整行，就是文件被截短了，从那一份找回来，别删，后来撤回过的别带回来；都没有，才是写到一半断了电、没存成，在记忆目录里把那半行删掉，再打一份备份，就不再提醒。备份包里的别动。' : '原目录里现在没有这半行：那一行后来写完了，或者已经删掉了。再打一份备份，就不再提醒。')
+        + (blocked ? ' 空目录演练能保留原字节。' : '导入照样能用。') + (refused.length ? '只是恢复以后，宿主会先拒读' + refused.join('、') + (bad ? '：那半行和别处的坏行都要弄好。' : '，弄好那半行就读得了。') : '')
+        + (blocked ? '' : ' ' + next + ' The import still works.') + (refused.length ? ' Normal reads are refused after restoring until the half line is dealt with.' : ''),
+      torn.map((t) => t.name + (!t.before ? ' holds only half a line' : (whole(t.name) ? ': ' + t.before + ' complete line(s), then ' : ' ends with ') + 'half a line')).join('; ') + '. ' + (blocked ? blocked + ' The drill into an empty folder keeps the bytes as they are.' : next + ' The import still works.')
+        + (refused.length ? ' After restoring, normal reads will refuse ' + refused.join(', ') + (bad ? ' until the half line and the other damaged lines are dealt with.' : ' until the half line is dealt with.') : '')),
       { fatal: false })
     }
 
@@ -407,8 +432,8 @@ function drill({ from, data, lang }) {
           const orig = hasOrig && fs.existsSync(path.join(origMem, DB_FILE)) ? readStoreStrict(origMem) : null
           const resign = 'Leave the package as it is and do not re-sign it: import it into a new directory first, then run then-later resign-storage <new-memory-dir> --write there (in a repository checkout: node tools/resign-storage.mjs); it re-signs matching data only. If refused, save and compare the database before rebuilding.'
           check('库能读', false, say(DB_FILE + ' 和 JSONL 对不上（STORAGE_STALE）' + (orig ? (orig.ok ? '；原目录里的库现在读得通（可能备份时有人在写，也可能原库后来重新迁移过，停掉写入再备份一次更稳妥）' : '，原目录里也一样') : '')
-            + '。备份包不用动，也别对着它重签：先 import 到新目录，再对新目录跑 then-later resign-storage <新的记忆目录> --write（在仓库里是 node tools/resign-storage.mjs），逐行一致才重签。若拒签，把库和旁文件另存一份，导出核对后再决定是否重新迁移。' + resign,
-          DB_FILE + ' does not match the JSONL files (STORAGE_STALE)' + (orig ? (orig.ok ? '. The database in the original directory can be read now (something may have been writing during the backup, or it was migrated again later). Stopping writers and backing up again is safer' : '. The original directory is the same') : '') + '. ' + resign), { fatal: false })
+            + (blocked ? '。' + blocked : '。备份包不用动，也别对着它重签：先 import 到新目录，再对新目录跑 then-later resign-storage <新的记忆目录> --write（在仓库里是 node tools/resign-storage.mjs），逐行一致才重签。若拒签，把库和旁文件另存一份，导出核对后再决定是否重新迁移。' + resign),
+          DB_FILE + ' does not match the JSONL files (STORAGE_STALE)' + (orig ? (orig.ok ? '. The database in the original directory can be read now (something may have been writing during the backup, or it was migrated again later). Stopping writers and backing up again is safer' : '. The original directory is the same') : '') + '. ' + (blocked || resign)), { fatal: false })
         } else {
           // 原库也读不了、而且库文件逐字节相同：备份如实带上了坏现场，不是备份坏了——但库本身要修
           const same = hasOrig && fs.existsSync(path.join(origMem, DB_FILE)) && !readStoreStrict(origMem).ok && sameDbBytes(origMem, restored)
@@ -585,6 +610,16 @@ function drill({ from, data, lang }) {
     + (caution.length ? say('；要注意：' + caution.join('、') + '（见 checks）', '; needs attention: ' + caution.map((name) => NAMES[name]).join(', ') + ' (see checks)') : '')
     + (edited ? say('；' + edited + '（见 checks）', '; ' + edited + ' (see checks)') : '')
     + (manifestUnchecked ? say('；清单没有自己的校验值（旧版本打的包），清单本身没法核', '; the manifest has no checksum of its own (made by an older version), so the manifest itself cannot be verified') : '')
+  // 真的另存成了，才给另存的命令
+  if (intoReady) {
+    if (edited) report.checks[0].detail += say(' 核对清单后，导入时加 --force true。 After checking the manifest, add --force true.', ' After checking the manifest, add --force true to the import.')
+    if (hasOrig) {
+      const force = edited ? ' --force true' : ''
+      report.notes = report.notes || []
+      report.notes.push(say('保留现库的撤回和封存，另存到不存在的新目录。 Restore to a new folder with current withdrawals and seals. then-later import --data <原数据根目录> --from <备份包目录> --into <新数据根目录>' + force,
+        'To restore into a new folder and keep the current withdrawals and seals: then-later import --data <original-data-root> --from <backup-package> --into <new-data-root>' + force))
+    }
+  }
   return report
 }
 

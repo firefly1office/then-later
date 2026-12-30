@@ -11,6 +11,7 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import os from 'node:os'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { safeRemove, tmpDir } from './_safety.mjs'
@@ -324,6 +325,11 @@ test('末尾断了半行：每一种逐行写的文件都只提醒，说清前�
     const item = check(r, TAIL)
     assert.deepEqual([item.ok, item.fatal], [false, false], label)
     for (const { name, lines } of torn) assert.ok(item.detail.includes(name + ' 前面 ' + lines + ' 行都好，最后一行没写完'), label + ' ' + name + '：' + item.detail)
+    if (torn.some(t => t.name === 'seal-events.jsonl')) {
+      assert.match(item.detail, /先核对并修复.*seal-events\.jsonl/)
+      assert.doesNotMatch(item.detail, /导入照样能用|import still works/)
+      return
+    }
     assert.match(item.detail, /先看更早的备份里这个文件：那里更长，或者有这一行的整行，就是文件被截短了，从那一份找回来，别删，后来撤回过的别带回来；都没有，才是.*没存成.*把那半行删掉.*导入照样能用/, label)
     assert.match(item.detail, /First look at this file in your earlier backups.*do not delete anything.*never saved.*delete that half line/, label)
   }
@@ -353,7 +359,7 @@ test('末尾断了半行：每一种逐行写的文件都只提醒，说清前�
     assert.equal(same.verdict, '可恢复，且与原数据一致' + ONLY, how + '：' + brief(same))
     for (const { name, good } of torn) fs.writeFileSync(fileOf(mem, name), good)
     const later = check(restoreCheck({ from: pkg, data }), TAIL).detail
-    assert.match(later, /原目录里.*没有这半行.*再打一份备份/, how)
+    assert.match(later, /先核对并修复.*备份.*seal-events\.jsonl/, how)
     assert.doesNotMatch(later, /没存成|截短/, how + '：原目录里说不定已经写完了')
     assert.equal(restoreCheck({ from: pack(), data }).verdict, '可恢复，且与原数据一致', how + '：删掉以后')
   }
@@ -737,4 +743,62 @@ sq('库原样拷进去的包，库和 JSONL 的封存对不上：每次都说同
     assert.throws(() => archive.importArchive(pkg, path.join(tmp(t), 'mem')), { code: 'IMPORT_STORAGE_DIVERGED' }, '第 ' + round + ' 遍导入')
     assert.deepEqual(filesIn(pkg), before, '第 ' + round + ' 遍以后，包里的文件一个不多')
   }
+})
+
+for (const fault of ['备份', '现库', '分叉', '墓碑']) test('恢复建议要和实际另存结果一致，故障在' + fault, t => {
+  const { data, mem, out } = layout(t)
+  const scratch = tmp(t)
+  t.mock.method(os, 'tmpdir', () => scratch)
+  const hidden = exp.addExperience(mem, { text: '甲' })
+  const visible = exp.addExperience(mem, { text: '乙' })
+  exp.setSealed(mem, { id: hidden.id })
+  const name = fault === '墓碑' ? 'tombstones.jsonl' : 'seal-events.jsonl'
+  const file = path.join(mem, name)
+  const good = fs.existsSync(file) ? fs.readFileSync(file) : Buffer.alloc(0)
+  const pack = name => archive.exportArchive(mem, out, { name }).dir
+  const before = pack('before')
+  if (fault === '分叉') fs.writeFileSync(file, line({ ...JSON.parse(good), note: '另一次' }))
+  else fs.appendFileSync(file, '{"id":')
+  const from = fault === '备份' ? pack('bad') : before
+  if (fault === '备份') fs.writeFileSync(file, good)
+  const into = path.join(scratch, 'new')
+  assert.throws(() => archive.importArchive(from, mem, { into }))
+  const report = restoreCheck({ from, data })
+  assert.equal(fs.existsSync(into), false)
+  const details = JSON.stringify(report)
+  assert.doesNotMatch(details, /then-later import|导入照样能用|import still works/)
+  assert.ok(report.notes?.some(s => s.includes(name) && /先.*(修|核对)/.test(s)), details)
+  if (fault === '现库') assert.throws(() => exp.loadAll(mem), { code: 'SEAL_EVENTS_CORRUPT' })
+  fs.writeFileSync(file, good)
+  const retry = restoreCheck({ from: before, data })
+  assert.match(JSON.stringify(retry.notes), /then-later import .*--into/)
+  assert.ok(archive.importArchive(before, mem, { into }).ok)
+  for (const dir of [mem, into]) {
+    assert.equal(fs.readFileSync(path.join(dir, 'self-experience.jsonl'), 'utf8').trim().split('\n').length, 2)
+    assert.equal(sealEvents.readAll(dir).rows.length, 1)
+    assert.deepEqual(exp.loadAll(dir).map(r => r.id), [visible.id])
+  }
+})
+
+test('恢复建议在清单改过时也先核对现库，拒绝时不给强制导入命令', t => {
+  const { data, mem, out } = layout(t)
+  const scratch = tmp(t)
+  t.mock.method(os, 'tmpdir', () => scratch)
+  exp.addExperience(mem, { text: '甲' })
+  const from = archive.exportArchive(mem, out).dir
+  const file = path.join(from, 'manifest.json')
+  const manifest = JSON.parse(fs.readFileSync(file))
+  manifest.manifestSha256 = '0'.repeat(64)
+  fs.writeFileSync(file, JSON.stringify(manifest))
+  const log = path.join(mem, 'seal-events.jsonl')
+  fs.writeFileSync(log, '{"id":')
+  const details = JSON.stringify(restoreCheck({ from, data }))
+  assert.doesNotMatch(details, /then-later import|--force true/)
+  assert.match(details, /先核对并修复.*seal-events\.jsonl/)
+  fs.writeFileSync(log, '')
+  assert.match(JSON.stringify(restoreCheck({ from, data }).notes), /then-later import .*--into .*--force true/)
+  const into = path.join(scratch, 'new')
+  assert.ok(archive.importArchive(from, mem, { into, force: true }).ok)
+  assert.equal(fs.readFileSync(path.join(into, 'self-experience.jsonl'), 'utf8').trim().split('\n').length, 1)
+  assert.deepEqual(exp.loadAll(into).map(row => row.then.text), ['甲'])
 })
