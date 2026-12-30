@@ -2,13 +2,17 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { buildTools } from '../packages/core/bin/mcp.mjs'
 import { buildCueTable } from '../packages/core/lib/cue-table.js'
 import { surface } from '../packages/core/lib/injection.js'
 import { loadAll, recall, renderTwoPart, setSealed } from '../packages/core/lib/self-experience.js'
 import { rankAll } from '../packages/core/lib/search-core.js'
 import { eraseExperience } from '../packages/core/lib/erase.js'
-import { tmpDir } from './_safety.mjs'
+import { safeRemove, tmpDir } from './_safety.mjs'
+
+const CLI = fileURLToPath(new URL('../packages/core/bin/memory-cli.mjs', import.meta.url))
 
 const at = n => '2025-08-0' + n + 'T08:00:00Z'
 function row(id, text, when = 1, personId) {
@@ -447,4 +451,27 @@ test('拿不准也不进群聊', () => {
 
 test('拿不准也尊重 guard 否决', () => {
   assert.deepEqual(maybe(store(stars), 'binoculars', { guard: () => false }), { block: '', reason: 'vetoed' })
+})
+
+test('命令行也收 related：够像才给，能带上轮话题，封存的要自己点名才翻', () => {
+  const root = tmpDir('related-cli-')
+  try {
+    const dir = path.join(root, 'plugin-data', 'biomimetic-memory')
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(dir, 'self-experience.jsonl'), JSON.stringify(loom) + '\n')
+    const run = (...args) => {
+      const r = spawnSync(process.execPath, [CLI, 'recall', '--data', root, ...args], { encoding: 'utf8' })
+      return { ...r, ids: r.status === 0 ? JSON.parse(r.stdout).items.map(x => x.id) : null }
+    }
+    const strong = ['--query', '织机搬到了北院', '--ranker', 'related']
+    assert.deepEqual(run(...strong).ids, ['loom'])
+    assert.deepEqual(run('--query', '织机', '--ranker', 'related').ids, [])
+    assert.deepEqual(run('--query', '搬哪儿了', '--ranker', 'related', '--context', '织机搬到了北院').ids, ['loom'])
+    assert.ok(setSealed(dir, { id: 'loom' }).ok)
+    assert.deepEqual(run(...strong).ids, [])
+    assert.deepEqual(run(...strong, '--sealed', 'true').ids, ['loom'])
+    const bad = run('--query', '织机', '--ranker', 'nope')
+    assert.notEqual(bad.status, 0)
+    assert.match(bad.stdout + bad.stderr, /literal、hybrid、verified 或 related|literal, hybrid, verified or related/)
+  } finally { safeRemove(root) }
 })
