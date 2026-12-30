@@ -1,0 +1,62 @@
+// 跟谁：一条经历是跟哪几个人的，写在 then.state.personId 里。一个人写一个编号，几个人都在场就写一列。
+// 库不猜是谁：没写的就是没写，按人翻的时候不会出来。
+import { localDay } from './as-of.js'
+import { inputError } from './write-receipt.js'
+
+// 编号一律当字符串，两头的空格去掉。存 42、查 '42' 要是对不上，交回的空表跟「没有」分不出来
+const named = (one) => (typeof one === 'string' || typeof one === 'number') && String(one).trim() !== ''
+export const peopleOf = (value) => [...new Set([].concat(value ?? []).filter(named).map((one) => String(one).trim()))]
+
+/** 要翻跟谁的，写全了没有。空的多半是宿主没取到编号：丢掉它，就成了只看剩下那几个，会多交。 */
+export const allNamed = (value) => { const asked = [].concat(value ?? []); return asked.length > 0 && asked.every(named) }
+
+// loadAll 交回的行，状态在 then.state；交给 allows 的行，状态直接在 state。后两处是旧写法
+export const peopleIn = (row) => {
+  const state = row?.then?.state ?? row?.state
+  for (const value of [state?.personId, state?.person, row?.personId]) {
+    const people = peopleOf(value)
+    if (people.length) return people
+  }
+  return []
+}
+
+/** 是不是跟这个人的。给了几个人，就要他们都在场，免得把一个人的事递给另一个。 */
+export function withPeople(personId) {
+  if (!allNamed(personId)) throw inputError('The person to look for cannot be blank, and neither can any name in a list; leave it out to read everyone\'s.（要翻跟谁的，不能写成空的，一列里也不能夹着空的；想看全部就别写。）')
+  const asked = peopleOf(personId)
+  return (row) => { const there = peopleIn(row); return asked.every((one) => there.includes(one)) }
+}
+
+/** 按人挑行。不传 personId 就原样交回；null 不算没传，多半是宿主没取到编号。 */
+export const onlyPeople = (rows, personId) => (personId === undefined ? rows : rows.filter(withPeople(personId)))
+
+/** 认不出的时间给 null。1970-01-01 也是时间，不能当成没写。 */
+export const timeOf = (value) => { const time = Date.parse(value); return Number.isFinite(time) ? time : null }
+
+/** 事情发生的时间：宿主写了 state.at 按它，没写按记下的时间。 */
+export const happenedAt = (row) => timeOf(row?.then?.state?.at) ?? timeOf(row?.at) ?? 0
+
+/** 事情是哪天的。跟记下那天是同一天就给 null：补记旧事的才要另说一声，不然光看记下的日子，先后是反的。 */
+export function happenedOn(row) {
+  const at = row?.then?.state?.at
+  const day = timeOf(at) === null ? null : localDay(at)
+  return day === row?.day ? null : day
+}
+
+/** 按事情发生的先后排，最新的在最后：前后说法不一样时，模型容易照最后看到的那条做。 */
+export const inOrder = (rows) => [...rows].sort((a, b) => happenedAt(a) - happenedAt(b))
+
+/** 跟这个人最近的几件。旧库里重复的行只算一件。 */
+export const latestWith = (rows, personId, limit) => (limit > 0 ? inOrder(onlyPeople(rows, personId).filter((row) => !row.duplicateOf)).slice(-limit) : [])
+
+// 名字拆开比：汉字一个一个比，别的文字一个词一个词比
+const bits = (name) => name.normalize('NFKC').toLowerCase().match(/\p{Script=Han}|(?:(?!\p{Script=Han})[\p{L}\p{N}])+/gu) ?? []
+const alike = (a, b) => a === b || (Math.min(a.length, b.length) > 1 && (a.startsWith(b) || b.startsWith(a)))
+
+/** 名字写得不一样，一条都翻不到时用：写过的人里头，跟要找的沾边的那几个，最近打过交道的在前。只提沾边的，不把所有人报一遍。 */
+export function similarPeople(rows, personId, limit = 5) {
+  const asked = peopleOf(personId)
+  const wanted = asked.flatMap(bits)
+  const people = new Set(inOrder(rows).reverse().flatMap(peopleIn))
+  return [...people].filter((one) => !asked.includes(one) && bits(one).some((bit) => wanted.some((want) => alike(bit, want)))).slice(0, limit)
+}

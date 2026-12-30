@@ -21,11 +21,11 @@ test('再见面演示：拿眼前去搜先翻出别人的，只翻这个人的�
   }
   const zh = run()
   assert.match(zh, /^1\. 跟老方的/m)
-  assert.match(zh, /你和小周的上回[^]*- 2026-03-02　小周靠着邮箱[^]*后来：第二天小周说[^]*- 2026-03-01　小周蹲在/)
+  assert.match(zh, /你和小周的上回[^]*- 2026-03-01　小周蹲在[^]*- 2026-03-02　小周靠着邮箱[^]*后来：第二天小周说/)
   assert.match(zh, /翻不到。小周的事，没有递给老方。/)
   const en = run('--lang', 'en')
   assert.match(en, /^1\. with Fang/m)
-  assert.match(en, /Your last times with Zhou[^]*2026-03-02[^]*Later: The next day Zhou said[^]*2026-03-01/)
+  assert.match(en, /Your last times with Zhou[^]*2026-03-01[^]*2026-03-02[^]*Later: The next day Zhou said/)
   assert.match(en, /Nothing\. What happened with Zhou is not handed to Fang\./)
   assert.deepEqual(fs.readdirSync(temp), [])
 })
@@ -49,6 +49,18 @@ test('只翻这个人的，近的在前：按事情发生的时间，不按写�
   assert.deepEqual(texts(lastTimes(dir, 'pu')), ['丁', '丙', '乙'], '旧库里重复的一行不摆两遍')
 })
 
+test('挑最近几件，摆的时候最新的放最后；后来的跟着自己那件走', (t) => {
+  const dir = store(t)
+  const sweet = remember(dir, { who: 'zhou', at: '2026-03-02', text: '给小周的茶放了两勺糖，小周说正好' })
+  remember(dir, { who: 'zhou', at: '2026-03-01', text: '最早的，挤不进来' })
+  remember(dir, { who: 'zhou', at: '2026-03-04', text: '小周说往后别放糖了' })
+  remember(dir, { who: 'zhou', at: '2026-03-03', text: '一起修了车' })
+  later(dir, sweet, '后来才知道是客气')
+  assert.deepEqual(beforeMeeting(dir, 'zhou').split('\n').slice(1), [
+    '- 2026-03-02　给小周的茶放了两勺糖，小周说正好', '  后来：后来才知道是客气', '- 2026-03-03　一起修了车', '- 2026-03-04　小周说往后别放糖了'
+  ])
+})
+
 test('跟几个人一起聊，只翻得到他们都在场的；一个人私下说的后来另记一件，别人看不到', (t) => {
   const dir = store(t)
   const id = remember(dir, { who: ['zhou', 'fang'], text: '三个人一起修船' })
@@ -62,20 +74,21 @@ test('跟几个人一起聊，只翻得到他们都在场的；一个人私下�
   assert.deepEqual(searchMemory(dir, '累坏了', { allows: onlyWith('fang') }).items, [])
 })
 
-test('跟谁写在库里现成的 personId 上：按人导出认得；编号写成数字也对得上；写成一列的，按人导出不带', (t) => {
+test('跟谁写在库里现成的 personId 上：按人导出认得；编号写成数字也对得上；写成一列的，里头每个人都导得出来', (t) => {
   const dir = store(t)
   remember(dir, { who: 'zhou', text: '跟小周' })
   remember(dir, { who: 10001, text: '跟数字编号的人' })
   remember(dir, { who: ['zhou', 'fang'], text: '三个人' })
   const exported = (personId) => exportMemory(dir, { personId }).split('\n').filter(Boolean).map((l) => JSON.parse(l).then.text)
-  assert.deepEqual(exported('zhou'), ['跟小周'])
+  assert.deepEqual(exported('zhou'), ['跟小周', '三个人'])
+  assert.deepEqual(exported('fang'), ['三个人'])
   assert.deepEqual(exported('10001'), ['跟数字编号的人'])
   assert.deepEqual(texts(lastTimes(dir, 10001)), ['跟数字编号的人'])
   assert.deepEqual(texts(lastTimes(dir, '10001')), ['跟数字编号的人'])
   assert.deepEqual(texts(lastTimes(dir, 'fang')), ['三个人'])
   remember(dir, { who: [' pu ', ''], text: '编号带了空格' })
   assert.deepEqual(texts(lastTimes(dir, 'pu')), ['编号带了空格'])
-  for (const nobody of ['', ' ', [], undefined, null]) { assert.deepEqual(lastTimes(dir, nobody), []); assert.equal(onlyWith(nobody)(memory.loadAll(dir)[0]), false) }
+  for (const nobody of ['', ' ', [], undefined, null, ['pu', ''], [' ', 'pu'], ['pu', null]]) { assert.deepEqual(lastTimes(dir, nobody), []); assert.equal(onlyWith(nobody)(memory.loadAll(dir)[0]), false) }
 })
 
 test('封存的、撤回的、没写跟谁的不摆；一件都没有就交空字；没写跟谁的、日子写坏了的当场报错', (t) => {
@@ -114,8 +127,8 @@ test('日子照当地的算：宿主写下的日子照原样，世界时换成�
   remember(dir, { who: 'zhou', at: '2026-02-20', text: '只写了日子' })
   const code = `import { beforeMeeting } from ${JSON.stringify(new URL('../examples/meet-again/meet.mjs', import.meta.url).href)}; process.stdout.write(beforeMeeting(process.argv[1], 'zhou'))`
   const seen = (TZ) => spawnSync(process.execPath, ['--input-type=module', '-e', code, dir], { cwd: root, encoding: 'utf8', env: { ...process.env, TZ } }).stdout
-  assert.match(seen('Asia/Shanghai'), /- 2026-03-02　世界时的夜里[^]*- 2026-03-01　写明了时区的清早/)
-  assert.match(seen('America/New_York'), /- 2026-03-01　世界时的夜里[^]*- 2026-03-01　写明了时区的清早[^]*- 2026-02-20　只写了日子/)
+  assert.match(seen('Asia/Shanghai'), /- 2026-03-01　写明了时区的清早[^]*- 2026-03-02　世界时的夜里/)
+  assert.match(seen('America/New_York'), /- 2026-02-20　只写了日子[^]*- 2026-03-01　写明了时区的清早[^]*- 2026-03-01　世界时的夜里/)
 })
 
 test('几个人共用一个库：onlyWith 只放行这个人的，没写跟谁的也不放行', (t) => {

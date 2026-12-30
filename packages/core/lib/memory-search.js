@@ -14,6 +14,7 @@ import { languageOf } from './embed-quiz.js'
 import { BASIS_LIMITS, directBasis } from './direct-basis.js'
 import { currentEvidence, currentProblem } from './current-evidence.js'
 import { parseTime } from './instant.js'
+import { allNamed, withPeople } from './with-person.js'
 
 // 报错只用这几种。message 固定：不带路径、条数、原文，也不带 cause 和宿主的错误原文
 export const SEARCH_ERROR_MESSAGES = Object.freeze({
@@ -36,7 +37,7 @@ export function searchError(code) {
   return error
 }
 
-const OPTION_KEYS = new Set(['allows', 'limit', 'maxChars', 'asOf', 'lang', 'vector', 'embedKind', 'basisChars', 'current', 'limitByOrigin'])
+const OPTION_KEYS = new Set(['allows', 'limit', 'maxChars', 'asOf', 'lang', 'vector', 'embedKind', 'basisChars', 'current', 'limitByOrigin', 'personId'])
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 const codePoints = (text) => [...text].length
 const plainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value) &&
@@ -87,7 +88,8 @@ function readOptions(dir, query, options) {
   if (maxChars !== null && (!Number.isSafeInteger(maxChars) || maxChars < 2000)) invalid('maxChars', 'an integer >= 2000 or null', '不小于 2000 的整数或 null')
   if (lang !== 'zh' && lang !== 'en') invalid('lang', 'zh or en', 'zh 或 en')
   if (asOf !== null && !checkAsOf(asOf)) invalid('asOf', 'YYYY-MM-DD, a full timestamp with time zone, or null', '有效日期 YYYY-MM-DD、带时区的完整时间或 null')
-  const { basisChars, current, limitByOrigin = false } = given
+  const { basisChars, current, limitByOrigin = false, personId } = given
+  if (personId !== undefined && !allNamed(personId)) invalid('personId', 'a nonblank id, or a list of nonblank ids', '非空的编号，或一列编号，里头也不能有空的')
   if (typeof limitByOrigin !== 'boolean') invalid('limitByOrigin', 'true or false', 'true 或 false')
   if (current !== undefined) {
     const problem = currentProblem(current, asOf)
@@ -99,7 +101,7 @@ function readOptions(dir, query, options) {
     invalid('basisChars', 'an integer in ' + range, range + ' 之间的整数')
   }
   const common = { allows, limit, maxChars, asOf, lang, ...(current ? { current } : {}),
-    ...(basisChars ? { basisChars } : {}), limitByOrigin }
+    ...(basisChars ? { basisChars } : {}), limitByOrigin, ...(personId === undefined ? {} : { personId }) }
   if (!('vector' in given) && !('embedKind' in given)) return common
   // 按意思找：向量和算它的模型的名字，要一起给
   const vector = queryVector(given.vector)
@@ -225,6 +227,7 @@ export function checkSearchOptions(dir, query, options) {
  * options：allows（必填，宿主的可见性判断，同步返回 true / false）、limit（1–20，默认 10）、
  * maxChars（≥ 2000 或 null 不限，默认中文 16000、英文 32000）、asOf（YYYY-MM-DD 或带时区的完整时间）、lang（zh / en）、
  * limitByOrigin（true 时 limit 数的是出处：都从同一条记录来的几条共用一个名次，见 search-core.js 的 candidatesByOrigin）、
+ * personId（只查跟这个人的，看宿主写在 state.personId 里的；给一列就要他们都在场）、
  * vector 和 embedKind（一起给：问句的向量，和算它的模型的名字。先后就按字面、意思各一半排，结果多一个 vectors 说用没用上；
  * 库里那一头要先用 refreshVectors 算好）。
  * probe 只给 search-by-meaning.js 用，不算公开的：认模型那句话（PROBE）现在算出来的向量，拿来看服务底下换没换模型。
@@ -238,7 +241,9 @@ export function searchMemory(dir, query, options = {}, probe = null) {
     const { limit, maxChars, lang, limitByOrigin } = args
     const byId = idsOf(rows)
     const projected = rows.map((row) => projectRow(row, lang, byId, Boolean(args.basisChars || limitByOrigin)))
-    const result = searchRows(projected, query, {
+    // 跟谁只管挑，不管看不看得见：引用了别人那件的回想，照样是跟这个人的。拿 allows 来挑，它会跟着出处一起不见
+    const isWith = args.personId === undefined ? null : withPeople(args.personId)
+    const result = searchRows(isWith ? projected.filter((_, i) => isWith(rows[i])) : projected, query, {
       limit, maxChars, lang, limitByOrigin,
       ...(args.vector ? { meaning: meaningOf(dir, query, args, probe) } : {}),
       ...(lang === 'en' ? { noteVariant: 'N1', packing: 'top1whole' } : { noteVariant: 'A', later: true })

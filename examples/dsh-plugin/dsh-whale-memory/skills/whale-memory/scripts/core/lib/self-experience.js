@@ -34,6 +34,7 @@ import { assertSealStorage } from './seal-storage.js'
 import { memoryVersions, versionsCompatible, memoryChanged, withConsistentRead, withConsistentReadAsync, assertVersionsUnchanged, internals as consistentInternals } from './consistent-read.js'
 import { joinLines } from './stored-lines.js'
 import { notesSince } from './refs-updated.js'
+import { onlyPeople } from './with-person.js'
 
 const FILE = 'self-experience.jsonl'
 const WEIGHTS = new Set(['important', 'normal', 'minor'])
@@ -656,7 +657,7 @@ export function readTimeline(dir, opts = {}) {
   return withConsistentRead(dir, () => readTimelineOnce(dir, opts))
 }
 
-function readTimelineOnce(dir, { from, to, asOf, backend, limit = 8, id, includeSealed = false, reason } = {}) {
+function readTimelineOnce(dir, { from, to, asOf, backend, limit = 8, id, personId, includeSealed = false, reason } = {}) {
   for (const [field, day] of Object.entries({ from, to })) {
     if (day === undefined) continue
     const date = typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day) && new Date(day + 'T00:00:00Z')
@@ -668,7 +669,7 @@ function readTimelineOnce(dir, { from, to, asOf, backend, limit = 8, id, include
   if (!Number.isSafeInteger(limit) || limit < 0) throw new Error('limit must be a non-negative integer')
   const viewRows = loadView(dir, { asOf, backend, includeSealed, reason })
   const full = wantsFullView({ includeSealed, reason })
-  const selected = (id ? [namedRow(dir, id, viewRows, { backend, includeSealed, reason })].filter(Boolean) : viewRows).filter(r => {
+  const selected = onlyPeople(id ? [namedRow(dir, id, viewRows, { backend, includeSealed, reason })].filter(Boolean) : viewRows, personId).filter(r => {
     return (!from || r.day >= from) && (!to || r.day <= to)
   })
   const out = { rows: limit ? selected.slice(-limit) : [] }
@@ -1462,6 +1463,8 @@ function currentViewOnce(dir, id, { asOf = null, backend = 'file', includeSealed
 //   打开后只在 limit 还有空位时补邻居（then.refs / link-events / 同一章节），补进来的
 //   一律排在基础命中之后，不许插到已有命中前面；每条带 via，说明"因为哪几条才想到它"。
 //   封存与 asOf 同样生效；补进来的不算"想起"，mark=true 也只给基础命中记一笔。
+// personId：只在跟这个人的经历里找（宿主写在 then.state.personId 里的）；给一列就要他们都在场。
+//   不传时结果与以前逐条相同；空的、null 当场报错，不当成「谁都行」。
 export function recall(dir, query, opts = {}) {
   writeTarget(opts) // 也在纯读召回入口拒绝已删除的 dualWrite:false
   const t0 = process.hrtime.bigint()
@@ -1482,7 +1485,7 @@ function commitRecallMarks(dir, { found, hits, query, backend }) {
     : row).concat(hits.slice(found.length))
 }
 
-function recallInner(dir, query, { limit = 3, minOverlap = 1, mark = false, minRatio = 0.6, mode = 'strict', asOf = null, includeSealed = false, reason, gate = 'cover', backend = 'file', ranker = 'literal', context = null, embed = null, embedKind = null, graphExpand = false, onMeasure, deferMark = false } = {}) {
+function recallInner(dir, query, { limit = 3, minOverlap = 1, mark = false, minRatio = 0.6, mode = 'strict', asOf = null, includeSealed = false, reason, gate = 'cover', backend = 'file', ranker = 'literal', context = null, embed = null, embedKind = null, graphExpand = false, personId, onMeasure, deferMark = false } = {}) {
   if (mark && asOf !== null && asOf !== undefined && asOf !== '') throw new Error('Looking back at an earlier day does not record a recall: mark and asOf cannot be used together.（翻回旧日子时不记「想起」：mark 和 asOf 不能一起用。）')
   if (!['literal', 'hybrid', 'verified', 'embed'].includes(ranker)) {
     if (ranker === null || ranker === undefined) ranker = 'literal'
@@ -1495,7 +1498,8 @@ function recallInner(dir, query, { limit = 3, minOverlap = 1, mark = false, minR
     throw new Error('verified recall requires unsealed evidence and does not support includeSealed or graphExpand')
   }
   // 默认视图里本来就没有封存的；includeSealed 要带 reason（见 visibility.js）
-  const rows = loadAll(dir, { asOf, backend, includeSealed: full, ...(full ? { reason } : {}) })
+  // personId：只在跟这个人的里头找，哪种检索都一样；图扩展的邻居也只从里头补
+  const rows = onlyPeople(loadAll(dir, { asOf, backend, includeSealed: full, ...(full ? { reason } : {}) }), personId)
   if (!Number.isSafeInteger(limit) || limit < 0) throw new RangeError('limit must be a non-negative integer')
   const q0 = String(query || '')
   const ctxText = Array.isArray(context) ? context.filter(Boolean).join(' ') : String(context || '')

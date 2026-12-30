@@ -1,4 +1,4 @@
-import type { StorageBackendName } from './self-experience.js'
+import type { PersonId, StorageBackendName } from './self-experience.js'
 
 /**
  * 导出记忆为 JSONL 文本（一行一条，末尾带换行；没有记录时返回空字符串）。
@@ -6,8 +6,8 @@ import type { StorageBackendName } from './self-experience.js'
  * 只读：不写回任何数据文件，也不写审计/墓碑。
  */
 export function exportMemory(dir: string, opts?: {
-  /** 只导出这个人的（匹配 then.state.personId / then.state.person / 顶层 personId） */
-  personId?: string
+  /** 只导出这个人的（看 then.state.personId / then.state.person / 顶层 personId；写成一列的，里头有这个人就算）；给几个人就要他们都在场。空白的、空的一列、一列里夹着空的，都报错 */
+  personId?: PersonId | null
   /** 按本地日截，含端点 */
   from?: string | Date | null
   to?: string | Date | null

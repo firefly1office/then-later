@@ -35,24 +35,24 @@ claude mcp add then-later -- npx -y then-later-mcp
 
 | 工具 | 读 / 写 | 做什么 |
 | --- | --- | --- |
-| `memory_recall` | 读 | 按字面回想经历，聊天时顺着想起用的：门槛高，常常什么都不给，库里有也可能不给。要回答以前的事，用 `memory_search`。提供同一会话的上轮话题 `context` 时默认用 hybrid。可显式选择实验模式 `ranker: "verified"`，有核对证据时在 `items[].evidence` 中查看匹配原文。只查未封存的经历 |
+| `memory_recall` | 读 | 按字面回想经历，聊天时顺着想起用的：门槛高，常常什么都不给，库里有也可能不给。要回答以前的事，用 `memory_search`。提供同一会话的上轮话题 `context` 时默认用 hybrid。可显式选择实验模式 `ranker: "verified"`，有核对证据时在 `items[].evidence` 中查看匹配原文。带 `who` 就只在这个人在场的里头找，见[按人翻](#按人翻who)。只查未封存的经历 |
 | `memory_detail` | 读 | 传 `query` 核对具体细节。supported 提供有依据的值，related 给出相关经历原文，ambiguous 列出多条候选，unmatched 表示本次未查到。追问“后来怎么样了？”时，可用 `context` 传入同一会话的上轮话题 |
 | `memory_recall_local` | 读 | 实验工具。完整档下宿主设置 `THEN_LATER_LOCAL_RECALL_PORT` 后才会列出。传 `query`，默认将最多五条可见候选发送给本机推理进程，`review: "event"` 最多八条。返回相关记录与原文片段 |
 | `memory_recall_dual` | 读 | 主人模式且设置本机模型端口时可用。传 `query` 按层查原文，一般事件优先用已有核对路径，查空后用词面和向量补查。 |
 | `memory_attention` | 读 | 同一主人服务的入站消息与唤醒入口。传入递增回合号 `turn` 和 `trigger`（`wake` 或 `message`），返回本回合可展示的一段原文或空块。 |
-| `memory_read` | 读 | 按时间翻经历：当时写下的、后来的想法、没弄完的事。封存着的不给，用 `id` 点名也不给，也不报封存了几条（0.43 起；MCP 没有读取封存内容的选项，要看用命令行 `read --sealed true`）。引用的那条在这条写下之后又添了后记时，带 `refsUpdated`（`id`、`count`、`latest`） |
+| `memory_read` | 读 | 按时间翻经历：当时写下的、后来的想法、没弄完的事。又碰见一个人，带 `who` 就翻出跟对方的上几回，见[按人翻](#按人翻who)。封存着的不给，用 `id` 点名也不给，也不报封存了几条（0.43 起；MCP 没有读取封存内容的选项，要看用命令行 `read --sealed true`）。引用的那条在这条写下之后又添了后记时，带 `refsUpdated`（`id`、`count`、`latest`） |
 | `memory_recap` | 读 | 这几天发生了什么（只列事实） |
 | `memory_chapters` | 读 | 人生章节，以及每章有几条经历 |
 | `memory_book` | 读 | 按章节排成的书（Markdown），封存的不收 |
 | `memory_waking` | 读* | 今天第一次醒来时看的那一段；每天只出一次，`peek` 只看不占用 |
-| `memory_write` | 写 | 用 `text` 记下一段经历。写下后原文永远不改。最近记过相近的一条时先不写、请它确认（`confirm`） |
+| `memory_write` | 写 | 用 `text` 记下一段经历。写下后原文永远不改。`who` 写跟谁：一列名字，同一个人每次写成一样的，几个人都在场就都写上，每个最多 100 字。最近记过相近的一条时先不写、请它确认（`confirm`） |
 | `memory_revise` | 写 | 改主意了：传 `id`、`thought` 追加今天的想法和现在的感觉 |
 | `memory_unfinished` | 写 | 传 `id`、`state` 更新没弄完的事：`done` 想通 / `shelved` 先放下 / `reopen` 再接着想 |
 | `memory_seal` | 写 | 传 `id`、`sealed` 封存 / 解封。不删除，只是不再被主动提起 |
 | `memory_link` | 写 | 两段经历有关，亲手连起来（必填 `from`、`to`、`reason`） |
 | `memory_chapter` | 写 | 传 `action` 管理章节。`open` 要 `name`，`rename` 要 `id` 和 `name`，`close` 要 `id` |
 | `memory_unsaid` | 写 | 没说出口的话（需要 `--owner true`）。必传 `action`。`leave` 要 `text`，`spoken` 和 `discard` 要 `id`，只读时仅允许 `list` |
-| `memory_search` | 读 | 实验层。查以前的对话：按对话分组、从旧到新给出最相关的原文，要原话和时间时用它。只交出会话范围内、现在看得见的记录。接上算向量的服务，就[也按意思找](#也按意思找)。见下面「查以前的对话」 |
+| `memory_search` | 读 | 实验层。查以前的对话：按对话分组、从旧到新给出最相关的原文，要原话和时间时用它。只交出会话范围内、现在看得见的记录。带 `who` 就只查这个人在场的，见[按人翻](#按人翻who)。接上算向量的服务，就[也按意思找](#也按意思找)。见下面「查以前的对话」 |
 | `memory_imagined` | 写 | 测试功能。想象的以后：盼的、怕的、随便想想的（要 `--owner true --imagined true` 才打开；没打开时列出的是关着的一版，调用只返回打开方法）。不会自己出现，不能拿来证明事情发生过。打开后要传 `action`，`leave` 要 `text`，`letgo` 要 `id`，只读时仅允许 `list`。list 一次最多 200 条（默认 50，给最近写下的），用 `limit` / `before` 翻页；本机 HTTP 服务（serve）第一版只列关着的一版 |
 
 所有工具都有 `annotations`（`readOnlyHint` 等），结果里同时有文字和 `structuredContent`。`ok: false` 的结果会标 `isError: true`。
@@ -68,6 +68,24 @@ claude mcp add then-later -- npx -y then-later-mcp
 - 看过以后确实是另一件事，或者就想再记一次：同样的参数加上 `confirm: true` 再调，就写进去。不问理由。
 
 只比字面，分不开「同一件事换个说法」和「同一句式写的另一件事」（比如给两个人各抽了一张签），所以只是请它确认，不替它判断。封存了的经历不拿来比，原文也不会出现在回执里。不想要这一步：启动时加 `--similar-check false`。
+
+## 按人翻（who）
+
+`memory_recall`、`memory_read`、`memory_search` 都能带 `who`：一列名字，跟写下时一样。选出来的是这些人都在场的经历。在场的不一定是说话的人，正文和引用的原文里也可能提到别人。想看所有人的，就别填 `who`，空串和空的一列也当没填；填的是空格，或者一列里夹着空白，会报错。
+
+- `memory_recall`：心里有个事由，写两三个词去找，比如「小周 搬家」。对得上的不够 `limit`，拿跟对方最近的几件补上，标着 `latest`；开了 `candidates` 又有候选时不补。`matched` 是交回来的 `items` 里有几件对得上，不是总共有几件，补的、候选和下面说的 `lastMention` 都不算；没写找什么就没有这个数。按事情发生的先后排，最新的在最后。
+- `memory_read`：不知道找什么，就看跟对方最近的几件。按写下的先后排，最后写下的在最后。
+- `memory_search`：要原话和时间。按对话分组，排法见下一节。
+
+你的程序补记旧事、自己填了 `state.at` 的，两种先后会不一样：`day` 是写下那天，`happened` 是事情那天，两天不同时才带。
+
+**对方后来改了主意。** 库认不出哪句是改口，要翻得到，看当时怎么记：
+
+- 用 `memory_revise` 在原来那条后面补一句，这样最稳。以后想起原来那条，最后补的那句会整句带出来。更早补的不一定摆出来，卡片会说还有几条没列；要看全用 `memory_read`，`later` 里每条都在。
+- 另写一条，`refs` 填原来那条的 `id`，改成了什么写在最前面。以后用 `memory_recall` 想起原来那条，或者用 `memory_read` 按 `id` 翻它，卡片上常会带出这条的开头二十来个字。有三处带不到：引用原来那条的超过三件，只带最后写下的三件；这条自己后来又补的话，不跟着出来；`memory_read` 不写 `id`，翻出来的一列里没有这一段。`memory_search` 只有中文输出才可能带上。
+- 都没做的，`memory_recall` 会在跟对方的全部经历里，找最后一件还沾着你问的字词的，没排进 `items` 就放在 `lastMention`。它不一定是改口。沾着是说：去掉名字，还有连着的两个字一样；单写一个字的，那个字一样；英文是有个词一样。后来补的话也算，沾着的是哪句，卡片上就带着哪句。候选里已经有的不再另放，除非沾着的是后来补的话。去掉名字没剩能比的（「小周」「小周 今天」），就没有 `lastMention`。
+- 换了说法、字词都不沾的，`lastMention` 也找不到。要看对方最近怎么说，用 `memory_read`。
+- `memory_search` 没有 `lastMention`。旧话比 `limit` 还多时，后来改口的那条可能排不进去。
 
 ## 查以前的对话（memory_search，实验层）
 

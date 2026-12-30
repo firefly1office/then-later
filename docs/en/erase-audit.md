@@ -226,7 +226,7 @@ exportMemory(dir, { personId: 'p_2' })                       // One person
 
 The export filters the rows from `loadAll` for the same backend and seal settings. Sealed rows carry `sealed: true` without the seal reason. Withdrawn records are excluded even when an interrupted deletion left rows on disk.
 
-The v1 record has no standard person field. The `personId` filter takes the first truthy value from `then.state.personId`, `then.state.person` and the top-level `personId`, in that order. A record with none of them cannot match.
+The v1 record has no standard person field. The `personId` filter takes the first truthy value from `then.state.personId`, `then.state.person` and the top-level `personId`, in that order. If the value is a list, a record matches everyone in it. A record with none of them cannot match. Pass a list to export only what all of those people were part of. Leaving it out, `null` and `''` export everything. A blank string, an empty list, or a list with a blank in it throws `INVALID_INPUT` instead of exporting more than you asked for.
 
 Export creates no directory and writes no data, audit rows or tombstones. It loads all records into memory. To write large exports one row at a time, use the async iterator `self-experience.iterate`. It excludes sealed records by default. For the full view, pass `includeSealed: true` with a nonempty `reason`. Skip `retired` rows and handle seal flags, date ranges and person filters yourself. See [Scale and health checks](scale.md).
 

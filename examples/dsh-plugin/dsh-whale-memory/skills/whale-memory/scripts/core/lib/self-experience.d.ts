@@ -221,6 +221,9 @@ export function markRecalled(dir: string, id: string, opts?: WriteOptions & { qu
 /** 默认视图：现在封存着的点名也返回 null；includeSealed + reason 才给 */
 export function currentView(dir: string, id: string, opts?: { asOf?: AsOf; backend?: StorageBackendName; includeSealed?: boolean; reason?: string }): Experience | null
 
+/** 跟谁：宿主自己的稳定编号，别用会改的昵称；几个人都在场就给一列。记的时候写在 addExperience 的 state.personId 里，以后才能只翻这个人的 */
+export type PersonId = string | number | Array<string | number>
+
 export function recall(dir: string, query: string, opts?: {
   /** 非负安全整数，默认 3。0 不返回命中，非法上限抛 RangeError。 */
   limit?: number
@@ -251,6 +254,9 @@ export function recall(dir: string, query: string, opts?: {
   /** 图扩展（1 跳），默认 false：不传时结果与以前逐条相同。打开后只填 limit 剩下的名额，
    * 补进来的排在基础命中之后（不插队），带 via；封存 / asOf 同样生效 */
   graphExpand?: boolean
+  /** 只在跟这个人的经历里找，看宿主写在 state.personId 里的编号；给一列就要他们都在场。空的、null、一列里夹着空的，都报错。不传时结果与以前逐条相同。
+   * 只管挑，不管能不能看：引用了别人那件的回想照样在，连那件的开头一起。 */
+  personId?: PersonId
 }): Experience[]
 
 /** 事后联想：两条都必须存在、必须写理由；同一对（不分方向）只连一次 */
@@ -321,7 +327,7 @@ export const internals: {
  * 默认视图（id 点名也一样），不带 sealedHidden。includeSealed + reason：全量视图，另给 sealedHidden——
  * 全量视图里按「那一刻」的口径封存着的条数（翻回那天时不数 afterAsOf 的），不受 from / to / limit 影响；点名读时不给
  */
-export function readTimeline(dir: string, opts?: { from?: string; to?: string; asOf?: AsOf; backend?: StorageBackendName; limit?: number; id?: string; includeSealed?: boolean; reason?: string }): { rows: Experience[]; sealedHidden?: number }
+export function readTimeline(dir: string, opts?: { from?: string; to?: string; asOf?: AsOf; backend?: StorageBackendName; limit?: number; id?: string; personId?: PersonId; includeSealed?: boolean; reason?: string }): { rows: Experience[]; sealedHidden?: number }
 
 import type { ReadFields } from './read-fields.js'
 

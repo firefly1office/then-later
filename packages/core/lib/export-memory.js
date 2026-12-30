@@ -14,6 +14,7 @@
 import { loadAll } from './self-experience.js'
 import { sealedSwitch } from './visibility.js'
 import { parseAsOf, dayOf } from './as-of.js'
+import { peopleIn, withPeople } from './with-person.js'
 
 // from / to 按"本地日"截，含端点；'2026-11-01' 与完整 ISO 都收
 function dayBound(value, name) {
@@ -25,20 +26,13 @@ function dayBound(value, name) {
   }
 }
 
-// 一条记录属于谁：v1 记录本身不带 person 字段；只有宿主把 personId 写进 then.state 时才有意义
-const personOf = (row) => String(
-  (row && row.then && row.then.state && row.then.state.personId) ||
-  (row && row.then && row.then.state && row.then.state.person) ||
-  (row && row.personId) ||
-  ''
-)
-
 /**
  * 导出记忆为 JSONL 文本（一行一条，末尾带换行；没有记录时返回空字符串）。
  *
  * @param {string} dir 记忆目录
- * @param {{ personId?: string, from?: string|Date|null, to?: string|Date|null, includeSealed?: boolean, backend?: 'file'|'sqlite' }} opts
- *   personId：只导出这个人的（匹配 then.state.personId / then.state.person / 顶层 personId）
+ * @param {{ personId?: string|number|Array<string|number>, from?: string|Date|null, to?: string|Date|null, includeSealed?: boolean, backend?: 'file'|'sqlite' }} opts
+ *   personId：只导出这个人的（看 then.state.personId / then.state.person / 顶层 personId；写成一列的，里头有这个人就算）；
+ *     给几个人就要他们都在场；不传、null、'' 是全部，空白的、空的一列、一列里夹着空的，都报错
  *   from / to：按本地日截，含端点
  *   includeSealed：默认 true（封存内容照样导出，标 sealed: true）；false = 完全排除封存内容
  *   backend：读哪个容器（默认 file；sqlite 的可用性/过期规则与 loadAll 相同）
@@ -48,7 +42,8 @@ export function exportMemory(dir, { personId = '', from = null, to = null, inclu
   const fromDay = dayBound(from, 'from')
   const toDay = dayBound(to, 'to')
   if (fromDay && toDay && fromDay > toDay) throw new Error('from 不能晚于 to。（from is after to）')
-  const who = String(personId || '')
+  // 递了个空格、空的一列来，多半是没取到编号，不能当成「全部」交出去
+  const isWith = personId === undefined || personId === null || personId === '' ? null : withPeople(personId)
   // 整份数据口径走全量视图（reason: 'export'）；includeSealed: false 走默认视图：封存的不导，指向它的引用也剥掉
   // 导出默认就是整份数据（includeSealed 不传 = true）；传了就只认布尔值
   includeSealed = includeSealed === undefined ? true : sealedSwitch(includeSealed)
@@ -60,7 +55,8 @@ export function exportMemory(dir, { personId = '', from = null, to = null, inclu
     const day = String((row && row.day) || '')
     if (fromDay && day < fromDay) continue
     if (toDay && day > toDay) continue
-    if (who && personOf(row) !== who) continue
+    // v1 记录本身不带 person 字段，只有宿主把 personId 写进 then.state 时才有意义。几个人都在场的那件，算他们每个人的
+    if (isWith && !isWith(row)) continue
     if (row.sealed) {
       if (!includeSealed) continue
       // 封存理由（seal.note）不导出：那是"封存之后才写下的"，不是记录本身
@@ -72,4 +68,4 @@ export function exportMemory(dir, { personId = '', from = null, to = null, inclu
   return out.length ? out.join('\n') + '\n' : ''
 }
 
-export const internals = { personOf }
+export const internals = { personOf: (row) => peopleIn(row)[0] ?? '' }

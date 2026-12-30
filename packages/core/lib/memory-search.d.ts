@@ -1,5 +1,6 @@
 import type { SearchRowsResult, SearchField } from './search-core.js'
 import type { SlotCoordinate, SlotEvent, SlotVerdict } from './evidence-policy.js'
+import type { PersonId } from './self-experience.js'
 
 export type SearchErrorCode =
   | 'SEARCH_ARG_INVALID'
@@ -24,6 +25,12 @@ export interface SearchAllowsRow {
 export interface SearchMemoryOptions {
   /** 必填。宿主的可见性判断：必须同步返回严格的 true 或 false。只有一段对话的宿主传 () => true。 */
   allows: (row: SearchAllowsRow) => boolean
+  /**
+   * 只查跟这个人的，看宿主写在 state.personId 里的编号；给一列就要他们都在场。只管挑，不管能不能看：
+   * 引用了别人那件的回想照样在里面，正文里可能提到别人。不能让这个人看到的，用 allows 挡。
+   * 空的、null、一列里夹着空的，都报 SEARCH_ARG_INVALID。
+   */
+  personId?: PersonId
   /** 1–20，默认 10 */
   limit?: number
   /** ≥ 2000 的整数，或 null（不限）；默认中文 16000、英文 32000 */

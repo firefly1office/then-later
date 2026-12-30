@@ -17,6 +17,13 @@ console.log(relatedText)
 const checked = selfExperience.recall('/tmp/whale', '灯塔', { ranker: 'verified' })
 const passage: string | undefined = checked[0]?.hybridEvidence?.text
 console.log(passage)
+// 按人翻：编号是字、数字，或者一列
+const withThem = selfExperience.recall('/tmp/whale', '修船', { personId: ['zhou', 42] })
+const theirCopy: string = exportMemory('/tmp/whale', { personId: ['zhou', 42] })
+const lastTimes = selfExperience.readTimeline('/tmp/whale', { personId: 'zhou', limit: 3 }).rows
+// @ts-expect-error 别的不收
+selfExperience.recall('/tmp/whale', '修船', { personId: true })
+console.log(withThem.length, lastTimes.length)
 const made = selfExperience.addExperience('/tmp/whale', { text: '灯塔', weight: 'important' })
 selfExperience.reviseExperience('/tmp/whale', { id: made.id, thought: '在等船' })
 const gated = selfExperience.addExperienceChecked('/tmp/whale', { text: '灯塔' }, { similar: { threshold: 0.4 } })
