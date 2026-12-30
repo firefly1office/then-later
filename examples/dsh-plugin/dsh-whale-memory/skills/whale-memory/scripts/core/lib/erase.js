@@ -431,15 +431,23 @@ export function eraseExperience(dir, { id, reason = '', actor = '', now = new Da
       }
       throw coded('擦除没有完成（改过的文件已按原样放回，墓碑保留）：' + String(error && error.message ? error.message : error), (error && error.code) || 'ERASE_FAILED', { cause: error })
     }
-    // 上一次早就删完了，这次什么都没动，或者只补清了算出来的那几样：不多记一行账
-    if (done && countRemoved(removed) === derived) return completed
-
     // 审计在删除回滚区之外：SQLite 已提交后审计失败，不能把 JSONL 放回去造成两端分裂。
     try {
-      internals.auditRecord(dir, { actor: actorText, action: 'erase', ids: [key], note: done ? 'erase-resumed' : retired ? 'erase-resurrected' : 'tombstone' })
+      if (done && countRemoved(removed) === derived) {
+        // 仍持有 erase.lock。旧版审计用实际追加时间，可能晚于墓碑；补记沿用原时间和发起人。
+        if (!audit.verifyChain(dir).ok) throw new Error('审计链不完整。（Broken audit chain.）')
+        const recorded = audit.read(dir, { action: 'erase', since: done.at }).some(row =>
+          row.ids.length === 1 && row.ids[0] === key &&
+          ((row.note === 'tombstone' && row.actor === done.actor) ||
+            row.note === 'erase-resumed' || row.note === 'erase-resurrected'))
+        if (recorded) syncLog(audit.eventsFile(dir))
+        else internals.auditRecord(dir, { at: done.at, actor: done.actor, action: 'erase', ids: [key], note: 'tombstone' })
+      } else {
+        internals.auditRecord(dir, { at, actor: actorText, action: 'erase', ids: [key], note: done ? 'erase-resumed' : retired ? 'erase-resurrected' : 'tombstone' })
+      }
     } catch (error) {
-      throw coded('撤回已生效，记录已删除，墓碑已写入。这次撤回的审计行追加失败，重复撤回不会自动补记，请核对 audit.jsonl 后手动补上。' +
-        'Erase took effect. The record was deleted and the tombstone was written. Appending the withdrawal audit entry failed. Retrying does not backfill it. Check audit.jsonl and add the missing entry manually. ' + String(error?.message || error), 'ERASE_AUDIT_FAILED', { cause: error, erased: true })
+      throw coded('撤回已生效，记录已删除，墓碑已写入。审计失败。请核对 audit.jsonl，排除故障后用同一 ID 重撤补记，无需手动追加。' +
+        'Erase took effect. The record was deleted and the tombstone was written. Audit failed. Check audit.jsonl, fix the issue and retry the same ID. No need to append manually. ' + String(error?.message || error), 'ERASE_AUDIT_FAILED', { cause: error, erased: true })
     }
     return completed
   }), { missing: nothingHere, interrupted })

@@ -456,3 +456,32 @@ test('撤回审计写失败时，中英文都说清删除结果和补记办法',
     return true
   })
 })
+
+for (const written of [false, true]) test('撤回审计重试只补缺的那一笔，报错前已写=' + written, t => {
+  const dir = NEW(t)
+  const { id } = exp.addExperience(dir, { text: '甲' })
+  const other = exp.addExperience(dir, { text: '乙' })
+  const retry = () => eraseExperience(dir, { id, reason: 'test', actor: 'host' })
+  audit.noteRead(dir, { actor: 'self', ids: [id] })
+  const fault = t.mock.method(eraseInternals, 'auditRecord', (...args) => {
+    if (written) audit.record(...args)
+    throw Error('busy')
+  })
+  assert.throws(() => eraseExperience(dir, { id, reason: 'test', actor: 'self' }),
+    { code: 'ERASE_AUDIT_FAILED', erased: true })
+  assert.deepEqual(exp.loadAll(dir).map(r => r.id), [other.id])
+  fault.mock.restore()
+  audit.noteRead(dir, { actor: 'host', ids: [other.id] })
+  assert.ok(retry().alreadyGone)
+  assert.ok(retry().alreadyGone)
+  const marks = tombstones.readAll(dir).rows
+  assert.equal(marks.length, 1)
+  const log = audit.read(dir, { action: 'erase' })
+  assert.equal(log.length, 1)
+  assert.equal(log[0].actor, 'self')
+  assert.deepEqual(log[0].ids, [id])
+  assert.ok(audit.verifyChain(dir).ok)
+  assert.equal(linesOf(dir, 'audit.jsonl').length, 3)
+  assert.equal(linesOf(dir, 'self-experience.jsonl').length, 1)
+  assert.deepEqual(exp.loadAll(dir).map(r => r.id), [other.id])
+})
