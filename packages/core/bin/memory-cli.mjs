@@ -4,6 +4,8 @@
 import { cliLang, cliMessage, unknownCommand } from '../lib/cli-language.js'
 import fs from 'node:fs'
 import os from 'node:os'
+import { randomUUID } from 'node:crypto'
+import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import { withWriteLock } from '../lib/file-lock.js'
 import * as exp from '../lib/self-experience.js'
@@ -40,6 +42,65 @@ import { jsonText } from '../lib/stored-lines.js'
 import { refsUpdatedOf } from '../lib/refs-updated.js'
 import { BLANK_DATA, parseCliArgs, CLI_FLAGS, positionalArgs } from '../lib/entry-input.js'
 import { memoryState, envDataDir, envName, importDataRoot, otherHomeWithMemories, readEnv, resolveLang } from '../lib/env.js'
+
+// Windows 的 mode 只有只读位。先把原件的访问权限复制到空文件，核对后才写正文。
+function copyBookAcl(source, dest) {
+  const shell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+  const script = [
+    "$ErrorActionPreference = 'Stop'",
+    '$acl = Get-Acl -LiteralPath $env:BOOK_SOURCE',
+    'if ($acl.Sddl -ne (Get-Acl -LiteralPath $env:BOOK_DEST).Sddl) {',
+    '  Set-Acl -LiteralPath $env:BOOK_DEST -AclObject $acl',
+    '  if ($acl.Sddl -ne (Get-Acl -LiteralPath $env:BOOK_DEST).Sddl) { exit 1 }',
+    '}'
+  ].join('\n')
+  const result = spawnSync(shell, ['-NoProfile', '-NonInteractive', '-Command', script], {
+    windowsHide: true, timeout: 10000, env: { ...process.env, BOOK_SOURCE: source, BOOK_DEST: dest }
+  })
+  if (result.status !== 0) throw inputError('无法保留原文件权限，请另选文件名。Cannot preserve permissions. Choose another filename.')
+}
+
+function saveBook(file, md) {
+  const out = archive.exportFilePath(MEM_DIR, file)
+  const old = fs.statSync(out, { bigint: true, throwIfNoEntry: false })
+  if (old && (!old.isFile() || old.nlink !== 1n)) {
+    throw inputError('目标不是单独的普通文件，请另选文件名。Choose a regular file without hard links.')
+  }
+  const target = old && fs.lstatSync(out).isSymbolicLink() ? fs.realpathSync.native(out) : out
+  if (old) fs.accessSync(target, fs.constants.W_OK)
+  fs.mkdirSync(path.dirname(target), { recursive: true })
+  const tmp = target + '.tmp-' + process.pid + '-' + randomUUID()
+  let fd, created = false
+  try {
+    fd = fs.openSync(tmp, 'wx', old ? 0o600 : 0o666)
+    created = true
+    if (old && process.platform === 'win32') copyBookAcl(target, tmp)
+    fs.writeFileSync(fd, md, 'utf8')
+    if (fs.fstatSync(fd).size !== Buffer.byteLength(md)) throw new Error('Incomplete Markdown')
+    if (old && process.platform !== 'win32') {
+      const st = fs.fstatSync(fd, { bigint: true })
+      if (old.uid !== st.uid || old.gid !== st.gid) fs.fchownSync(fd, Number(old.uid), Number(old.gid))
+      fs.fchmodSync(fd, Number(old.mode & 0o777n))
+    }
+    fs.fsyncSync(fd)
+    fs.closeSync(fd)
+    fd = undefined
+    const now = fs.lstatSync(target, { bigint: true, throwIfNoEntry: false })
+    if (now?.dev !== old?.dev || now?.ino !== old?.ino || now?.ctimeNs !== old?.ctimeNs) {
+      throw inputError('导出时目标变了，请核对后重试。Output changed. Check it before retrying.')
+    }
+    fs.renameSync(tmp, target)
+    return out
+  } catch (error) {
+    if (fd !== undefined) { try { fs.closeSync(fd) } catch {} }
+    if (created) {
+      try { fs.unlinkSync(tmp) } catch { console.warn('临时文件未清理。Temporary file remains:', tmp) }
+    }
+    if (error.publicMessage) throw error
+    throw Object.assign(new Error('书未导出，原文件未替换。检查空间和权限后重试。（Book not saved. Original unchanged. Check space and permissions.）', { cause: error }),
+      { publicMessage: true, code: error.code || 'WRITE_FAILED' })
+  }
+}
 
 const WEIGHTS = new Set(['important', 'normal', 'minor'])
 
@@ -653,9 +714,7 @@ else try {
     const md = book.renderBook(MEM_DIR, { asOf: arg('as-of', '') || null, includeSealed: bookSealed, ...(bookSealed ? { reason: 'cli:book --sealed' } : {}), title: arg('title', '') || undefined, lang: LANG })
     const file = arg('out', '') || ''
     if (file) {
-      const target = archive.exportFilePath(MEM_DIR, file)
-      fs.mkdirSync(path.dirname(target), { recursive: true })
-      fs.writeFileSync(target, md, 'utf8')
+      const target = saveBook(file, md)
       out({ ok: true, file: target, chars: md.length })
     } else out({ ok: true, markdown: md })
   } else if (cmd === 'waking') {

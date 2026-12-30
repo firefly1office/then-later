@@ -149,3 +149,63 @@ test('轮换逐包报告删除失败，新包可校验，解除后继续轮换',
   remove.restore()
   assert.ok(run(1).removed.includes(path.basename(old)))
 })
+
+import { addExperience } from '../packages/core/lib/self-experience.js'
+
+let bookCalls = 0
+async function bookCli(t, data, target) {
+  const saved = { argv: process.argv, exitCode: process.exitCode }
+  const exit = t.mock.method(process, 'exit', () => {}).mock
+  const log = t.mock.method(console, 'log', () => {}).mock
+  try {
+    process.argv = [process.execPath, 'memory-cli.mjs', 'book', '--data', data, '--out', target]
+    await import('../packages/core/bin/memory-cli.mjs?book=' + (++bookCalls))
+    return JSON.parse(log.calls.at(-1).arguments[0])
+  } finally {
+    Object.assign(process, saved)
+    exit.restore()
+    log.restore()
+  }
+}
+
+test('Markdown 写到一半盘满保住旧稿，重试后权限不变', async t => {
+  const { root, data, dir } = memory(t)
+  addExperience(dir, { text: '新的一章' })
+  const target = path.join(root, 'book.md')
+  fs.writeFileSync(target, '手改的旧稿', { mode: 0o600 })
+  const mode = fs.statSync(target).mode
+  const write = fs.writeFileSync
+  const fault = t.mock.method(fs, 'writeFileSync', (p, content, opts) => {
+    if (!String(content).includes('新的一章')) return write(p, content, opts)
+    write(p, String(content).slice(0, 8), opts)
+    throw Object.assign(new Error('disk full'), { code: 'ENOSPC' })
+  }).mock
+  assert.equal((await bookCli(t, data, target)).ok, false)
+  assert.equal(fs.readFileSync(target, 'utf8'), '手改的旧稿')
+  assert.deepEqual(fs.readdirSync(root).sort(), ['book.md', 'data'])
+  fault.restore()
+  assert.equal((await bookCli(t, data, target)).ok, true)
+  assert.match(fs.readFileSync(target, 'utf8'), /新的一章/)
+  assert.equal(fs.statSync(target).mode, mode)
+  const link = path.join(root, 'second.md')
+  fs.linkSync(target, link)
+  const before = fs.readFileSync(target)
+  assert.equal((await bookCli(t, data, link)).ok, false)
+  assert.deepEqual(fs.readFileSync(target), before)
+  assert.equal(fs.statSync(link).ino, fs.statSync(target).ino)
+})
+
+test('Markdown 更新链接指向的普通文件，保留符号链接', async t => {
+  const { root, data, dir } = memory(t)
+  addExperience(dir, { text: '书里的字' })
+  const file = path.join(root, 'draft.md')
+  const link = path.join(root, 'book.md')
+  fs.writeFileSync(file, '旧稿')
+  try { fs.symlinkSync(file, link, 'file') } catch (error) {
+    if (error.code === 'EPERM') return t.skip('没有创建文件符号链接的权限')
+    throw error
+  }
+  assert.equal((await bookCli(t, data, link)).ok, true)
+  assert.ok(fs.lstatSync(link).isSymbolicLink())
+  assert.match(fs.readFileSync(file, 'utf8'), /书里的字/)
+})
