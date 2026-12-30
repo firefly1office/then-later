@@ -725,3 +725,31 @@ test('日期字段有尾巴、时间无效或类型错误时回退到下个字�
     assert.throws(() => importArchive(from, mem, { force: true }), { code: 'IMPORT_WOULD_LOSE', newest: '2026-07-01' })
   }
 })
+
+test('手写重复键按原行比较，转义和嵌套也不能少算，恢复原文后可重试', t => {
+  const { mem, pack, into } = setup(t)
+  const file = path.join(mem, 'autobiography.jsonl')
+  const original = [
+    '{"x":0,"x":1}',
+    '{"a":[{"x":0,"\\u0078":1}]}',
+    '{"a":0,"a":1}',
+    JSON.stringify({ a: { x: 1 }, b: { x: 2 }, text: '"x":0,"x":1' })
+  ]
+  const current = [
+    '{"x":2,"x":1}',
+    '{"a":[{"x":1}]}',
+    '{ "a":0,"a":1}',
+    JSON.stringify({ text: '"x":0,"x":1', b: { x: 2 }, a: { x: 1 } })
+  ]
+  const write = lines => fs.writeFileSync(file, lines.join('\n') + '\n')
+  write(original)
+  const from = pack()
+  write(current)
+  assert.equal(importArchive(from, mem, { into }).onlyInCurrent, 3)
+  assert.throws(() => importArchive(from, mem, { force: true }), { code: 'IMPORT_WOULD_LOSE', count: 3 })
+  assert.equal(fs.readFileSync(file, 'utf8'), current.join('\n') + '\n')
+  write(original)
+  importArchive(from, mem, { force: true })
+  assert.equal(fs.readFileSync(file, 'utf8'), original.join('\n') + '\n')
+  assert.deepEqual(loadAll(mem).map(r => r.then.text), ['纸船'])
+})

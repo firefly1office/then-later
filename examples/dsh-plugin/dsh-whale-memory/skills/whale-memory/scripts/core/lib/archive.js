@@ -879,12 +879,19 @@ function checkOtherHome(src, target) {
 function lineKey({ row, text, bytes }) {
   if (bytes && !isUtf8(bytes)) return 'bytes:' + bytes.toString('latin1').replace(/\r?\n$/, '')
   if (row === null && text.trim() !== 'null') return 'bad:' + text.replace(/\r$/, '')
-  // 跳过字符串，避免把正文中的编号和指数当成数字。
-  for (const [token] of text.matchAll(/"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g)) {
+  // 合法 JSON 中，字符串外每个冒号对应一个键。重复键（包括转义写法）解析后会少一个。
+  let keys = 0
+  for (const [token] of text.matchAll(/"(?:[^"\\]|\\.)*"|:|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g)) {
+    if (token === ':') { keys++; continue }
     if (token[0] !== '"' && (/[eE]/.test(token) || token.replace(/[-.]/g, '').replace(/^0+/, '').length > 15)) return 'raw:' + text.replace(/\r$/, '')
   }
-  return JSON.stringify(row, (_, v) => v && typeof v === 'object' && !Array.isArray(v)
-    ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v)
+  const normalized = JSON.stringify(row, (_, v) => {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return v
+    const names = Object.keys(v).sort()
+    keys -= names.length
+    return Object.fromEntries(names.map(k => [k, v[k]]))
+  })
+  return keys ? 'raw:' + text.replace(/\r$/, '') : normalized
 }
 
 const recordFiles = Object.keys(KNOWN_FILES).filter(name => name.endsWith('.jsonl') && ['memory', 'record'].includes(KNOWN_FILES[name].category))
