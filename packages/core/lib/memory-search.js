@@ -8,7 +8,7 @@ import { parseAsOf } from './as-of.js'
 import { isThenable, sourcedVisibleRows } from './memory-layers.js'
 import { laterNoteHasContent, passagesOf, projectRecord, searchRows } from './search-core.js'
 import { DB_FILE } from './sqlite-store.js'
-import { notesSince } from './refs-updated.js'
+import { notesSince, sourceGraph, updatedThrough } from './refs-updated.js'
 import { keyOf, readVectors, sameModel, unit } from './vector-file.js'
 import { languageOf } from './embed-quiz.js'
 import { BASIS_LIMITS, directBasis } from './direct-basis.js'
@@ -148,11 +148,19 @@ function eligible(row) {
 }
 
 // refsUpdated：引用的那件在这条写下之后又添了后记。byId 只有放行的行，也只数交得出去的后记。
+// 隔着别的依据引用到的排在后面，多一个 through：从直接引用的那条起、一路经过的编号。
+const graphs = new WeakMap()
 function refsUpdated(row, byId) {
-  return (Array.isArray(row.refsInfo) ? row.refsInfo : []).flatMap((p) => {
-    const since = p.laterSince && notesSince((byId.get(p.id)?.later || []).filter((note) => plainObject(note) && laterNoteHasContent(note)), row.at)
+  const notesOf = (id) => (byId.get(id)?.later || []).filter((note) => plainObject(note) && laterNoteHasContent(note))
+  if (!graphs.has(byId)) {
+    graphs.set(byId, sourceGraph(byId.keys(), (id) => byId.has(id) ? { key: id, id, refs: byId.get(id).then?.refs, notes: () => notesOf(id) } : null))
+  }
+  const direct = (Array.isArray(row.refsInfo) ? row.refsInfo : []).flatMap((p) => {
+    const since = p.laterSince && notesSince(notesOf(p.id), row.at)
     return since ? [{ id: p.id, count: since.count, latest: since.last.at }] : []
   })
+  return [...direct, ...updatedThrough(row.id, row.then?.refs, row.at, graphs.get(byId))
+    .map(({ node: source, since, through }) => ({ id: source.id, count: since.count, latest: since.last.at, through }))]
 }
 
 // 白名单投影：别的经历的字段（反向引用、联想、章节、摘要）、refs、unfinished 一律不交进去。

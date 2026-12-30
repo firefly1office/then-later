@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### Added — 隔着几层的依据改了，也看得出来
+
+- **依据的依据改了，后头的判断也会提示。**以前「依据后来有更新」只看直接引用的那一层。比如旧谱记错了年份，引用旧谱的那条有提示，再引用那条写下的计划就什么都不说。现在计划那条也会写「旧谱（隔着哪一条引用到的）在这条写下之后又添了 1 条后记」。`memory_search`、`memory_read`、命令行 `read`、`renderTwoPart` 和 `renderBook` 都有。
+- 直接调库的，读出来的经历多一栏 `refsThrough`，`refsUpdated` 里隔层的那一项多一个 `through`（从直接引用的那条起，一路经过的编号）。没有就没有这个键。
+- 中间那条自己添过后记的，只报中间那条。路上有哪条封存了、撤回了或不让看，到那儿就停，不留痕迹。往回最多再看 4 层、报 3 件。只报事实，不判断哪条错了，原文一个字不改。
+- 这个做法参考了[栖-自传体记忆系统](https://github.com/zyssnhai/qi-autobiographical-memory) 0.44 的依据链，谢谢 [@zyssnhai](https://github.com/zyssnhai)。
+
 ### Added — 只翻跟这个人的
 
 - **又碰见一个人，可以只翻跟这个人的事。**拿眼前的事去搜，翻出来的常常很像，却是别人的。MCP 和本机服务的 `memory_write`、`memory_recall`、`memory_read`、`memory_search` 多了可选的 `who`，写名字，同一个人每次写成一样的。`memory_recall` 带了它，对得上的不够数时拿跟对方最近的几件补上，标着 `latest`；`matched` 是交回来的里头有几件对得上，不是总数；按事情的先后排，最新的在最后。以前写的没标跟谁，不带 `who`、把名字写进问句照样能搜。

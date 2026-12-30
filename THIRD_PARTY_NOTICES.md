@@ -119,13 +119,14 @@ SOFTWARE.
 
 ## 只参考了做法，没有取代码
 
-这一类没有复制任何一行；实现是照 README 里描述的做法自己写的。
+这一类没有复制任何一行；实现是照 README 里描述的做法自己写的，读过源码的在表里写明。
 
 | 项目 | 许可证 | 参考了什么 | 用在哪 |
 |---|---|---|---|
 | [SuperLocalMemory](https://github.com/qualixar/superlocalmemory) | AGPL-3.0-or-later | README 里的按客户端选择工具集 | `packages/core/bin/mcp.mjs` 精简档 |
 | [Mnemosyne](https://github.com/mnemosyne-oss/mnemosyne) | MIT | README 里的变更前预览 | `packages/core/lib/self-experience.js`、`packages/core/lib/seal-events.js` 及 CLI、MCP 封存入口 |
 | [aiduMEI](https://github.com/monkey2jack/aiduMEI) | MIT | 同一个工具用同样的参数连续失败时，在回执里提醒。它的做法是拦下，这里只提醒。另参考 README 的最近宿主写入时间，在已认证 HTTP 指标中记录本实例的新增经历时间 | `packages/core/bin/mcp.mjs`、`packages/core/bin/serve.mjs` |
+| [栖-自传体记忆系统](https://github.com/zyssnhai/qi-autobiographical-memory/tree/d23c9a7) | MIT | 0.44「谱子上的年份」：依据改了，沿用它的判断一层层都要知道。读过源码 `src/autobiography/belief-basis.mjs`。它要写的人另选依据、锁定版次，把判断改回待复核；这里顺着已有的 `refs` 往回看，只报事实，不改状态 | `packages/core/lib/refs-updated.js` |
 
 AGPL、自定义许可和没有许可证的项目：只借想法，一行代码都没有复制。
 

@@ -10,9 +10,10 @@ import { fileURLToPath } from 'node:url'
 import { safeRemove, tmpDir } from './_safety.mjs'
 import * as exp from '../packages/core/lib/self-experience.js'
 import { renderBook } from '../packages/core/lib/book.js'
+import { dropMarked } from '../packages/core/lib/visibility.js'
 import { searchMemory } from '../packages/core/lib/memory-search.js'
 import { renderHitsForContext } from '../packages/core/lib/context-budget.js'
-import { notesSince } from '../packages/core/lib/refs-updated.js'
+import { notesSince, sourceGraph, updatedThrough, THROUGH_LIMITS } from '../packages/core/lib/refs-updated.js'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const at = (day, hour = 10) => `2026-11-${String(day).padStart(2, '0')}T${String(hour).padStart(2, '0')}:00:00.000Z`
@@ -214,4 +215,134 @@ test('命令行和 MCP 的 read：不点名也看得到 refsUpdated，没有更�
   const res = spawnSync(process.execPath, [path.join(root, 'packages/core/bin/mcp.mjs'), '--data', data], { encoding: 'utf8', input: JSON.stringify(call) + '\n' })
   const line = res.stdout.trim().split('\n').map((l) => JSON.parse(l)).find((m) => m.id === 1)
   check(JSON.parse(line.result.content[0].text).items, 'mcp')
+})
+
+// ── 隔着别的依据引用到的 ──
+// 旧谱（第 1 天）→ 理由（第 2 天，引用旧谱）→ 计划（第 3 天，只引用理由）；第 5 天看清旧谱记错了
+const CHAIN = [
+  rec('exp_score', '旧谱上写着那年春天首演', at(1)),
+  rec('exp_why', '那天去海边大概是为了听首演', at(2), { refs: ['exp_score'] }),
+  rec('exp_plan', '首演纪念册里写下这次远行', at(3), { refs: ['exp_why'] })
+]
+const FIXED = note('exp_score', at(5), '首演是在第二年')
+const chain = (t, more = {}) => store(t, { records: CHAIN, notes: [FIXED], ...more })
+const find = (dir, query, opts = {}) => searchMemory(dir, query, { allows: () => true, ...opts })
+const THROUGH = { id: 'exp_score', day: '2026-11-01', text: '旧谱上写着那年春天首演', laterSince: { count: 1, at: at(5), day: '2026-11-05' }, through: ['exp_why'] }
+
+test('依据的依据改了：隔一层的那条也看得出来，并写明隔着哪一条；直接引用的那条没动，不说它动了', (t) => {
+  const dir = chain(t)
+  const plan = exp.currentView(dir, 'exp_plan')
+  assert.deepEqual(plan.refsThrough, [THROUGH])
+  assert.equal(plan.refsInfo[0].laterSince, undefined)
+  assert.deepEqual(plan.then.refs, ['exp_why'])
+  assert.equal('refsThrough' in exp.currentView(dir, 'exp_why'), false, '直接引用的走原来那一栏，不报两遍')
+  assert.equal('refsThrough' in exp.currentView(dir, 'exp_score'), false)
+  assert.match(exp.renderTwoPart(plan), /\n- 依据后来有更新：2026-11-01「旧谱上写着那年春天首演」（隔着2026-11-02「那天去海边大概是为了听首演」引用到的），在这条写下之后又添了 1 条后记（最近一条 2026-11-05）/)
+  assert.match(exp.renderTwoPart(plan, { lang: 'en' }), /\n- What it was based on has newer notes: .*\(reached through .*\) got 1 later note after this was written \(latest 2026-11-05\)/)
+  assert.equal((renderBook(dir).match(/隔着/g) || []).length, 1)
+  const res = find(dir, '纪念册 远行')
+  assert.deepEqual(recordOf(res, 'exp_plan').refsUpdated, [{ id: 'exp_score', count: 1, latest: at(5), through: ['exp_why'] }])
+  assert.match(res.text, /\n  依据后来有更新：exp_score（隔着 exp_why 引用到的）在这条写下之后又添了 1 条后记/)
+  assert.match(find(dir, '纪念册 远行', { lang: 'en' }).text, /exp_score \(reached through exp_why\) got 1 later note after/)
+})
+
+test('中间那条回头看过了：只报它，不再往后数；改了以后才写的不报', (t) => {
+  const looked = exp.currentView(chain(t, { notes: [FIXED, note('exp_why', at(6), '不是为了首演，是想看海')] }), 'exp_plan')
+  assert.equal(looked.refsInfo[0].laterSince.count, 1)
+  assert.equal('refsThrough' in looked, false)
+  const after = chain(t, { records: [...CHAIN, rec('exp_new', '看清以后重新写的打算', at(6), { refs: ['exp_why'] })] })
+  assert.equal('refsThrough' in exp.currentView(after, 'exp_new'), false)
+})
+
+test('隔着引用到的：翻回那天、封存、不放行，都不留痕迹', (t) => {
+  const dir = chain(t)
+  assert.equal('refsThrough' in exp.currentView(dir, 'exp_plan', { asOf: at(4) }), false)
+  assert.deepEqual(exp.currentView(dir, 'exp_plan', { asOf: at(5, 20) }).refsThrough, [THROUGH])
+  for (const id of ['exp_score', 'exp_why']) {
+    const sealed = chain(t, { seals: [{ id, at: at(6), day: '2026-11-06', action: 'seal', note: '' }] })
+    // 翻回封存以前的那天，封存仍按现在算
+    for (const opts of [{}, { asOf: at(5, 20) }]) {
+      const row = exp.currentView(sealed, 'exp_plan', opts)
+      assert.equal('refsThrough' in row, false, id)
+      assert.doesNotMatch(exp.renderTwoPart(row), MARK)
+      assert.doesNotMatch(renderBook(sealed, opts), /隔着/)
+      assert.doesNotMatch(JSON.stringify(find(sealed, '纪念册 远行', opts)), new RegExp(id))
+    }
+    assert.equal('refsThrough' in exp.currentView(sealed, 'exp_plan', FULL), false, '全量视图也停在封存的那条')
+    // 手里拿的是封存以前读出来的旧快照，路上或尽头那条现在封存了，一样剥掉
+    const old = exp.currentView(dir, 'exp_plan')
+    assert.equal('refsThrough' in dropMarked([old], { also: [{ ...exp.currentView(dir, id), sealed: { at: at(6), day: '2026-11-06', note: '' } }] })[0], false, id)
+    assert.deepEqual(dropMarked([old], { also: [{ ...exp.currentView(dir, 'exp_plan'), id: 'exp_else', sealed: { at: at(6) } }] })[0].refsThrough, [THROUGH], '不相干的封存不碰它')
+    assert.doesNotMatch(JSON.stringify(find(dir, '纪念册 远行', { allows: (row) => row.id !== id })), new RegExp(id))
+  }
+})
+
+test('隔着引用到的：几条读路径一样，命令行和 MCP 也有，按字数装时最后才加', async (t) => {
+  const dir = chain(t)
+  for (const view of [{}, FULL, { asOf: at(5, 20) }, { asOf: at(4) }]) {
+    const all = exp.loadAll(dir, view)
+    assert.deepEqual(await collect(exp.iterate(dir, view)), all)
+    assert.deepEqual((await exp.page(dir, { limit: 9, ...view })).rows, all)
+  }
+  const plan = exp.currentView(dir, 'exp_plan')
+  const { refsThrough, ...bare } = plan
+  for (let budgetChars = 100; budgetChars < 500; budgetChars += 7) {
+    const opts = { query: '纪念册', budgetChars, excerptChars: 200 }
+    assert.equal(renderHitsForContext([plan], opts).text.replace(/\n- 依据后来有更新：[^\n]*/g, ''), renderHitsForContext([bare], opts).text)
+  }
+  const data = tmpDir('whale-refs-through-')
+  t.after(() => safeRemove(data))
+  const mem = path.join(data, 'plugin-data', 'biomimetic-memory')
+  fs.mkdirSync(path.dirname(mem), { recursive: true })
+  copyTree(dir, mem)
+  const want = [{ id: 'exp_score', count: 1, latest: at(5), through: ['exp_why'] }]
+  const cli = spawnSync(process.execPath, [path.join(root, 'packages/core/bin/memory-cli.mjs'), 'read', '--data', data], { encoding: 'utf8' })
+  assert.deepEqual(JSON.parse(cli.stdout).items.find((r) => r.id === 'exp_plan').refsUpdated, want)
+  const call = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'memory_read', arguments: {} } }
+  const mcp = spawnSync(process.execPath, [path.join(root, 'packages/core/bin/mcp.mjs'), '--data', data], { encoding: 'utf8', input: JSON.stringify(call) + '\n' })
+  const line = mcp.stdout.trim().split('\n').map((l) => JSON.parse(l)).find((m) => m.id === 1)
+  assert.deepEqual(JSON.parse(line.result.content[0].text).items.find((r) => r.id === 'exp_plan').refsUpdated, want)
+})
+
+test('memory_search 的直接依据只算直接引用的：隔着的不算进 newerNotes，也不算 newer', (t) => {
+  const basis = find(chain(t), '纪念册 远行', { limit: 1, basisChars: 2000 }).basis
+  assert.deepEqual(basis.edges.filter((e) => e.from === 'exp_plan'), [{ from: 'exp_plan', to: 'exp_why', newerNotes: 0 }])
+  const short = (query, notes) => find(chain(t, { notes }), query, { limit: 1, basisChars: 128 }).basis
+  assert.deepEqual(short('纪念册 远行', [FIXED]), { scope: 'direct', delivery: 'partial', reason: 'budget' })
+  assert.equal(short('纪念册 远行', [note('exp_why', at(5), '想看海')]).newer, true, '直接引用的动了才算')
+})
+
+test('往回找有封顶：绕圈的停得下来，太深的不追，近的先报', () => {
+  const graph = (edges, noted) => sourceGraph(Object.keys(edges), (id) => id in edges ? { key: id, id, refs: edges[id], notes: () => noted.includes(id) ? [{ at: at(9) }] : [] } : null)
+  const go = (edges, noted, refs = ['a']) => updatedThrough('me', refs, at(2), graph({ me: refs, ...edges }, noted)).map((x) => [x.node.id, x.through])
+  assert.deepEqual(go({ me: ['a'], a: ['b'], b: ['a', 'me'] }, []), [])
+  assert.deepEqual(go({ me: ['a'], a: ['b'], b: ['me'] }, ['me']), [], '绕回自己不算')
+  assert.deepEqual(go({ a: ['b'], b: ['c'], c: [] }, ['b', 'c']), [['b', ['a']]], '近的动了就报近的')
+  assert.deepEqual(go({ a: ['x', 'c'], b: ['c'], c: [] }, ['c'], ['a', 'b']), [['c', ['a']]], '两条路到同一件，只报一次；断掉的引用跳过')
+  const line = Object.fromEntries(Array.from({ length: 9 }, (_, i) => ['n' + i, ['n' + (i + 1)]])); line.n9 = []
+  assert.deepEqual(go(line, ['n' + THROUGH_LIMITS.layers], ['n0']), [['n4', ['n0', 'n1', 'n2', 'n3']]])
+  assert.deepEqual(go(line, ['n' + (THROUGH_LIMITS.layers + 1)], ['n0']), [])
+  const wide = { a: Array.from({ length: 200 }, (_, i) => 'w' + i) }
+  for (const id of wide.a) wide[id] = []
+  assert.equal(go(wide, wide.a).length, THROUGH_LIMITS.found)
+  assert.deepEqual(go(wide, ['w' + THROUGH_LIMITS.visits]), [])
+  // 先认出够得着的再去走，跟每条都老实走一遍，结果得一样。图是乱连的，有圈、有断的、有看不见的
+  let seed = 7
+  const dice = (n) => (seed = (seed * 48271) % 2147483647) % n
+  let hits = 0
+  for (let round = 0; round < 400; round++) {
+    const size = 4 + dice(14)
+    const edges = Object.fromEntries(Array.from({ length: size }, (_, i) => ['n' + i, Array.from({ length: dice(4) }, () => 'n' + dice(size + 2))]))
+    const noteAt = Object.fromEntries(Object.keys(edges).filter(() => !dice(4)).map((id) => [id, at(1 + dice(12))]))
+    const blind = new Set(Object.keys(edges).filter(() => !dice(8)))
+    const g = sourceGraph(Object.keys(edges), (id) => id in edges && !blind.has(id) ? { key: id, id, refs: edges[id], notes: () => noteAt[id] ? [{ at: noteAt[id] }] : [] } : null)
+    for (const id of Object.keys(edges)) {
+      const when = at(1 + dice(12))
+      const quick = updatedThrough(id, edges[id], when, g).map((x) => [x.node.id, x.through])
+      assert.deepEqual(quick, updatedThrough(id, edges[id], when, { ...g, near: () => true }).map((x) => [x.node.id, x.through]))
+      hits += quick.length
+    }
+  }
+  assert.ok(hits > 200, '真有东西可比：' + hits)
+  assert.deepEqual(updatedThrough('me', ['a'], '不知道', graph({ a: ['b'], b: [] }, ['b'])), [])
 })

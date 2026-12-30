@@ -62,8 +62,8 @@ export interface SearchOutputRecord {
   when: string | null
   truncated?: true
   fields: SearchField[]
-  /** 这条引用的记录里，在它写下之后又添了后记的那几条；没有就没有这个键。只是事实，不表示这条就错了 */
-  refsUpdated?: Array<{ id: string; count: number; latest: string }>
+  /** 这条引用的记录里，在它写下之后又添了后记的那几条；没有就没有这个键。只是事实，不表示这条就错了。隔着别的依据引用到的带 through：从直接引用的那条起、一路经过的编号 */
+  refsUpdated?: Array<{ id: string; count: number; latest: string; through?: string[] }>
 }
 
 /**
@@ -78,8 +78,8 @@ export interface SearchAfterRecord {
   /** words：这组的锚点记录 id；refs：被引用的那条记录 id。都是这组自己的记录。 */
   linkedFrom: string
   fields: SearchField[]
-  /** 这条引用的记录里，在它写下之后又添了后记的那几条；没有就没有这个键。只是事实，不表示这条就错了 */
-  refsUpdated?: Array<{ id: string; count: number; latest: string }>
+  /** 这条引用的记录里，在它写下之后又添了后记的那几条；没有就没有这个键。只是事实，不表示这条就错了。隔着别的依据引用到的带 through：从直接引用的那条起、一路经过的编号 */
+  refsUpdated?: Array<{ id: string; count: number; latest: string; through?: string[] }>
 }
 
 export interface SearchItem {

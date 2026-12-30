@@ -122,9 +122,9 @@ function combine(active) {
 }
 
 // ---------------------------------------------------------------- 形状
-// 一条经历上指向别处的东西：then.refs（原始 id）、refsInfo（出处指路）、citedBy（反向引用）、links（联想）、via.seeds（图扩展的种子）
+// 一条经历上指向别处的东西：then.refs（原始 id）、refsInfo（出处指路）、refsThrough（隔着出处引用到的，一路上哪条被挡都不给）、citedBy（反向引用）、links（联想）、via.seeds（图扩展的种子）
 function stripExperience(row, v) {
-  const hiddenPointer = (p) => Boolean(p) && (p.sealed === true || v.hiddenRef(p.id))
+  const hiddenPointer = (p) => Boolean(p) && (p.sealed === true || v.hiddenRef(p.id) || (Array.isArray(p.through) && p.through.some((id) => v.hiddenRef(id))))
   let next = row
   const touch = () => { if (next === row) next = { ...row } }
   const refs = row && row.then && Array.isArray(row.then.refs) ? row.then.refs : null
@@ -140,7 +140,7 @@ function stripExperience(row, v) {
     else delete then.refs
     next.then = then
   }
-  for (const key of ['refsInfo', 'citedBy', 'links']) {
+  for (const key of ['refsInfo', 'refsThrough', 'citedBy', 'links']) {
     const list = row && row[key]
     if (!Array.isArray(list) || !list.some(hiddenPointer)) continue
     touch()

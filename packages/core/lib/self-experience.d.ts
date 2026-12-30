@@ -54,6 +54,8 @@ export interface Experience {
   later: LaterEntry[]
   /** 由 then.refs 派生：出处的摘要 */
   refsInfo?: ExperienceBrief[]
+  /** 直接引用的那几件都没动，再往回的依据后来又添了后记：是哪几件，through 是从直接引用的那条起、一路经过的编号。最多往回再看 4 层、报 3 件；没有就没有这个键 */
+  refsThrough?: Array<ExperienceBrief & { laterSince: NonNullable<ExperienceBrief['laterSince']>; through: string[] }>
   /** 反向引用：后来有哪些回想把这条写进了出处 */
   citedBy?: ExperienceBrief[]
   /** 用 asOf 读出来时，截到的那一刻（ISO） */
@@ -347,7 +349,7 @@ export type ReadExperienceBrief = ReadFields<Omit<ExperienceBrief, 'laterSince'>
   laterSince?: ReadFields<NonNullable<ExperienceBrief['laterSince']>, 'at' | 'day'>
 }
 export type ReadExperience = ReadFields<Omit<Experience,
-  'later' | 'matchedLater' | 'sealed' | 'unfinishedState' | 'refsInfo' | 'citedBy' | 'links'
+  'later' | 'matchedLater' | 'sealed' | 'unfinishedState' | 'refsInfo' | 'refsThrough' | 'citedBy' | 'links'
 >, 'at' | 'day' | 'kind' | 'formerId'> & {
   later: ReadLaterEntry[]
   matchedLater?: ReadLaterEntry[]
@@ -355,6 +357,7 @@ export type ReadExperience = ReadFields<Omit<Experience,
   sealed?: true | ReadFields<NonNullable<Experience['sealed']>, 'at' | 'day' | 'note'>
   unfinishedState?: ReadFields<NonNullable<Experience['unfinishedState']>, 'at' | 'day'>
   refsInfo?: ReadExperienceBrief[]
+  refsThrough?: Array<ReadExperienceBrief & { through: string[] }>
   citedBy?: ReadExperienceBrief[]
   links?: Array<(ReadExperienceBrief & { reason: string; linkDay?: string | null; sealed?: undefined }) | { id: string; sealed: true }>
 }

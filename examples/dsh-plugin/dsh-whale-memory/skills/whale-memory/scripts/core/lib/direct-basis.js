@@ -28,7 +28,7 @@ export function directBasis(items, rows, budget) {
   const seen = new Set()
   // 预算不够时整份退回，绝不单截肯定句、藏住末尾的否定或只给最后一条后记。
   const partial = reason => ({ scope: 'direct', delivery: 'partial', reason,
-    ...(anchors.some(record => record.refsUpdated?.length) ? { newer: true } : {}) })
+    ...(anchors.some(record => record.refsUpdated?.some(p => !p.through)) ? { newer: true } : {}) })
   let lowerBound = 0
   for (const anchor of anchors) {
     const row = byId.get(anchor.id)
@@ -36,7 +36,7 @@ export function directBasis(items, rows, budget) {
     const refs = row.then.refs
     if (!refs?.length) continue
     if (anchor.truncated || row.then.state?.speaker === 'assistant') return partial('anchor')
-    const changes = new Map(anchor.refsUpdated?.map(p => [p.id, p.count]))
+    const changes = new Map(anchor.refsUpdated?.filter(p => !p.through).map(p => [p.id, p.count]))
     for (const id of new Set(refs)) {
       const source = byId.get(id)
       if (!source || id === anchor.id || source.then.state?.speaker === 'assistant') return partial('unavailable')

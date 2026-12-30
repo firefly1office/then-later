@@ -521,7 +521,7 @@ function recordFields(record, selection) {
 // 「依据后来有更新」：memory-search.js 算好放在行上，这里只照抄。它不是记录原文，不参与分词和打分
 function refsUpdatedField(record) {
   const list = record.row?.refsUpdated
-  return Array.isArray(list) && list.length ? { refsUpdated: list.map(({ id, count, latest }) => ({ id, count, latest })) } : {}
+  return Array.isArray(list) && list.length ? { refsUpdated: list.map(({ id, count, latest, through }) => ({ id, count, latest, ...(through ? { through: [...through] } : {}) })) } : {}
 }
 
 function outputRecordOf(record, selection) {
@@ -616,8 +616,8 @@ function recordText(record, lang) {
 const refsUpdatedLine = (list, lang) => {
   const latest = item => displayTime(parseTime(item.latest), lang)
   return lang === 'en'
-    ? 'What it was based on has newer notes: ' + list.map(item => `${item.id} got ${item.count} later note${item.count === 1 ? '' : 's'} after this was written (latest ${latest(item)})`).join('; ')
-    : '依据后来有更新：' + list.map(item => `${item.id} 在这条写下之后又添了 ${item.count} 条后记（最近一条 ${latest(item)}）`).join('；')
+    ? 'What it was based on has newer notes: ' + list.map(item => `${item.id}${item.through ? ` (reached through ${item.through[0]})` : ''} got ${item.count} later note${item.count === 1 ? '' : 's'} after this was written (latest ${latest(item)})`).join('; ')
+    : '依据后来有更新：' + list.map(item => `${item.id}${item.through ? `（隔着 ${item.through[0]} 引用到的）` : ' '}在这条写下之后又添了 ${item.count} 条后记（最近一条 ${latest(item)}）`).join('；')
 }
 
 const omittedLine = (count, lang) => lang === 'en'
