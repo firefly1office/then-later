@@ -156,8 +156,8 @@ for (const m of markers) for (const mode of ['strict', 'loose']) {
 // 默认视图本身就是被测对象：不再自己按 sealed 再筛一遍（筛了就看不出默认视图漏没漏）
 const visibleNow = exp.loadAll(M)
 const visibleThen = exp.loadAll(M, { asOf })
-look('read 列表', visibleNow.map((r) => [r.then, r.later, r.links, r.refsInfo, r.citedBy]))
-look('read 列表 翻回那天', visibleThen.map((r) => [r.then, r.later, r.links, r.refsInfo, r.citedBy]))
+look('read 列表', visibleNow.map((r) => [r.then, r.later, r.links, r.refsInfo, r.refsThrough, r.citedBy]))
+look('read 列表 翻回那天', visibleThen.map((r) => [r.then, r.later, r.links, r.refsInfo, r.refsThrough, r.citedBy]))
 look('别的经历的两段式全文（出处 / 联想）', visibleNow.map(exp.renderTwoPart))
 look('别的经历的两段式全文 翻回那天', visibleThen.map(exp.renderTwoPart))
 look('书', renderBook(M))

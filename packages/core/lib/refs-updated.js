@@ -40,7 +40,12 @@ export function sourceGraph(ids, get) {
       const n = node(id)
       if (!n || done.has(n.key)) continue
       done.add(n.key)
-      const last = Math.max(...n.notes().map((note) => Date.parse(String((note && note.at) || ''))).filter(Number.isFinite), -Infinity)
+      // 一条一条比，不摊开成参数：后记攒到十几万条时，摊开会把栈撑爆，整个库就读不出来了
+      let last = -Infinity
+      for (const note of n.notes()) {
+        const ms = Date.parse(String((note && note.at) || ''))
+        if (ms > last) last = ms
+      }
       if (last > -Infinity) layer.set(n.key, last)
       for (const ref of Array.isArray(n.refs) ? n.refs : []) {
         const key = node(ref)?.key

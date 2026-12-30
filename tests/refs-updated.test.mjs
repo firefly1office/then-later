@@ -346,3 +346,10 @@ test('往回找有封顶：绕圈的停得下来，太深的不追，近的先�
   assert.ok(hits > 200, '真有东西可比：' + hits)
   assert.deepEqual(updatedThrough('me', ['a'], '不知道', graph({ a: ['b'], b: [] }, ['b'])), [])
 })
+
+test('一件事攒了十几万条后记，隔着引用它的照样读得出来', () => {
+  const notes = Array.from({ length: 300000 }, (_, i) => ({ at: i === 70000 ? at(9) : at(1) }))
+  const edges = { me: ['a'], a: ['b'], b: [] }
+  const graph = sourceGraph(Object.keys(edges), (id) => id in edges ? { key: id, id, refs: edges[id], notes: () => id === 'b' ? notes : [] } : null)
+  assert.deepEqual(updatedThrough('me', ['a'], at(2), graph).map((x) => [x.node.id, x.since.count, x.through]), [['b', 1, ['a']]])
+})
