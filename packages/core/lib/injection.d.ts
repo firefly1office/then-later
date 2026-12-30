@@ -1,9 +1,10 @@
 import type { CueGate, CueTable } from './cue-table.js'
 
 /**
- * 这一轮要不要递记忆；递了之后调用 confirm() 才记为「想起」。
+ * 这一轮要不要递记忆。宿主实际递出后调用 confirm()，拿得准的才记为「想起」。
+ * related 下可开 unsure，头名只沾边时也递一件，确认只记入 seen['unsure:' + id]，不算想起。
  * 传了 cueTable 且启用 cuePrefilter 时，没有线索的适用问句返回 no-cue，跳过全库检索。
- * 覆盖率过门槛时 block 前面会多一行迟疑提醒，可用 cueGate 频控。
+ * 覆盖率过门槛时可加线索提醒，用 cueGate 频控。拿不准时不叠加，也不占次数。
  */
 export function surface(memDir: string, options: {
   chatKey: string
@@ -13,6 +14,8 @@ export function surface(memDir: string, options: {
   seen?: Record<string, number>
   now?: number
   mode?: 'strict' | 'loose'
+  ranker?: 'literal' | 'hybrid' | 'related'
+  unsure?: boolean
   guard?: (ctx: { chatKey: string; text: string }) => boolean
   /** 线索表（buildCueTable 的结果）。不传 = 老路径，零变化 */
   cueTable?: CueTable | null
@@ -31,6 +34,8 @@ export function surface(memDir: string, options: {
 }): {
   block: string
   id?: string
+  also?: string[]
+  unsure?: true
   reason: string
   confirm?: () => boolean
   /** 这件是因为碰到她留的哪个词递的（记的时候写了 remindWhen 才会有） */

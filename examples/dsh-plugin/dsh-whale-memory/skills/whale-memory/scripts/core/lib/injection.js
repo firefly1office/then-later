@@ -1,12 +1,11 @@
 // 什么时候把记忆递回去：宿主最该复用的一段判断。
 //
-// recall 只负责"找到"，不负责"该不该说"。这里把 docs/injection.md 的规则
-// 做成可调用的函数，宿主不必自己重写一遍。
+// 这里把 docs/injection.md 的规则做成可调用的函数，宿主不必自己重写一遍。
 //
 // 规则（按顺序，任一不过就返回空 block）：
 //   1. 只在一对一里递
 //   2. 一轮最多一块
-//   3. 同一条 24 小时内不重复
+//   3. 同一条 24 小时内不重复，拿不准的不能挡住后来拿得准的
 //   4. 用户提到相关话题才递（由 recall 决定，没命中就是没提到）
 //   5. 默认 strict
 //   6. 递了才记（confirm 由调用方在真正塞进上下文后调用）
@@ -16,7 +15,8 @@
 //      覆盖率过门槛时在 block 前面插一行迟疑提醒，并用 cueGate 做频控（同标题连贴 ≤3 次、间隔 ≥2 轮）
 //  10. 她记的时候写过「碰到这个词想起」（remindWhen），这句里碰到了，就先递那一件；还是一轮一块，24 小时内不重复。
 //      刚写下六小时内的不递：多半还在这场聊天里
-import { recall, renderTwoPart, markRecalled } from './self-experience.js'
+import { happenedAt, inOrder, peopleIn } from './with-person.js'
+import { internals, recall, renderTwoPart, markRecalled } from './self-experience.js'
 import { hasReminders, justWritten, remindedBy, remindLine } from './remind.js'
 import { sourcedVisibleRows } from './memory-layers.js'
 import { CUE_HINT_COVER, cueHintLine, CUE_SHORT_UNITS, cueHintFor, lookupCues } from './cue-table.js'
@@ -46,9 +46,11 @@ function alreadyInHistory(original, history) {
  * @param {object} options
  * @param {string} options.chatKey 当前会话键
  * @param {string} options.text 当前这条用户消息
- * @param {Record<string, number>} [options.seen] 宿主保存的"递过没"记录：id → 时间戳
+ * @param {Record<string, number>} [options.seen] 宿主保存递过的时间戳，拿不准时用「unsure:」加 id，免得挡住真问。
  * @param {number} [options.now=Date.now()]
  * @param {'strict'|'loose'} [options.mode='strict']
+ * @param {'literal'|'hybrid'|'related'} [options.ranker='literal']
+ * @param {boolean} [options.unsure=false] 只在 related 下，头名只沾边时也递一件，标明拿不准，确认不记想起。
  * @param {(ctx:{chatKey:string,text:string})=>boolean} [options.guard] 守卫，返回 false 时一律不递
  * @param {object} [options.cueTable] 线索表（buildCueTable 的结果）。**默认不传 = 老路径**：
  *   不传就没有旁路、不插迟疑、一个字节都没变
@@ -60,10 +62,13 @@ function alreadyInHistory(original, history) {
  *   'any'=一律跳过。实测：跳过会少注一部分该递的（见 docs/reports/cue-table-zh.md 的对照数字），所以不默认开。
  * @param {number} [options.cueMinCover=CUE_HINT_COVER] 覆盖率门槛
  * @param {'zh'|'en'} [options.lang='zh'] block 里库写的字用中文还是英文；她写下的原样
- * @returns {{block:string, id?:string, reason:string, confirm?:()=>boolean, cue?:object}}
+ * @returns {{block:string, id?:string, also?:string[], unsure?:true, reason:string, confirm?:()=>boolean, cue?:object}}
  *   block 为空时 reason 说明原因：vetoed / not-private / no-cue / no-hit / recently-shown
  */
-export function surface(memDir, { chatKey = '', text = '', seen = {}, history, excerptChars, includeSealed, now = Date.now(), mode = 'strict', guard, cueTable = null, cueGate = null, turn = 0, cueHint = true, cuePrefilter = false, cueMinCover = CUE_HINT_COVER, lang = 'zh' } = {}) {
+export function surface(memDir, { chatKey = '', text = '', seen = {}, history, excerptChars, includeSealed, now = Date.now(), mode = 'strict', ranker = 'literal', unsure = false, guard, cueTable = null, cueGate = null, turn = 0, cueHint = true, cuePrefilter = false, cueMinCover = CUE_HINT_COVER, lang = 'zh' } = {}) {
+  if (!['literal', 'hybrid', 'related'].includes(ranker)) throw new Error('ranker must be literal, hybrid or related')
+  if (typeof unsure !== 'boolean') throw new TypeError('unsure must be a boolean')
+  if (unsure && ranker !== 'related') throw new Error('unsure requires ranker related')
   // 注入是给模型看的上下文，从不读全量视图：includeSealed: true 一律拒绝（S8），非布尔值同样抛 SEALED_FLAG_INVALID
   if (sealedSwitch(includeSealed)) throw new Error('includeSealed is unavailable in context')
   if (typeof guard === 'function' && guard({ chatKey, text }) === false) {
@@ -75,17 +80,21 @@ export function surface(memDir, { chatKey = '', text = '', seen = {}, history, e
   // 有副作用的频控（cueGate.note）挪到核验通过之后，最多一次；作废的那次计算不会占掉频控次数。
   const planned = withConsistentRead(memDir, () => {
     assertSealStorage(memDir)
+    const options = { text, seen, history, now, mode, ranker, cueTable, cueGate, turn, cueHint, cuePrefilter, cueMinCover }
+    if (ranker === 'related' && String(text || '').trim()) {
+      return internals.planRelated(memDir, text, (matches, fallback) => planSurface(memDir, options, matches, fallback), unsure)
+    }
     openView(memDir)
-    return planSurface(memDir, { text, seen, history, now, mode, cueTable, cueGate, turn, cueHint, cuePrefilter, cueMinCover })
+    return planSurface(memDir, options)
   })
   if (!planned.hit) return planned.result
-  const { hit, cue, decided, left } = planned
+  const { decided } = planned
   if (decided && decided.hint && cueGate) cueGate.note(decided.key, turn)
-  return present(memDir, { hit, cue, decided, left, text, seen, now, excerptChars, lang })
+  return present(memDir, { ...planned, text, seen, now, excerptChars, lang })
 }
 
 // 线索 / 召回 / 去重这一段：只读、无副作用，在一致读里可以整段重算
-function planSurface(memDir, { text, seen, history, now, mode, cueTable, cueGate, turn, cueHint, cuePrefilter, cueMinCover }) {
+function planSurface(memDir, { text, seen, history, now, mode, ranker, cueTable, cueGate, turn, cueHint, cuePrefilter, cueMinCover }, matches, fallback) {
   if (!String(text || '').trim()) return { result: { block: '', reason: 'no-hit' } }
 
   const shownLately = (id) => { const last = Number(seen[id] || 0); return Boolean(last) && now - last < DAY }
@@ -111,36 +120,78 @@ function planSurface(memDir, { text, seen, history, now, mode, cueTable, cueGate
     if (maySkip && cue.cover <= 0) return { result: { block: '', reason: 'no-cue', cue: cueInfo(cue) } }
   }
 
-  const hit = recall(memDir, text, { limit: 1, mode })[0]
+  let { hit, also } = matches ? withLater(matches) : { hit: recall(memDir, text, { limit: 1, mode, ranker })[0] }
+  const unsure = !hit && Boolean(fallback?.hit)
+  if (unsure) hit = fallback.hit
+  if (also) {
+    const skip = row => shownLately(row.id) || (history && alreadyInHistory(row.then.text, history))
+    if (skip(also)) also = null
+    else if (skip(hit)) { hit = also; also = null }
+  }
   if (!hit) return { result: { block: '', reason: 'no-hit', ...(cue ? { cue: cueInfo(cue) } : {}) } }
 
   if (history && alreadyInHistory(hit.then.text, history)) {
     return { result: { block: '', reason: 'in-history', ...(cue ? { cue: cueInfo(cue) } : {}) } }
   }
 
-  if (shownLately(hit.id)) return { result: { block: '', reason: 'recently-shown', ...(cue ? { cue: cueInfo(cue) } : {}) } }
+  if (shownLately(hit.id) || (unsure && shownLately('unsure:' + hit.id))) return { result: { block: '', reason: 'recently-shown', ...(cue ? { cue: cueInfo(cue) } : {}) } }
 
   // 迟疑提醒：覆盖率达到门槛才加这一行，且受频控约束（同标题连贴 ≤3 次、间隔 ≥2 轮）。
   // 这一行不改注入了什么，只让她把"不确定"说出来。这里只判断（gate.allow 只读），记次数在核验通过之后。
-  const decided = cue ? cueHintFor({ lookup: cue, gate: cueGate, turn, minCover: cueMinCover, enabled: cueHint }) : null
-  return { hit, cue: cue ? cueInfo(cue, decided) : null, decided }
+  const decided = cue && !unsure ? cueHintFor({ lookup: cue, gate: cueGate, turn, minCover: cueMinCover, enabled: cueHint }) : null
+  return { hit, also, unsure, cue: cue ? cueInfo(cue, decided) : null, decided }
 }
 
-function present(memDir, { hit, cue, decided, left, text, seen, now, excerptChars, lang }) {
+// 只配同一批人的事。问句里对上的词，两件至少共用两个，且占两边合起来的一半以上。
+function withLater(matches) {
+  const first = matches.next().value
+  if (!first) return {}
+  const { hit, anchors } = first
+  const people = row => JSON.stringify(peopleIn(row).sort())
+  for (const { hit: other, anchors: keys } of matches) {
+    if (other.id === hit.id || happenedAt(other) <= happenedAt(hit) || people(other) !== people(hit)) continue
+    const shared = [...keys].filter(key => anchors.has(key))
+    if (shared.length < 2 || shared.length * 2 < new Set([...anchors, ...keys]).size) continue
+    // 三个字可能只是一处地名。刚够两个词时，少的那边得全对上。
+    const parts = new Set(shared.flatMap(key => /^[a-z]+$/.test(key) ? [key] : [...key]))
+    const count = [...parts].reduce((n, part) => n + (part.length > 1 ? 1 : 0.5), 0)
+    if (count >= 3 || (count >= 2 && shared.length === Math.min(anchors.size, keys.size))) return { hit, also: other }
+  }
+  return { hit }
+}
+
+function unsureLine(lang) {
+  return lang === 'en'
+    ? "[Not sure] This older memory only loosely matches what was just said and may be unrelated. Use it if it fits. If not, ignore it and don't bring it up."
+    : '【拿不准】这件旧事只沾了一点边，可能跟对方这句没关系。有关就用，没关系就当没看见，也别提。'
+}
+
+function present(memDir, { hit, also, cue, decided, left, unsure, text, seen, now, excerptChars, lang }) {
+  const shown = also ? inOrder([hit, also]) : [hit]
+  const render = row => renderTwoPart(row, { lang, ...(excerptChars === undefined ? {} : { excerpt: { query: text, maxChars: excerptChars } }) })
+  const line = left ? remindLine(left, lang) : unsure ? unsureLine(lang) : ''
   let confirmed = false
   return {
-    block: (left ? joinLines([remindLine(left, lang)]) + '\n' : '') + (decided && decided.hint ? cueHintLine({ lang }) + '\n' : '') + renderTwoPart(hit, { lang, ...(excerptChars === undefined ? {} : { excerpt: { query: text, maxChars: excerptChars } }) }),
+    block: (line ? joinLines([line]) + '\n' : '') + (decided && decided.hint ? cueHintLine({ lang }) + '\n' : '') + shown.map(render).join('\n\n'),
     id: hit.id,
+    ...(also ? { also: [also.id] } : {}),
     reason: 'ok',
+    ...(unsure ? { unsure: true } : {}),
     ...(left ? { remind: left.word } : {}),
     ...(cue ? { cue } : {}),
     confirm() {
       // 同一次展示只记一次：宿主重试或重复确认不会把想起次数加成 2。
       if (confirmed) return true
+      // 沾边不算想起，也不能挡住后来真问到的时候。
+      if (unsure) {
+        seen['unsure:' + hit.id] = now
+        confirmed = true
+        return true
+      }
       // 落盘失败要如实返回 false，并且不占掉 seen，下次还能再试。
-      const wrote = markRecalled(memDir, hit.id)
+      const wrote = also ? internals.markTogether(memDir, [hit.id, also.id]) : markRecalled(memDir, hit.id)
       if (!wrote) return false
-      seen[hit.id] = now
+      for (const row of shown) seen[row.id] = now
       confirmed = true
       return true
     }

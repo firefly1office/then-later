@@ -57,7 +57,7 @@ export function recall(dir: string, query: string, opts: {
   includeSealed?: boolean
   /** includeSealed 时必须给（非空） */
   reason?: string
-  ranker?: 'literal' | 'hybrid' | null
+  ranker?: 'literal' | 'hybrid' | 'related' | null
   gate?: 'cover' | 'legacy'
   mode?: 'strict' | 'loose'
   asOf?: AsOf

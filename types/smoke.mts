@@ -130,8 +130,9 @@ const judged = factJudge.judgeFacts({ messages: [{ ref: 'm1', text: '我住在�
 const changedItems = changed.changedSince('/tmp/whale', { days: 7 })
 const changedText: string = changed.renderChanged(changedItems, { lang: 'zh' })
 const surface = injection.surface('/tmp/whale', { chatKey: 'local:owner', text: '围巾' })
+const unsure: true | undefined = injection.surface('/tmp/whale', { chatKey: 'local:owner', text: '围巾', ranker: 'related', unsure: true }).unsure
 const inject = injection.shouldInject({ chatKey: 'local:owner', text: '围巾' })
-console.log(scopeKeys.length, inScope, scoped, groupScope, privateScope, room?.key, permits, masked.length, mergedFacts.length, factLine, savedFacts.added, factsLine, factKinds.length, judged, changedText, surface.block, inject.ok, injection.INJECTION_RULES.length)
+console.log(scopeKeys.length, inScope, scoped, groupScope, privateScope, room?.key, permits, masked.length, mergedFacts.length, factLine, savedFacts.added, factsLine, factKinds.length, judged, changedText, surface.block, unsure, inject.ok, injection.INJECTION_RULES.length)
 
 // 0.21.3：逐模块 d.ts 补齐的导出（运行时早就导出，类型声明里以前漏了）
 const recovery = archive.recoverImport('/tmp/whale')

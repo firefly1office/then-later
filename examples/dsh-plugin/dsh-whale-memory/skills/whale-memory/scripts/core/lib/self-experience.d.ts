@@ -259,8 +259,8 @@ export function recall(dir: string, query: string, opts?: {
   backend?: StorageBackendName
   /** 匹配/排序方式：literal（默认，0.23.0 及以前的行为不变；null/undefined 也按 literal）或 hybrid（BM25 + 字符 n-gram + 小同义词表，实验性）。
    * verified 为实验模式，仅查未封存的原文，不能与 graphExpand 或 includeSealed 同用。
-   * hybrid 和 verified 下 mode / minOverlap / minRatio / gate 都不参与，空查询返回空。 */
-  ranker?: 'literal' | 'hybrid' | 'verified' | 'embed' | null
+   * related 按主动搜索的顺序，只交回够像的。hybrid、related 和 verified 下 mode / minOverlap / minRatio / gate 都不参与，空查询返回空。 */
+  ranker?: 'literal' | 'hybrid' | 'verified' | 'related' | 'embed' | null
   /** 同步向量函数。embed 模式不传时用测试桩，hybrid 不传时跳过语义补查。 */
   embed?: (text: string) => ArrayLike<number>
   embedKind?: string

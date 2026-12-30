@@ -353,9 +353,16 @@ function byMeaning(groups, ranking, { query, of, known = true, same = true }) {
   }
 }
 
-export function rankAll(rows, query, meaning = null) {
+export function rankAll(rows, query, meaning = null, { queryOnly = false } = {}) {
   const { keys, legacyQuery } = queryKeys(query)
   const keySet = new Set(keys)
+  // 自动想起只用问到的词。保留原长度，省下每条经历里其余词的两份词频表。
+  const tokenize = text => {
+    if (!queryOnly) return indexTokensOf(text)
+    const all = indexTokensOf(text)
+    const tokens = (legacyQuery ? all.legacyTokens : all.tokens).filter(t => keySet.has(t))
+    return { tokens, legacyTokens: tokens, len: all.len }
+  }
   const grouped = new Map()
   const records = []
   for (const [rowIndex, row] of rows.entries()) {
@@ -363,7 +370,7 @@ export function rankAll(rows, query, meaning = null) {
     if (!projected.hasContent) continue
     const scoreable = projected.meta.speaker !== 'assistant'
     // assistant 的所有检索字段（含后记）都不分词、不进任何统计量。
-    const fieldTokens = scoreable ? projected.fields.map(field => ({ field, ...indexTokensOf(field.text) })) : []
+    const fieldTokens = scoreable ? projected.fields.map(field => ({ field, ...tokenize(field.text) })) : []
     const { id, source, episode } = projected.meta
     // 会话键直接读行上的 chatKey（不进 meta）：同一来源、同名 episode、不同会话分成两组
     const chatKey = typeof row?.chatKey === 'string' ? row.chatKey : ''
@@ -389,6 +396,7 @@ export function rankAll(rows, query, meaning = null) {
     const doc = index.docs[position]
     const { fromWhen, toWhen } = groupTimes(value.records)
     const scoreableIndex = value.records.find(record => record.scoreable).rowIndex
+    if (queryOnly) return { ...value, ...doc, index: position, scoreableIndex, fromWhen, toWhen, score: 0 }
     const group = { episode: value.episode, rowIndexes: value.rowIndexes, tf: doc.tf, legacyTf: doc.legacyTf, len: doc.len, score: 0 }
     Object.defineProperties(group, {
       index: { value: position },

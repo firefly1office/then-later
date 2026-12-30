@@ -92,12 +92,13 @@ export function legacyTokensOf(text) {
   const out = []
   for (const w of s.match(/[a-z]{2,}/g) || []) if (!STOP_EN.has(w)) out.push(w)
   for (const run of separateEmoji(s).replace(/[a-z]+/g, ' ').split(/[\s\p{P}\p{S}]+/u)) {
-    const chars = [...run]
+    // 没有代理对就直接切字符串，省下每个两三字词的临时数组。
+    const chars = /[\uD800-\uDBFF]/.test(run) ? [...run] : run
     for (let n = 2; n <= 3; n++) {
       for (let i = 0; i + n <= chars.length; i++) {
-        const g = chars.slice(i, i + n).join('')
+        const g = typeof chars === 'string' ? run.slice(i, i + n) : chars.slice(i, i + n).join('')
         if (GRAM_STOP.has(g)) continue
-        if ([...g].every((c) => FUNCTION_CHARS.has(c))) continue
+        if (FUNCTION_CHARS.has(chars[i]) && FUNCTION_CHARS.has(chars[i + 1]) && (n === 2 || FUNCTION_CHARS.has(chars[i + 2]))) continue
         out.push(g)
       }
     }

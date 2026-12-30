@@ -16,6 +16,8 @@ import * as chapterEvents from './chapter-events.js'
 import { evidenceWindows } from './evidence-windows.js'
 import { relabelWindows } from './event-evidence.js'
 import { queryTerms, requiredOverlap, matchedTerms, normalizeText, contentUnits, coverage, MIN_COVER } from './query-match.js'
+import { rankAll } from './search-core.js'
+import { skipEnglishRankingToken } from './search-tokens.js'
 import { hybridRank } from './hybrid-recall.js'
 import { embedRank } from './embed-recall.js'
 import { expandHits } from './graph-expand.js'
@@ -1462,14 +1464,13 @@ function currentViewOnce(dir, id, { asOf = null, backend = 'file', includeSealed
 //       'legacy' = 0.16 及以前的口径（长查询要 60% 的两字词对上），排序也照旧。宿主想保持旧行为时用
 // backend：读哪个容器（默认 file，见 loadAll）；写路径（mark=true）同样认这个参数，
 // JSONL 为准；旧的 dualWrite=false 已移除，传入会抛 DUAL_WRITE_REMOVED
-// ranker：'literal'（默认，0.23.0 及以前的行为一个字都没改）或 'hybrid'（BM25 + 字符 n-gram + 小同义词表，
-//         见 hybrid-recall.js）。实验性：指标没显著提升就不切默认，默认仍是字面检索。
+// ranker 默认 literal。related 借主动搜索的顺序，头一件不够像就不交。
 // context：上一轮查询（字符串或数组）。宿主做多轮追问时把上下文一起递进来；字面检索把它拼到查询前面，
 //         混合检索只用它排序（追问句本身几乎没有内容词时才用它补足门禁）。不传就是单轮，行为不变。
 // ranker='embed' 时 mode / gate / minOverlap / minRatio 都不参与（它有自己的覆盖率门槛，见 embed-recall.js）；
 // embed：向量函数注入（text → Float64Array）。不给就是确定性桩，每条命中带 embedKind='stub:char-ngram-hash'；
 // 给了真模型时必须同时给 embedKind（模型名），否则会用桩的标签——宁可标签错，不许把桩说成语义。
-// 空查询在 hybrid / embed 下返回空（字面检索的旧行为不变）。ranker 传 null / undefined 都按 literal 处理。
+// 空查询在 hybrid / related / embed 下返回空（字面检索的旧行为不变）。ranker 传 null / undefined 都按 literal 处理。
 // graphExpand：图扩展（1 跳），默认 false —— 不传时结果与以前逐条相同。
 //   打开后只在 limit 还有空位时补邻居（then.refs / link-events / 同一章节），补进来的
 //   一律排在基础命中之后，不许插到已有命中前面；每条带 via，说明"因为哪几条才想到它"。
@@ -1496,11 +1497,11 @@ function commitRecallMarks(dir, { found, hits, query, backend }) {
     : row).concat(hits.slice(found.length))
 }
 
-function recallInner(dir, query, { limit = 3, minOverlap = 1, mark = false, minRatio = 0.6, mode = 'strict', asOf = null, includeSealed = false, reason, gate = 'cover', backend = 'file', ranker = 'literal', context = null, embed = null, embedKind = null, graphExpand = false, personId, onMeasure, deferMark = false } = {}) {
+function recallInner(dir, query, { limit = 3, minOverlap = 1, mark = false, minRatio = 0.6, mode = 'strict', asOf = null, includeSealed = false, reason, gate = 'cover', backend = 'file', ranker = 'literal', context = null, embed = null, embedKind = null, graphExpand = false, personId, onMeasure, deferMark = false } = {}, planRelated, fallback) {
   if (mark && asOf !== null && asOf !== undefined && asOf !== '') throw new Error('Looking back at an earlier day does not record a recall: mark and asOf cannot be used together.（翻回旧日子时不记「想起」：mark 和 asOf 不能一起用。）')
-  if (!['literal', 'hybrid', 'verified', 'embed'].includes(ranker)) {
+  if (!['literal', 'hybrid', 'verified', 'embed', 'related'].includes(ranker)) {
     if (ranker === null || ranker === undefined) ranker = 'literal'
-    else throw new Error('ranker must be literal, hybrid, verified or embed')
+    else throw new Error('ranker must be literal, hybrid, verified, embed or related')
   }
   const verified = ranker === 'verified'
   // includeSealed 只认布尔值 true，而且要带 reason（见 visibility.js）
@@ -1547,7 +1548,14 @@ function recallInner(dir, query, { limit = 3, minOverlap = 1, mark = false, minR
   }
 
   const q = ctxText ? ctxText + ' ' + q0 : q0
-  const found = literalRank(rows, q, { limit, mode, gate, minOverlap, minRatio, onMeasure })
+  if (planRelated) return planRelated(relatedRank(rows, q, fallback), fallback)
+  let found = []
+  if (ranker === 'related') {
+    if (limit && q0.trim()) for (const { hit } of relatedRank(rows, q)) {
+      found.push(hit)
+      if (found.length === limit) break
+    }
+  } else found = literalRank(rows, q, { limit, mode, gate, minOverlap, minRatio, onMeasure })
   const picked = withExpand(found)
 
   if (!mark || !found.length) return picked
@@ -1557,6 +1565,55 @@ function recallInner(dir, query, { limit = 3, minOverlap = 1, mark = false, minR
   const pending = { found, hits: picked, query: q, backend }
   if (deferMark) return { pendingRecallMarks: pending }
   return commitRecallMarks(dir, pending)
+}
+
+// 至少两个不同的词，也要够两个双字词的分量，免得三个字切两次就过关。
+function evidence(units, record) {
+  const words = new Set(record.fieldTokens.flatMap(f => f.tokens))
+  const text = record.fieldTokens.map(f => f.field.text).join(' ')
+  const anchors = new Set()
+  const total = new Set(), matched = new Set()
+  for (const { u, word, pairs } of units) {
+    total.add(u)
+    if (word ? !words.has(u) : !text.includes(u)) continue
+    matched.add(u)
+    for (const key of word ? [u] : pairs) if (words.has(key)) anchors.add(key)
+  }
+  const size = keys => [...keys].reduce((n, key) => n + (key.length > 1 ? 1 : 0.5), 0)
+  const count = size(matched)
+  return { anchors, count, cover: count / size(total) }
+}
+
+// 接住半句才算说到了正题。长话容易冲淡占比，多凑齐一个词或领先一倍也算。
+// 不靠重要性补分，也不因 loose 放宽。头名不够就停，不拿后面的凑。
+function* relatedRank(rows, query, fallback) {
+  const units = contentUnits(query).filter(x => !x.word || !skipEnglishRankingToken(x.u))
+  if (!units.length) return
+  const { groups, ranking } = rankAll(rows, query, null, { queryOnly: true })
+  const top = groups[ranking[0]]?.score
+  const next = groups[ranking[1]]?.score || 0
+  for (const i of ranking) {
+    const group = groups[i]
+    let accepted = false
+    for (const record of group.records) {
+      if (!record.matched) continue
+      const { anchors, count, cover } = evidence(units, record)
+      // 小库里共有词分值低。落后太远的，得同时够三个词、接住半句才留。
+      if (group.score < top / 2 && (cover < 0.5 || count < 3)) continue
+      const rejected = anchors.size < 2 || count < 2 || (count < 3 && cover < 0.5 && group.score < 2 * next)
+      if (rejected && (!fallback || i !== ranking[0] || !anchors.size || fallback.hit)) continue
+      const { row, fieldTokens } = record
+      const fields = fieldTokens.filter(f => f.tokens.some(t => anchors.has(t)))
+      const matchedIn = [...new Set(fields.map(({ field: f }) => f.laterIndex != null ? 'later' : f.kind.startsWith('quote') ? 'quote' : 'then'))]
+      const matchedLater = row.later.filter((_, index) => fields.some(f => f.field.laterIndex === index))
+      const hit = { ...row, matchedIn, matchedLater }
+      // 同组里可能还有过关的记录，先留一件，不混进召回结果。
+      if (rejected) { fallback.hit = hit; continue }
+      accepted = true
+      yield { hit, anchors }
+    }
+    if (!accepted && i === ranking[0]) return
+  }
 }
 
 // 只对已经过可见性过滤的行做字面召回，保留输入顺序用于同分同刻的记录。
@@ -1774,7 +1831,11 @@ export function renderTwoPart(entry, { now = new Date(), lang = 'zh', excerpt, i
 
 // 给擦除（阶段 4）复用的内部口径：一行原样 → 她的一条经历（含旧格式的 id 推导）
 const defaultNewExperienceId = ({ now }) => 'exp_' + now.getTime().toString(36) + Math.random().toString(36).slice(2, 6)
-export const internals = { literalRank, WEIGHTS, FILE, normalize, legacyId, loadView, identitiesOf, identifyRaw, newExperienceId: defaultNewExperienceId, defaultNewExperienceId }
+// 确认时先核完所有身份，再一起记。
+const planRelated = (dir, text, plan, unsure) => recallInner(dir, text, { ranker: 'related' }, plan, unsure ? {} : null)
+const markTogether = (dir, ids) => writeRecallMarks(dir, ids, 'file', undefined, { direct: true }).size === ids.length
+
+export const internals = { planRelated, markTogether, literalRank, WEIGHTS, FILE, normalize, legacyId, loadView, identitiesOf, identifyRaw, newExperienceId: defaultNewExperienceId, defaultNewExperienceId }
 // 兼容旧调用：只要一句摘要的地方仍可用
 // 宿主拿用户的原话直接来召回、再自动塞进提示词：默认走 strict 的新口径（cover）。
 // 旧口径（legacy）在同批用例上编造率 27.8%（见 docs/reports/eval.md），自动递回不能默认用它；
