@@ -123,3 +123,29 @@ test('导出失败点名没清掉的半包，另存可重试', t => {
   remove.restore()
   verifyArchive(exportArchive(target, root, { name: 'again' }).dir)
 })
+
+import { backup } from '../packages/core/lib/ops/backup.js'
+
+function memory(t) {
+  const root = fixture(t)
+  const data = path.join(root, 'data')
+  const dir = path.join(data, 'plugin-data', 'biomimetic-memory')
+  fs.mkdirSync(dir, { recursive: true })
+  return { root, data, dir }
+}
+
+test('轮换逐包报告删除失败，新包可校验，解除后继续轮换', t => {
+  const { root, data } = memory(t)
+  const run = keep => backup({ data, out: path.join(root, 'out'), keep })
+  const old = run(0).dir
+  const other = run(0).dir
+  const remove = fail(t, 'rmSync', p => p === old, 'ENOTEMPTY')
+  const receipt = run(1)
+  assert.equal(receipt.ok, true)
+  verifyArchive(receipt.dir)
+  assert.deepEqual(receipt.removalFailed, [old])
+  assert.deepEqual(receipt.removed, [path.basename(other)])
+  assert.ok(receipt.warning.includes(old) && receipt.warning.includes(receipt.dir))
+  remove.restore()
+  assert.ok(run(1).removed.includes(path.basename(old)))
+})

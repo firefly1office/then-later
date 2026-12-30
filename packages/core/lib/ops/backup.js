@@ -243,10 +243,20 @@ export function backup({ data, out, keep = 7 }) {
     keptForEvents++
     return false
   }
-  const removed = hold ? [] : expired.filter(replaceable)
-  for (const n of removed) fs.rmSync(path.join(outDir, n), { recursive: true, force: true })
-  const others = ours.filter((n) => !removed.includes(n))
-  const spared = expired.length - removed.length - keptForEvents
+  const candidates = hold ? [] : expired.filter(replaceable)
+  const removed = [], removalFailed = []
+  for (const name of candidates) {
+    const dir = path.join(outDir, name)
+    try {
+      fs.rmSync(dir, { recursive: true, force: true })
+      removed.push(name)
+    } catch {
+      // 递归删除可能只完成一部分，不能把它算作可用备份。
+      removalFailed.push(dir)
+    }
+  }
+  const others = ours.filter(n => !candidates.includes(n))
+  const spared = expired.length - candidates.length - keptForEvents
   let warning = orphaned.length
     ? '这一份里经历主文件 ' + RECORDS_FILE + (fs.existsSync(path.join(made.dir, RECORDS_FILE)) ? ' 是空的' : ' 不见了') + '，事件文件却还指着经历（' + orphaned.join('、') + '）：主文件多半丢了（要是它是个链接，链接指向的内容本来就不打包）。这一轮没有删任何旧备份；先停掉写入，再从更早的备份里把它找回来。（' + RECORDS_FILE + ' is missing or empty while event files still point to experiences; this backup holds no experiences and no older backup was removed）'
     : spared && !hold
@@ -268,7 +278,9 @@ export function backup({ data, out, keep = 7 }) {
   if (expired.some(n => keepCopies.has(n))) warning += ' 旧包里的冲突副本在新包里缺失或不同，已保留旧包。请先核对。（Older backups with missing or changed conflict copies were kept.）'
   if (copies.size) warning += ' 疑似冲突副本已备份，未计入经历。请用 doctor 查看文件名，逐份核对。（Possible conflict copies backed up but not counted. Check them with doctor.）'
   if (sealWarning) warning += ' 封存状态或日志核不上，已保留相关旧备份。请核对 seal-events.jsonl 和库里的封存记录。（Seal history or state could not be verified. Affected backups were kept.）'
-  return { ok: true, dir: made.dir, files: made.files, bytes: made.bytes, counts: made.counts, kept: [madeName, ...others], removed, ...(keptForEvents ? { keptForEvents } : {}), ...(warning ? { warning: warning.trim() } : {}) }
+  if (removalFailed.length) warning += ' 新包已校验 / New backup verified: ' + made.dir
+    + '。旧包未删完，可能不完整，请核对。Check partially removed backups: ' + removalFailed.join(', ')
+  return { ok: true, dir: made.dir, files: made.files, bytes: made.bytes, counts: made.counts, kept: [madeName, ...others], removed, ...(removalFailed.length ? { removalFailed } : {}), ...(keptForEvents ? { keptForEvents } : {}), ...(warning ? { warning: warning.trim() } : {}) }
 }
 
 /**

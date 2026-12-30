@@ -18,6 +18,8 @@ export interface BackupResult {
   kept: string[]
   /** 这一次轮换删掉的备份（只会是本工具建的 memory-backup-*） */
   removed: string[]
+  /** 删除失败的旧包绝对路径，可能已不完整，不计入 kept 或 removed */
+  removalFailed?: string[]
   /** 新包缺少旧包里的撤回记录或事件，或无法核对时，给出因此保留的份数 */
   keptForEvents?: number
   /** 主文件缺失而事件还在，或经历、封存核不上而保留了旧备份时提醒 */
