@@ -35,6 +35,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { appendLine } from './append-line.js'
 import { withWriteLock, writeFileAtomic } from './file-lock.js'
 import { stamp } from './event-log.js'
 import { isPrivateKey } from './waking.js'
@@ -400,24 +401,7 @@ function newId(items) {
 
 // 调用前必须已经持有整库写锁。最后一行没有换行时先补一个，免得两行粘在一起。
 function append(dir, row) {
-  const file = eventsFile(dir)
-  let prefix = ''
-  try {
-    const st = fs.statSync(file)
-    if (st.size) {
-      const fd = fs.openSync(file, 'r')
-      try {
-        const buf = Buffer.alloc(1)
-        fs.readSync(fd, buf, 0, 1, st.size - 1)
-        if (buf[0] !== 10) prefix = '\n'
-      } finally {
-        fs.closeSync(fd)
-      }
-    }
-  } catch (error) {
-    if (!error || error.code !== 'ENOENT') throw error
-  }
-  fs.appendFileSync(file, prefix + JSON.stringify(row) + '\n', 'utf8')
+  appendLine(eventsFile(dir), row)
 }
 
 /**

@@ -11,6 +11,7 @@ import { clipText } from './text-boundary.js'
 import fs from 'node:fs'
 import path from 'node:path'
 
+import { appendLog } from './append-line.js'
 import { withFileLock, isLockTimeout } from './file-lock.js'
 
 export const FILE_NAME = 'self-actions.jsonl'
@@ -29,30 +30,6 @@ function dayOf(at) {
 function normalizeOutcome(value) {
   const text = String(value ?? '').trim().toLowerCase()
   return /^[a-z][a-z0-9_]{0,23}$/.test(text) ? text : 'unknown'
-}
-
-function appendLine(file, line) {
-  const fd = fs.openSync(file, 'a')
-  try {
-    // 末尾停在半行时先补换行：否则新行会粘在坏行后面，读的时候整行报废
-    const size = fs.fstatSync(fd).size
-    if (size > 0) {
-      const rfd = fs.openSync(file, 'r')
-      try {
-        const last = Buffer.alloc(1)
-        fs.readSync(rfd, last, 0, 1, size - 1)
-        if (last[0] !== 0x0a) fs.writeSync(fd, '\n')
-      } finally {
-        fs.closeSync(rfd)
-      }
-    }
-    const buf = Buffer.from(line, 'utf8')
-    let offset = 0
-    while (offset < buf.length) offset += fs.writeSync(fd, buf, offset, buf.length - offset)
-    fs.fsyncSync(fd)
-  } finally {
-    fs.closeSync(fd)
-  }
 }
 
 function readRows(file) {
@@ -134,7 +111,7 @@ export function createSelfActionLog({ dir, actions = [], maxLines = DEFAULT_MAX_
         const loaded = readRows(file)
         if (!loaded.ok) return loaded
         if (loaded.rows.length >= limit) return fail('limit', { limit })
-        appendLine(file, `${JSON.stringify(row)}\n`)
+        appendLog(file, `${JSON.stringify(row)}\n`)
         return { ok: true }
       }, { timeoutMs: LOCK_TIMEOUT_MS })
     } catch (error) {

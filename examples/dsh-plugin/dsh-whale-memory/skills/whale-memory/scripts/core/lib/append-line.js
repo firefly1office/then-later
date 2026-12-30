@@ -8,7 +8,41 @@ export function appendLine(file, value) {
   appendText(file, JSON.stringify(value) + '\n', false)
 }
 
-function appendText(file, text, sync, fd = fs.openSync(file, 'a+'), temporary = false) {
+// Windows 的追加句柄不能截断。重新打开时核对文件身份，路径换过就不动。
+function restoreTail(file, fd, size, bytes) {
+  const original = fs.fstatSync(fd, { bigint: true })
+  const n = Number(original.size) - size
+  if (n === 0) return true
+  if (n < 0 || n > bytes.length) return false
+  const target = fs.openSync(file, 'r+')
+  try {
+    const st = fs.fstatSync(target, { bigint: true })
+    if (st.dev !== original.dev || st.ino !== original.ino || st.size !== original.size) return false
+    const tail = Buffer.alloc(n)
+    if (fs.readSync(target, tail, 0, n, size) !== n || !tail.equals(bytes.subarray(0, n))) return false
+    if (fs.fstatSync(target).size !== size + n) return false
+    fs.ftruncateSync(target, size)
+    return true
+  } finally { fs.closeSync(target) }
+}
+
+// 持锁核对本次增长，连补的换行一起比。同步失败不走这里。
+function writeTail(file, fd, size, bytes) {
+  try {
+    fs.writeFileSync(fd, bytes)
+  } catch (cause) {
+    let restored = false
+    try { restored = restoreTail(file, fd, size, bytes) } catch { /* 读不全或截不动时留下现场 */ }
+    const name = path.basename(file)
+    const message = restored
+      ? name + ' 追加失败，已保留原内容。检查剩余空间和权限后重试。（Append failed. Original content kept. Check space and permissions, then retry.）'
+      : name + ' 从字节偏移 ' + size + ' 起可能有残片，前面的内容保留。请停写，另存原件，核对备份后修复再试。' +
+        '（Possible fragment at byte offset ' + size + '. Earlier data kept. Stop writes, save a copy and check backups before repair and retry.）'
+    throw Object.assign(new Error(message, { cause }), { code: cause.code, publicMessage: true, appendRestored: restored })
+  }
+}
+
+export function appendText(file, text, sync, fd = fs.openSync(file, 'a+'), temporary = false) {
   try {
     const size = fs.fstatSync(fd).size
     let separator = ''
@@ -17,9 +51,11 @@ function appendText(file, text, sync, fd = fs.openSync(file, 'a+'), temporary = 
       fs.readSync(fd, last, 0, 1, size - 1)
       if (last[0] !== 10) separator = '\n'
     }
-    fs.writeFileSync(fd, separator + text, 'utf8')
+    writeTail(file, fd, size, Buffer.from(separator + text))
     if (sync) {
-      fs.fsyncSync(fd)
+      try { fs.fsyncSync(fd) } catch (cause) {
+        throw Object.assign(new Error('同步失败。（Sync failed.）', { cause }), { code: cause.code, syncFailed: true })
+      }
       if (!size && !temporary) fsyncDir(path.dirname(file))
     }
   } finally {
@@ -54,7 +90,10 @@ export function appendLog(file, text, { atomic = false } = {}) {
   try {
     if (atomic && replaceLog(file, text)) return
     appendText(file, text, true)
-  } catch (cause) { throw writeFailed(cause) }
+  } catch (cause) {
+    if (cause.appendRestored !== undefined) throw cause
+    throw writeFailed(cause)
+  }
 }
 
 /**

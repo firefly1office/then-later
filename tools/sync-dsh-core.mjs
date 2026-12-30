@@ -42,8 +42,8 @@ if (dstCli !== srcCli) {
   if (!check) { fs.writeFileSync(DST_CLI, srcCli, 'utf8'); synced += 1 }
 }
 
-// whale-drafts 要能单独安装，锁和它依赖的断点检查都要带上。
-for (const name of ['file-lock.js', 'import-state.js']) {
+// whale-drafts 要能单独安装，追加、锁和断点检查都要带上。
+for (const name of ['append-line.js', 'file-lock.js', 'import-state.js']) {
   const dest = path.join(root, 'packages', 'drafts', 'lib', name)
   const src = fs.readFileSync(path.join(SRC_LIB, name))
   if (!fs.existsSync(dest) || sha(src) !== sha(fs.readFileSync(dest))) {

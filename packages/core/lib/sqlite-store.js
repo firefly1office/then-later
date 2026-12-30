@@ -299,6 +299,21 @@ export function appendToStore(dir, { record = null, events = [], fileWrite = nul
       return { record: Boolean(record), events: (events || []).length, storeStale: false }
     } catch (error) {
       try { db.exec('ROLLBACK') } catch { }
+      // 截回原长仍会改变版本键。只在逐行核对通过且核对期间文件未变时重签。
+      if (error.appendRestored && refreshSources) {
+        try {
+          beginImmediate(db)
+          const before = sourceVersions(dir)
+          compareStorage(db, dir)
+          const after = sourceVersions(dir)
+          if (SOURCE_FILES.some(name => before[name] !== after[name])) throw new Error('sources changed')
+          writeSources(db, after)
+          db.exec('COMMIT')
+        } catch {
+          try { db.exec('ROLLBACK') } catch { }
+          error.message += ' 请先用 resign-storage 核对 SQLite。（Check SQLite with resign-storage first.）'
+        }
+      }
       if (fileWritten) return { record: false, events: 0, storeStale: true, cause: error }
       throw error
     }

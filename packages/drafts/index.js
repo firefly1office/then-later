@@ -11,6 +11,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 
+import { appendLog } from './lib/append-line.js'
 import { withFileLock, isLockTimeout } from './lib/file-lock.js'
 
 export const MAX_TEXT_BYTES = 16384
@@ -96,35 +97,6 @@ function loadVersions(dir, scope, id) {
 }
 
 /**
- * 追加一行并落盘。用 O_APPEND 单次写：不重写整个文件，坏行/历史行原样保留。
- * 注意：不提供"删版本"的接口——旧版本是她的过去，删不删由调用方决定。
- */
-function appendLine(file, line) {
-  const fd = fs.openSync(file, 'a')
-  try {
-    // 文件末尾如果停在半行（崩溃、掉电、写入不足），直接追加会把新行粘在坏行后面，
-    // 结果是"保存成功但这一版读不出来"。先补一个换行，让半行原样留着当坏行。
-    const size = fs.fstatSync(fd).size
-    if (size > 0) {
-      const rfd = fs.openSync(file, 'r')
-      try {
-        const last = Buffer.alloc(1)
-        fs.readSync(rfd, last, 0, 1, size - 1)
-        if (last[0] !== 0x0a) fs.writeSync(fd, '\n')
-      } finally {
-        fs.closeSync(rfd)
-      }
-    }
-    const buf = Buffer.from(line, 'utf8')
-    let offset = 0
-    while (offset < buf.length) offset += fs.writeSync(fd, buf, offset, buf.length - offset)
-    fs.fsyncSync(fd)
-  } finally {
-    fs.closeSync(fd)
-  }
-}
-
-/**
  * 存一版。
  *
  * @param {string} dir 数据目录
@@ -193,7 +165,7 @@ export function saveDraft(dir, {
         revision: currentRevision + 1, baseRevision: base,
         operationId: opId, at, text,
       }
-      appendLine(file, `${JSON.stringify(row)}\n`)
+      appendLog(file, `${JSON.stringify(row)}\n`)
       return { ok: true, itemId: id, revision: row.revision, at }
     }, { timeoutMs: Number.isFinite(Number(lockTimeoutMs)) ? Math.max(0, Number(lockTimeoutMs)) : DEFAULT_LOCK_TIMEOUT_MS })
   } catch (error) {

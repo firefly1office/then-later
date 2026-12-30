@@ -22,7 +22,8 @@ import { parseAsOf, before, dayOf, localDay } from './as-of.js'
 import { readSnapshot, appendToStore } from './sqlite-store.js'
 import { similarOptions, pickSimilar } from './similar-write.js'
 import { readLines, readLinesAsync, strictDecoder } from './jsonl-stream.js'
-import { fsyncDir, withWriteLock } from './file-lock.js'
+import { appendText } from './append-line.js'
+import { withWriteLock } from './file-lock.js'
 import * as metrics from './metrics.js'
 import { isImaginedRow, carriesImagined, NOT_AN_EXPERIENCE } from './imagined-mark.js'
 import { openView, wantsFullView, dropMarked, sealedSwitch, publicViewOptions, notFoundMessage, assertSealReadable } from './visibility.js'
@@ -1307,20 +1308,11 @@ function buildExperienceRow(dir, { text, scene = '', feeling = [], thought = '',
 // 追加一条经历（只追加；必要时补换行）。原来的写入逻辑原样搬出来，file 与 sqlite 双写共用这一份
 function appendRecordLine(dir, row) {
   fs.mkdirSync(dir, { recursive: true })
-  const fd = fs.openSync(path.join(dir, FILE), 'a+')
   try {
-    const size = fs.fstatSync(fd).size
-    const lastByte = Buffer.alloc(1)
-    if (size) fs.readSync(fd, lastByte, 0, 1, size - 1)
-    const separator = size && lastByte[0] !== 10 ? '\n' : ''
-    fs.writeFileSync(fd, separator + JSON.stringify(row) + '\n', 'utf8')
-    // 双写也要等原文落盘，才能向库提交这行对应的文件版本。
-    try { fs.fsyncSync(fd) } catch (cause) {
-      throw new Error('经历未能同步，停写并核对末行再重试。（Could not sync the experience. Stop writes and check the last line before retrying.）', { cause })
-    }
-    if (!size) fsyncDir(dir)
-  } finally {
-    fs.closeSync(fd)
+    appendText(path.join(dir, FILE), JSON.stringify(row) + '\n', true)
+  } catch (error) {
+    if (!error.syncFailed) throw error
+    throw new Error('经历未能同步，停写并核对末行再重试。（Could not sync the experience. Stop writes and check the last line before retrying.）', { cause: error.cause })
   }
   return row
 }

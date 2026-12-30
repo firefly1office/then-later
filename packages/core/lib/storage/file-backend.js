@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import { readLogText } from '../jsonl-stream.js'
 import path from 'node:path'
 import { appendLine } from '../append-line.js'
-import { withFileLock } from '../file-lock.js'
+import { withFileLock, withWriteLock } from '../file-lock.js'
 import { kindOf } from '../sqlite-store.js'
 import { classifyRow } from '../identity.js'
 
@@ -49,8 +49,7 @@ export class FileBackend {
 
   /** @param {object} record */
   async append(record) {
-    fs.mkdirSync(this.dir, { recursive: true })
-    appendLine(this.file, record)
+    withWriteLock(this.dir, () => appendLine(this.file, record), { create: true })
     return record
   }
 
