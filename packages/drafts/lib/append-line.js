@@ -79,7 +79,11 @@ function replaceLog(file, text) {
       return true
     }
   } finally {
-    if (!installed) { try { fs.unlinkSync(tmp) } catch { } }
+    if (!installed) {
+      try { fs.unlinkSync(tmp) } catch {
+        console.warn('临时日志未清理，核对后再删。Check the temporary log before deleting:', path.resolve(tmp))
+      }
+    }
   }
   return false
 }

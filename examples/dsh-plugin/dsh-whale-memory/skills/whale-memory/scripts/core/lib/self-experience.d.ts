@@ -157,7 +157,15 @@ export interface WriteOptions {
   backend?: StorageBackendName
 }
 
-/** 除了 text 和 source，给 null 都当没给 */
+/** 主文件已写完但同步失败。先在 self-experience.jsonl 按 id 查，再决定是否重写。 */
+export interface ExperienceSyncError extends Error {
+  id: string
+  maybeWritten: true
+  /** SQLite 未能确认与主文件一致时为 true。 */
+  storeStale?: boolean
+}
+
+/** 除了 text 和 source，给 null 都当没给。@throws {ExperienceSyncError} 同步失败 */
 export function addExperience(dir: string, opts: {
   text: string
   scene?: string | null
@@ -200,6 +208,7 @@ export interface SimilarCheckOptions {
 
 /**
  * 实验层（0.42）：写之前看一眼最近有没有记过相近的一条。有就不写，返回那一条；
+ * @throws {ExperienceSyncError} 同步失败
  * confirm=true 时不比，直接写。similar=false 关掉比较。addExperience 本身行为不变。
  */
 export function addExperienceChecked(dir: string, opts: Parameters<typeof addExperience>[1],
