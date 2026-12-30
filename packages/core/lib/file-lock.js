@@ -43,6 +43,7 @@ export function outerWriteLockPath(dir) {
 const heldWrite = new Set()
 // 这个进程此刻拿着的锁，按令牌记：导出时要分清外锁是自己拿着的，还是别的写者。
 const heldTokens = new Set()
+const pendingReleases = new Map()
 /** 别的写者还在写吗。只看不抢，也不留东西；持有者已经死了、锁还留着，不算在写。 */
 function otherWriterActive(dir) {
   const lock = outerWriteLockPath(dir)
@@ -178,6 +179,8 @@ export function withFileLock(lockPath, fn, { timeoutMs = DEFAULT_TIMEOUT_MS, sta
     heartbeatAt: Date.now()
   }
   // 心跳要能跨进程比较，等待预算只看单调时间，免得校时把等待拉长。
+  const pending = pendingReleases.get(path.resolve(lockPath))
+  if (pending) release(lockPath, pending)
   const start = performance.now()
   for (;;) {
     if (acquire(lockPath, owner)) break
@@ -266,6 +269,8 @@ function tryReclaimIfStale(lockPath, staleMs, claimant) {
 
   // 把回收锁放在旧锁里面，改名时一起带走。回收者自己被杀，也能用同一规则接手。
   const guard = path.join(lockPath, '.reclaim')
+  const pending = pendingReleases.get(path.resolve(guard))
+  if (pending) release(guard, pending)
   if (!acquire(guard, claimant, false)) {
     if (fs.existsSync(guard)) tryReclaimIfStale(guard, staleMs, claimant)
     return false
@@ -318,6 +323,12 @@ function ownerState(lockPath) {
   }
 }
 function release(lockPath, token) {
+  const key = path.resolve(lockPath)
+  pendingReleases.delete(key)
+  function pending() {
+    pendingReleases.set(key, token)
+    console.warn('锁未释放，下次申请时会核对令牌重试。Lock release pending, will check the token and retry.', key)
+  }
   for (let attempt = 0; attempt < RELEASE_TRIES; attempt += 1) {
     const seen = ownerState(lockPath)
     if (seen.error) {
@@ -339,8 +350,9 @@ function release(lockPath, token) {
     return
   }
   const owner = readOwner(lockPath)
+  if (owner === unreadableOwner) return pending()
   if (!owner || owner.token !== token) return
-  try { fs.rmSync(lockPath, { recursive: true, force: true }) } catch { }
+  try { fs.rmSync(lockPath, { recursive: true, force: true }) } catch { pending() }
 }
 
 // 只给库里别的模块用，不是对外的接口
