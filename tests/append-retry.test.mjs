@@ -129,3 +129,38 @@ for (const name of ['draft', 'action', 'imagined']) test(name + ' 写到一半�
   if (name === 'imagined') assert.equal(imagined.listImagined(dir, { chatKey }).total, 2)
   assert.deepEqual(loadAll(dir), [])
 })
+
+for (const backend of ['file', 'sqlite']) for (const kept of [true, false]) {
+  test(backend + ' 同步失败，按 ID 核对后再决定是否重写，保留=' + kept, t => {
+    if (backend === 'sqlite' && !sql.sqliteAvailable()) return t.skip()
+    const dir = fixture(t, backend)
+    const file = path.join(dir, 'self-experience.jsonl')
+    const add = text => addExperience(dir, { text }, { backend })
+    add('甲')
+    const before = fs.statSync(file)
+    let candidate
+    const { fsyncSync } = fs
+    const mock = t.mock.method(fs, 'fsyncSync', fd => {
+      if (fs.fstatSync(fd).ino !== before.ino) return fsyncSync(fd)
+      candidate = rows(file).at(-1)
+      if (!kept) fs.truncateSync(file, before.size)
+      throw full()
+    })
+    let failure
+    try { add('乙') } catch (error) { failure = error } finally { mock.mock.restore() }
+    assert.equal(failure.id, candidate.id)
+    assert.equal(failure.maybeWritten, true)
+    assert.ok(failure.message.includes(candidate.id))
+    assert.match(failure.message, /先.*ID.*重写.*ID/i)
+    const found = loadAll(dir).some(row => row.id === failure.id)
+    assert.equal(found, kept)
+    if (backend === 'sqlite') {
+      assert.equal(failure.storeStale, kept)
+      if (kept) assert.throws(() => loadAll(dir, { backend }), { code: 'STORAGE_STALE' })
+      else assert.equal(loadAll(dir, { backend }).length, 1)
+    }
+    if (!found) add('乙')
+    assert.deepEqual(rows(file).map(r => r.then.text), ['甲', '乙'])
+    assert.deepEqual(loadAll(dir).map(r => r.then.text), ['甲', '乙'])
+  })
+}

@@ -1312,7 +1312,11 @@ function appendRecordLine(dir, row) {
     appendText(path.join(dir, FILE), JSON.stringify(row) + '\n', true)
   } catch (error) {
     if (!error.syncFailed) throw error
-    throw new Error('经历未能同步，停写并核对末行再重试。（Could not sync the experience. Stop writes and check the last line before retrying.）', { cause: error.cause })
+    const message = '经历同步失败，可能已写入。请先在 self-experience.jsonl 查 ID ' + row.id + '，再决定是否重写。' +
+      '（Sync failed. The record may have been written. Check this ID before retrying.）'
+    throw Object.assign(new Error(message, { cause: error.cause }), {
+      code: error.code, publicMessage: true, id: row.id, maybeWritten: true
+    })
   }
   return row
 }

@@ -300,7 +300,7 @@ export function appendToStore(dir, { record = null, events = [], fileWrite = nul
     } catch (error) {
       try { db.exec('ROLLBACK') } catch { }
       // 截回原长仍会改变版本键。只在逐行核对通过且核对期间文件未变时重签。
-      if (error.appendRestored && refreshSources) {
+      if ((error.appendRestored || error.maybeWritten) && refreshSources) {
         try {
           beginImmediate(db)
           const before = sourceVersions(dir)
@@ -309,9 +309,11 @@ export function appendToStore(dir, { record = null, events = [], fileWrite = nul
           if (SOURCE_FILES.some(name => before[name] !== after[name])) throw new Error('sources changed')
           writeSources(db, after)
           db.exec('COMMIT')
+          if (error.maybeWritten) error.storeStale = false
         } catch {
           try { db.exec('ROLLBACK') } catch { }
-          error.message += ' 请先用 resign-storage 核对 SQLite。（Check SQLite with resign-storage first.）'
+          if (error.maybeWritten) error.storeStale = true
+          error.message += ' 请用 resign-storage 核对 SQLite，内容不一致时保留旧库再迁移。（Check SQLite with resign-storage. If contents differ, keep the old database and migrate again.）'
         }
       }
       if (fileWritten) return { record: false, events: 0, storeStale: true, cause: error }
