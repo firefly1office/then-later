@@ -8,7 +8,7 @@
 //   - --keep 0：一份都不删，全部留着（"万一她哪天想翻翻"）。磁盘会一直涨，自己留意空间
 //     旧备份只按目录名列在 kept 里，不校验。要核对某一份，跑 restore-check --from <备份包目录>
 //   - 轮换只删「新的这份顶得上」的旧备份：旧的里面每一条经历，新的里要么正文相同，要么有撤回记录。
-//     缺了哪条、封存对不上，或者读不出来核不了，那一份就留着，回执带 warning（主文件可能丢过，旧的里面可能有最后一份好的）
+//     缺了哪条经历、撤回记录或事件，封存对不上，或者读不出来核不了，那一份就留着，回执带 warning（主文件可能丢过，旧的里面可能有最后一份好的）
 //   - 打完再逐行看一遍：有打包之前就坏了的地方、文件末尾断了半行，照样算打好了，但说出是哪个文件、第几行，这一轮一份旧的都不删
 // 不改记忆目录里的数据内容（有 memory.sqlite 时，SQLite 打开库读一遍、关库可能合并 -wal、按回滚日志恢复，内容不变）
 import fs from 'node:fs'
@@ -19,6 +19,7 @@ import * as tombstones from '../tombstones.js'
 import { buildIdentityTable, classifyRow, sealState } from '../identity.js'
 import { internals as expInternals } from '../self-experience.js'
 import * as sealEvents from '../seal-events.js'
+import * as facts from '../fact-key.js'
 import { assertSealStorage, clearSealStorageCache } from '../seal-storage.js'
 import { readLines } from '../jsonl-stream.js'
 import { lineHash, ownersOf, withdrawnCurs } from '../withdrawal-plan.js'
@@ -92,35 +93,47 @@ function erasedSince(now, old) {
   return (id) => erased.has(table.resolve(id).cur)
 }
 
+// 轮换时逐行核的事件。封存要接得上旧日志，另外核（coversSeals）；撤回记录也另外核（coversMarks）。事实只写文件，库里没有
+const COUNTED = [
+  ...['later', 'recall', 'link', 'chapter', 'unfinished'].map((kind) => ({ kind, file: EVENT_KINDS[kind].file, valid: EVENT_KINDS[kind].valid, owners: STORE_EVENT_OWNERS[kind] || [], stored: true })),
+  { kind: 'fact', file: path.basename(facts.eventsFile('.')), valid: facts.isValid, owners: ['expId'], stored: false }
+]
+
+// 撤回记录只追加，导入时也原样并进来，所以旧包里的每一条新包里都该有。少了一条，撤回过的就可能从更早的备份里回来
+function coversMarks(now, old) {
+  now.markKeys ??= new Set(now.marks.map((mark) => JSON.stringify(mark)))
+  return old.marks.every((mark) => now.markKeys.has(JSON.stringify(mark)))
+}
+
 // 同一毫秒的两次想起可能逐字相同。双写的两份算一次，各自重复的行都要数。
 // skip(id)：这个 id 名下的不数
 function eventCounts(dir, skip = () => false) {
   const counts = new Map()
   const decoder = new TextDecoder('utf-8', { fatal: true })
-  const add = (map, kind, text) => {
+  const add = (map, { kind, valid, owners }, text) => {
     // 损坏的行不是有效事件，修好新库后仍要能轮换掉坏包。
     let row
     try { row = JSON.parse(text) } catch { return }
-    if (!EVENT_KINDS[kind].valid(row)) return
-    if (ownersOf(row, STORE_EVENT_OWNERS[kind] || []).some(skip)) return
+    if (!valid(row)) return
+    if (ownersOf(row, owners).some(skip)) return
     const key = archive.sha256(kind + '\n' + JSON.stringify(row))
     map.set(key, (map.get(key) || 0) + 1)
   }
-  const kinds = ['later', 'recall', 'link', 'chapter']
-  for (const kind of kinds) {
-    const file = path.join(dir, EVENT_KINDS[kind].file)
+  for (const spec of COUNTED) {
+    const file = path.join(dir, spec.file)
     if (!present(file)) continue
     const fd = fs.openSync(file, 'r')
-    try { for (const line of readLines(fd, decoder)) if (line.text.trim()) add(counts, kind, line.text) } finally { fs.closeSync(fd) }
+    try { for (const line of readLines(fd, decoder)) if (line.text.trim()) add(counts, spec, line.text) } finally { fs.closeSync(fd) }
   }
   // covered 已经确认这份快照可以就地只读。
   if (present(path.join(dir, DB_FILE))) {
     const db = openDatabase(dir, { readOnly: true })
     try {
       const query = db.prepare('SELECT CAST(json AS BLOB) AS bytes FROM events WHERE kind = ?')
-      for (const kind of kinds) {
+      for (const spec of COUNTED) {
+        if (!spec.stored) continue
         const store = new Map()
-        for (const row of (query.iterate ? query.iterate(kind) : query.all(kind))) add(store, kind, decoder.decode(row.bytes))
+        for (const row of (query.iterate ? query.iterate(spec.kind) : query.all(spec.kind))) add(store, spec, decoder.decode(row.bytes))
         for (const [key, n] of store) if ((counts.get(key) || 0) < n) counts.set(key, n)
       }
     } finally { db.close() }
@@ -223,7 +236,7 @@ export function backup({ data, out, keep = 7 }) {
     try {
       events ??= eventCounts(made.dir)
       const before = eventCounts(path.join(outDir, n), erasedSince(now, old))
-      let coveredAll = true
+      let coveredAll = coversMarks(now, old)
       for (const [key, count] of before) if ((events.get(key) || 0) < count) { coveredAll = false; break }
       if (coveredAll) return true
     } catch { /* 核不清的也留下 */ }
@@ -250,8 +263,8 @@ export function backup({ data, out, keep = 7 }) {
     warning += ' ' + torn.join('、') + ' 末尾断了半行，' + (places ? '' : '这一轮旧备份一份都没删。') + '先看更早的备份里这个文件：那里更长，或者有这一行的整行，就是被截短了，从那一份找回来，别删；都没有，才是没存成。怎么处理，跑 then-later restore-check --from <这一份>，看「文件末尾」。'
       + '（' + torn.join(', ') + ' ends with half a line' + (places ? '' : '; all older backups were kept') + '. First look at this file in earlier backups: if it is longer there, or has this line in full, the file was cut short, so recover it from there and do not delete anything. If neither, the line was never saved. Run then-later restore-check on this package and see its last entries.）'
   }
-  if (keptForEvents) warning += ' 有 ' + keptForEvents + ' 份旧备份没删。新包缺少旧包里的后记、想起、关联或章节事件，或无法核对这些事件。请先核对搬家前后的库。'
-    + '（Kept ' + keptForEvents + ' older backup(s) because later notes, recalls, links or chapter events were missing or could not be verified. Compare the two libraries before deleting them.）'
+  if (keptForEvents) warning += ' 有 ' + keptForEvents + ' 份旧备份没删。新包缺少旧包里的撤回记录，或者后记、想起、关联、章节、没弄完的事的结果、事实这几类事件，也可能是核不清。请先核对搬家前后的库。'
+    + '（Kept ' + keptForEvents + ' older backup(s) because withdrawal records, or later-note, recall, link, chapter, unfinished or fact events, were missing or could not be verified. Compare the two libraries before deleting them.）'
   if (expired.some(n => keepCopies.has(n))) warning += ' 旧包里的冲突副本在新包里缺失或不同，已保留旧包。请先核对。（Older backups with missing or changed conflict copies were kept.）'
   if (copies.size) warning += ' 疑似冲突副本已备份，未计入经历。请用 doctor 查看文件名，逐份核对。（Possible conflict copies backed up but not counted. Check them with doctor.）'
   if (sealWarning) warning += ' 封存状态或日志核不上，已保留相关旧备份。请核对 seal-events.jsonl 和库里的封存记录。（Seal history or state could not be verified. Affected backups were kept.）'

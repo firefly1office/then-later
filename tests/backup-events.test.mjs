@@ -9,6 +9,7 @@ import { tmpDir, safeRemove } from './_safety.mjs'
 import { backup } from './_backup.mjs'
 import * as exp from '../packages/core/lib/self-experience.js'
 import * as chapter from '../packages/core/lib/chapter-events.js'
+import { setFact } from '../packages/core/lib/fact-key.js'
 import { eraseExperience } from '../packages/core/lib/erase.js'
 import { insertEvent, openDatabase, sqliteAvailable } from '../packages/core/lib/sqlite-store.js'
 
@@ -17,18 +18,21 @@ function setup(t) {
   t.after(() => safeRemove(root))
   const data = path.join(root, 'old'), moved = path.join(root, '搬家 副本'), out = path.join(root, '备份')
   const mem = path.join(data, 'plugin-data', 'biomimetic-memory')
-  const { id } = exp.addExperience(mem, { text: '云船' })
+  const { id } = exp.addExperience(mem, { text: '云船', unfinished: '缆绳还没收' })
   const { id: to } = exp.addExperience(mem, { text: '灯塔' })
   copyTree(data, moved)
   return { data, moved, out, mem, id, to }
 }
 
-for (const kind of ['later', 'recall', 'link', 'chapter']) test('搬完旧库才写入的事件不能轮换掉 ' + kind, (t) => {
+for (const kind of ['later', 'recall', 'link', 'chapter', 'unfinished', 'fact', 'tombstone']) test('搬完旧库才写入的事件不能轮换掉 ' + kind, (t) => {
   const { data, moved, out, mem, id, to } = setup(t)
   if (kind === 'later') exp.reviseExperience(mem, { id, thought: '靠岸' })
   if (kind === 'recall') exp.markRecalled(mem, id)
   if (kind === 'link') exp.linkExperiences(mem, { from: id, to, reason: '靠岸' })
   if (kind === 'chapter') chapter.open(mem, { name: '靠岸', from: '2026-01-01' })
+  if (kind === 'unfinished') exp.setUnfinishedState(mem, { id, choice: 'done', note: '靠岸' })
+  if (kind === 'fact') setFact(mem, { key: '船.停在', value: '靠岸' })
+  if (kind === 'tombstone') eraseExperience(mem, { id: to, actor: 'self', reason: '靠岸' })
   const a = backup({ data, out }), b = backup({ data, out })
   const now = backup({ data: moved, out, keep: 1 })
   assert.deepEqual(now.removed, [])
@@ -59,6 +63,8 @@ test('撤回过的经历，它的后记、想起、关联不算缺：装着原�
     exp.reviseExperience(mem, { id, thought: '靠岸' })
     exp.markRecalled(mem, id)
     exp.linkExperiences(mem, { from: to, to: id, reason: '同一夜' })
+    exp.setUnfinishedState(mem, { id, choice: 'done' })
+    setFact(mem, { key: '船.停在', value: '东岸', expId: id })
     exp.reviseExperience(mem, { id: to, thought: '还亮着' })
     const old = backup({ data, out })
     eraseExperience(mem, { id, actor: 'self', reason: '不想留' })
@@ -67,6 +73,31 @@ test('撤回过的经历，它的后记、想起、关联不算缺：装着原�
     assert.equal(fs.existsSync(old.dir), lost)
     assert.equal(now.keptForEvents, lost ? 1 : undefined)
   }
+})
+
+test('同一条撤回记录写了两行，新包里剩一行：不算缺', (t) => {
+  const { data, out, mem, to } = setup(t)
+  eraseExperience(mem, { id: to, actor: 'self', reason: '不想留' })
+  const file = path.join(mem, 'tombstones.jsonl')
+  const line = fs.readFileSync(file, 'utf8')
+  fs.appendFileSync(file, line)
+  const old = backup({ data, out })
+  fs.writeFileSync(file, line)
+  assert.deepEqual(backup({ data, out, keep: 1 }).removed, [path.basename(old.dir)])
+})
+
+test('撤回记录丢了：带着它的旧备份留着，找回来以后接着轮换', (t) => {
+  const { data, out, mem, to } = setup(t)
+  eraseExperience(mem, { id: to, actor: 'self', reason: '不想留' })
+  const file = path.join(mem, 'tombstones.jsonl')
+  const line = fs.readFileSync(file)
+  const old = backup({ data, out })
+  safeRemove(file)
+  const now = backup({ data, out, keep: 1 })
+  assert.equal(now.keptForEvents, 1)
+  assert.ok(fs.existsSync(old.dir))
+  fs.writeFileSync(file, line)
+  assert.equal(backup({ data, out, keep: 1 }).removed.length, 2)
 })
 
 test('撤回过的旧 id 名下的事件也不算缺', (t) => {
@@ -131,6 +162,17 @@ test('旧包里只写进 SQLite 的后记也要核对', { skip: !sqliteAvailable
   const file = path.join(mem, 'later-events.jsonl')
   const db = openDatabase(mem, { create: true })
   try { insertEvent(db, 'later', JSON.parse(fs.readFileSync(file, 'utf8'))) } finally { db.close() }
+  safeRemove(file)
+  backup({ data, out })
+  assert.equal(backup({ data: moved, out, keep: 1 }).keptForEvents, 1)
+})
+
+test('旧包里只写进 SQLite 的结案也要核对', { skip: !sqliteAvailable() }, (t) => {
+  const { data, out, mem, moved, id } = setup(t)
+  exp.setUnfinishedState(mem, { id, choice: 'done' })
+  const file = path.join(mem, 'unfinished-events.jsonl')
+  const db = openDatabase(mem, { create: true })
+  try { insertEvent(db, 'unfinished', JSON.parse(fs.readFileSync(file, 'utf8'))) } finally { db.close() }
   safeRemove(file)
   backup({ data, out })
   assert.equal(backup({ data: moved, out, keep: 1 }).keptForEvents, 1)
