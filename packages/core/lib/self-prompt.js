@@ -130,7 +130,9 @@ export function save(dataDir, text, reason = '', opts = {}) {
   } catch (error) {
     if (error.code === 'LOCK_TIMEOUT') return { ok: false, error: error.message }
     if (error.appendRestored === false) return { ok: false, error: error.message }
-    return { ok: false, error: 'Check the active prompt and history.jsonl before saving again.（提示词保存未完成，请核对生效内容和 history.jsonl 后再存。）' }
+    const stuck = fs.existsSync(path.join(d, '.pending.json'))
+    return { ok: false, error: 'Check the active prompt and history.jsonl before saving again.' + (stuck ? ' If they are right, delete prompt-overlay/.pending.json (an unfinished save).' : '')
+      + '（提示词保存未完成，请核对生效内容和 history.jsonl 后再存。' + (stuck ? '都对的话，删掉 prompt-overlay/.pending.json 再存，那是上次没存完留下的。' : '') + '）' }
   }
 }
 

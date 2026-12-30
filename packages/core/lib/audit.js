@@ -304,6 +304,7 @@ export function read(dir, { since = null, until = null, action = '', actor = '' 
     const error = new Error('审计文件有 ' + bad + ' 行无法解析或不合格：这份审计不完整，不能当真。（' + bad + ' unreadable audit line(s)）')
     error.code = 'AUDIT_CORRUPT'
     error.bad = bad
+    error.rows = rows // 读得懂的那些，给撤回重试找它那一笔用
     throw error
   }
   return rows

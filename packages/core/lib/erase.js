@@ -440,8 +440,14 @@ export function eraseExperience(dir, { id, reason = '', actor = '', now = new Da
     try {
       if (done && countRemoved(removed) === derived) {
         // 仍持有 erase.lock。旧版审计用实际追加时间，可能晚于墓碑；补记沿用原时间和发起人。
-        if (!audit.verifyChain(dir).ok) throw new Error('审计链不完整。（Broken audit chain.）')
-        const recorded = audit.read(dir, { action: 'erase', since: done.at }).some(row =>
+        // 审计里早有坏行、链早就断过，都不拦：断了补不回去，拦着就永远撤不完，断在哪里由体检说。
+        // 上次只写进半行的，也靠这里补齐。
+        let rows
+        try { rows = audit.read(dir, { action: 'erase', since: done.at }) } catch (error) {
+          if (error.code !== 'AUDIT_CORRUPT') throw error
+          rows = error.rows
+        }
+        const recorded = rows.some(row =>
           row.ids.length === 1 && row.ids[0] === key &&
           ((row.note === 'tombstone' && row.actor === done.actor) ||
             row.note === 'erase-resumed' || row.note === 'erase-resurrected'))

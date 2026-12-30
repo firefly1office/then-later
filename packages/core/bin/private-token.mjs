@@ -23,31 +23,48 @@ function restrictWindowsAcl(file) {
   }
 }
 
+// 建一个新文件（同名的已经在就报错，不覆盖）：先收紧权限，再经同一个句柄写，令牌不在宽权限下落盘。
+// 写全了才交给 publish；半路出错，或者这份只是临时件，就把自己建的那个清掉，别人换上来的不碰。
+function put(file, text, platform, publish) {
+  const fd = fs.openSync(file, 'wx', 0o600)
+  const ours = () => {
+    const held = fs.fstatSync(fd, { bigint: true })
+    const named = fs.lstatSync(file, { bigint: true, throwIfNoEntry: false })
+    return named?.isFile() && held.ino !== 0n && held.dev === named.dev && held.ino === named.ino
+  }
+  let keep = false
+  try {
+    const acl = platform === 'win32' ? restrictWindowsAcl(file) : null
+    fs.writeFileSync(fd, text, 'utf8')
+    fs.fsyncSync(fd)
+    if (fs.fstatSync(fd).size !== text.length) throw new Error('令牌未能完整写入。Token not published.')
+    if (publish) publish(ours())
+    else keep = true
+    return acl
+  } finally {
+    try {
+      if (!keep && ours()) fs.unlinkSync(file)
+    } catch {
+      console.warn('令牌临时文件未清理，请核对权限。Check temporary token file permissions:', file)
+    } finally { fs.closeSync(fd) }
+  }
+}
+
 export function generateTokenFile(tokenFile, platform = process.platform) {
   const token = crypto.randomBytes(32).toString('hex')
   fs.mkdirSync(path.dirname(tokenFile), { recursive: true })
   // 先在同目录写全，再用硬链接独占发布。改名会覆盖抢先建好的令牌。
+  let published = false
   const tmp = tokenFile + '.tmp-' + crypto.randomUUID()
-  const fd = fs.openSync(tmp, 'wx', 0o600)
-  const ours = () => {
-    const held = fs.fstatSync(fd, { bigint: true })
-    const named = fs.lstatSync(tmp, { bigint: true, throwIfNoEntry: false })
-    return named?.isFile() && held.ino !== 0n && held.dev === named.dev && held.ino === named.ino
-  }
-  let acl = null
-  try {
-    if (platform === 'win32') acl = restrictWindowsAcl(tmp)
-    fs.writeFileSync(fd, token + '\n', 'utf8')
-    fs.fsyncSync(fd)
-    if (!ours() || fs.fstatSync(fd).size !== token.length + 1) throw new Error('令牌未能完整写入。Token not published.')
-    fs.linkSync(tmp, tokenFile)
-  } finally {
+  let acl = put(tmp, token + '\n', platform, (ours) => {
+    if (!ours) return
     try {
-      if (ours()) fs.unlinkSync(tmp)
-    } catch {
-      console.warn('令牌临时文件未清理，请核对权限。Check temporary token file permissions:', tmp)
-    } finally { fs.closeSync(fd) }
-  }
+      fs.linkSync(tmp, tokenFile)
+      published = true
+    } catch (error) { if (error.code === 'EEXIST') throw error }
+  })
+  // U 盘（exFAT、FAT32）和有的网络盘没有硬链接，直接建，照样不覆盖别人的
+  if (!published) acl = put(tokenFile, token + '\n', platform)
   const out = { token, source: 'file', created: true }
   if (acl) {
     out.aclRestricted = acl.ok

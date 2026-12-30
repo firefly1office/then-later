@@ -1188,6 +1188,12 @@ test('HTTP 体检保留命令行的旧副本提醒，不泄露路径或正文', 
   for (const dir of [os.tmpdir(), os.homedir(), cfg.mem]) assert.ok(!JSON.stringify(report).includes(JSON.stringify(dir).slice(1, -1)), dir)
   assert.ok(!JSON.stringify(report).includes(path.basename(cfg.data)))
   assert.doesNotMatch(JSON.stringify(report), /旧正文/)
+  // 库直接建在盘根下，上一级就是根
+  const root = path.parse(os.tmpdir()).root
+  const top = { ...cfg, mem: path.join(root, 'mem') }
+  const notices = [temps[1], path.join(root, 'mem', 'a.tmp'), path.join(root, '.mem.write.lock.stale-1')].map((file) => '说明 / note ' + file)
+  assert.deepEqual(client(createApp(top, { doctor: () => ({ ok: true, checks: [], notices }) })).get('/v1/doctor').body.report.notices.map((s) => s.split(' ').at(-1)),
+    ['then-later-restore-check-Ab12Cd', 'a.tmp', '.mem.write.lock.stale-1'])
 })
 
 test('createApp 只给 mem 时，醒来从标准目录推数据根，其他目录明确拒绝', (t) => {

@@ -485,3 +485,29 @@ for (const written of [false, true]) test('撤回审计重试只补缺的那一�
   assert.equal(linesOf(dir, 'self-experience.jsonl').length, 1)
   assert.deepEqual(exp.loadAll(dir).map(r => r.id), [other.id])
 })
+
+test('审计里早有坏行，或者上次只写进半行：重复撤回照样成，只补一次', t => {
+  const dir = NEW(t)
+  const { id } = exp.addExperience(dir, { text: '甲' })
+  exp.addExperience(dir, { text: '乙' })
+  const file = path.join(dir, 'audit.jsonl')
+  const again = () => eraseExperience(dir, { id, reason: 'test', actor: 'host' })
+  eraseExperience(dir, { id, reason: 'test', actor: 'self' })
+  const whole = fs.readFileSync(file, 'utf8')
+  // 早有坏行，这一笔还在：不多记
+  fs.writeFileSync(file, '坏行\n' + whole)
+  assert.ok(again().alreadyGone)
+  assert.equal(fs.readFileSync(file, 'utf8'), '坏行\n' + whole)
+  // 这一笔只写进半行：另起一行补齐，再撤不多记，半行原样留着
+  fs.writeFileSync(file, whole.slice(0, 30))
+  assert.ok(again().alreadyGone)
+  assert.ok(again().alreadyGone)
+  assert.ok(fs.readFileSync(file, 'utf8').startsWith(whole.slice(0, 30) + '\n'))
+  const log = linesOf(dir, 'audit.jsonl').slice(1).map((l) => JSON.parse(l))
+  assert.equal(log.length, 1)
+  assert.equal(log[0].actor, 'self')
+  // 整份读不出来是另一回事，照旧报错
+  fs.rmSync(file)
+  fs.mkdirSync(file)
+  assert.throws(again, { code: 'ERASE_AUDIT_FAILED', erased: true })
+})

@@ -261,6 +261,28 @@ test('令牌临时名被替换或正式名被抢先创建时不删别人的文�
   assert.equal(run().created, true)
 })
 
+test('盘上没有硬链接时直接建令牌，不覆盖先建好的，写一半的清掉', t => {
+  const root = fixture(t)
+  const token = path.join(root, 'secret')
+  const run = () => generateTokenFile(token, 'test')
+  t.mock.method(fs, 'linkSync', () => { throw Object.assign(new Error('no hard links'), { code: 'EISDIR' }) })
+  const made = run()
+  assert.equal(fs.readFileSync(token, 'utf8'), made.token + '\n')
+  assert.throws(run, { code: 'EEXIST' })
+  assert.equal(fs.readFileSync(token, 'utf8'), made.token + '\n')
+  assert.deepEqual(fs.readdirSync(root), ['secret'])
+  fs.unlinkSync(token)
+  const write = fs.writeFileSync
+  let n = 0
+  t.mock.method(fs, 'writeFileSync', (fd, text, ...rest) => {
+    if (++n === 1) return write(fd, text, ...rest)
+    write(fd, text.slice(0, 3))
+    throw Object.assign(new Error('disk full'), { code: 'ENOSPC' })
+  })
+  assert.throws(run, { code: 'ENOSPC' })
+  assert.deepEqual(fs.readdirSync(root), [])
+})
+
 import os from 'node:os'
 import { randomUUID } from 'node:crypto'
 import { writeFileAtomic } from '../packages/core/lib/file-lock.js'

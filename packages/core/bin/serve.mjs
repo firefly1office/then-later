@@ -250,11 +250,12 @@ function badLineCounts(value) {
   return Object.keys(out).length ? out : null
 }
 
-// 体检的 notices 只含固定说明、数量和按格式认出的副本名。路径、经历 id、正文、自由文本 detail 一律不出门。
-// 体检的提醒给人在终端看，带完整路径；走 HTTP 只留名字，不带本机目录和用户名
+// 体检的 notices 只含固定说明、数量和按格式认出的文件名，经历 id、正文、自由文本 detail 一律不出门。
+// 有几条是给人在终端看的，名字前面带完整路径（路径前总有一个空格）；走 HTTP 只留名字，不带本机目录和用户名。
+// 先剥长的：库建在盘符根下时，先剥「C:\」，后面就认不出临时目录了
 function bareNotice(text, mem) {
-  const dir = path.resolve(mem)
-  return [dir, path.dirname(dir), os.tmpdir()].reduce((s, one) => s.split(one.replace(/[\\/]+$/, '') + path.sep).join(''), String(text))
+  const dirs = [path.resolve(mem), path.dirname(path.resolve(mem)), path.resolve(os.tmpdir())].map((d) => path.join(d, path.sep))
+  return dirs.sort((a, b) => b.length - a.length).reduce((s, d) => s.split(' ' + d).join(' '), String(text))
 }
 
 function scrubReport(report, cfg) {
