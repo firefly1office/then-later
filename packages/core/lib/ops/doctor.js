@@ -43,6 +43,7 @@ import { DERIVED_OWNERS } from '../withdrawal-plan.js'
 import { readIdentityTable } from '../record-identity.js'
 import { damagedLines, damagedRows, tellDamage } from './damage.js'
 import { inventory, formatBytes, eventsWithoutRecords, CATEGORIES, CATEGORY_LABELS } from './inventory.js'
+import { temporaryNotices } from '../storage-entries.js'
 import { isConflictCopy, isLeftoverCopy, KNOWN_FILES } from '../storage-files.js'
 import { languageArgs } from './language.js'
 import { envDataDir, resolveLang } from '../env.js'
@@ -528,7 +529,7 @@ function leftoverNotices(inv) {
   const conflicts = copies.filter(isConflictCopy)
   const notices = conflicts.length ? [['发现疑似冲突副本。以下文件不参与回想，撤回也不改它们，可能有遗漏或已撤回的原文。请先备份，再逐份核对（' + conflicts.join('、') + '）。',
     'Possible conflict copies: ' + conflicts.join(', ') + '. Recall ignores them and withdrawals do not change them. They may hold missing or withdrawn text. Back up first, then compare each one.']] : []
-  const names = copies.filter(name => !isConflictCopy(name))
+  const names = copies.filter(name => !isConflictCopy(name) && !name.includes('.carry.'))
   if (!names.length) return notices
   if (names.some(name => name.startsWith('.memory.sqlite.migrating-'))) {
     return [...notices, ['旧副本或迁移临时库可能仍有撤回过的原文（' + names.join('、') + '）。停写，确认迁移已经停止、数据齐全后再手动清理。（Old copies or migration files may contain withdrawn text. Stop writers and confirm migration has stopped and all data is accounted for before removing them.）',
@@ -578,7 +579,7 @@ export function runDoctor(dir) {
     checkInventory(inv)
   ]
   // 提醒不算没通过，不进任何一项的 detail：程序看 notices，人读版在结尾打「提醒：」
-  const messages = [...drawerNotices(target), ...leftoverNotices(inv), ...vectorNotices(target, inv)]
+  const messages = [...drawerNotices(target), ...leftoverNotices(inv), ...temporaryNotices(target, inv.files), ...vectorNotices(target, inv)]
   const report = {
     version: VERSION,
     dir: target,

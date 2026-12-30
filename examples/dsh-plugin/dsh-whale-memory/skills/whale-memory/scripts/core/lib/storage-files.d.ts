@@ -13,6 +13,7 @@ export function classifyName(name: string): { category: FileCategory; what: stri
  * 'link' 只认 KNOWN_FILES 里要备份的固定名字，别的链接（动态名字、锁、临时文件）返回 null
  */
 export function classifyEntry(name: string, type: 'file' | 'dir' | 'link'): { category: FileCategory; what: string } | null
+export function isTemporarySibling(base: string, name: string, type: 'file' | 'dir'): boolean
 export function isConflictCopy(name: string): boolean
 /** 撤回管不到、可能仍有正文的副本，先人工核对。 */
 export function isLeftoverCopy(name: string, type: 'file' | 'dir' | 'link' | 'other'): boolean

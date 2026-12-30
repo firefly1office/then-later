@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import path from 'node:path'
 import fs from 'node:fs'
 import { tmpDir, safeRemove } from './_safety.mjs'
-import { withFileLock } from '../packages/core/lib/file-lock.js'
+import { withFileLock, setWriteLockTimeout } from '../packages/core/lib/file-lock.js'
 
 function fixture(t) {
   const root = tmpDir('tl-retry-')
@@ -153,12 +153,13 @@ test('轮换逐包报告删除失败，新包可校验，解除后继续轮换',
 import { addExperience } from '../packages/core/lib/self-experience.js'
 
 let bookCalls = 0
-async function bookCli(t, data, target) {
+async function memoryCli(t, data, target) {
   const saved = { argv: process.argv, exitCode: process.exitCode }
   const exit = t.mock.method(process, 'exit', () => {}).mock
   const log = t.mock.method(console, 'log', () => {}).mock
   try {
-    process.argv = [process.execPath, 'memory-cli.mjs', 'book', '--data', data, '--out', target]
+    const args = Array.isArray(target) ? target : target ? ['book', '--out', target] : ['doctor']
+    process.argv = [process.execPath, 'memory-cli.mjs', ...args, '--data', data]
     await import('../packages/core/bin/memory-cli.mjs?book=' + (++bookCalls))
     return JSON.parse(log.calls.at(-1).arguments[0])
   } finally {
@@ -180,17 +181,20 @@ test('Markdown 写到一半盘满保住旧稿，重试后权限不变', async t 
     write(p, String(content).slice(0, 8), opts)
     throw Object.assign(new Error('disk full'), { code: 'ENOSPC' })
   }).mock
-  assert.equal((await bookCli(t, data, target)).ok, false)
+  const failed = await memoryCli(t, data, target)
+  assert.equal(failed.ok, false)
+  assert.equal(failed.code, 'ENOSPC')
   assert.equal(fs.readFileSync(target, 'utf8'), '手改的旧稿')
   assert.deepEqual(fs.readdirSync(root).sort(), ['book.md', 'data'])
   fault.restore()
-  assert.equal((await bookCli(t, data, target)).ok, true)
+  const retry = await memoryCli(t, data, target)
+  assert.equal(retry.ok, true, JSON.stringify(retry))
   assert.match(fs.readFileSync(target, 'utf8'), /新的一章/)
   assert.equal(fs.statSync(target).mode, mode)
   const link = path.join(root, 'second.md')
   fs.linkSync(target, link)
   const before = fs.readFileSync(target)
-  assert.equal((await bookCli(t, data, link)).ok, false)
+  assert.equal((await memoryCli(t, data, link)).ok, false)
   assert.deepEqual(fs.readFileSync(target), before)
   assert.equal(fs.statSync(link).ino, fs.statSync(target).ino)
 })
@@ -205,7 +209,7 @@ test('Markdown 更新链接指向的普通文件，保留符号链接', async t 
     if (error.code === 'EPERM') return t.skip('没有创建文件符号链接的权限')
     throw error
   }
-  assert.equal((await bookCli(t, data, link)).ok, true)
+  assert.equal((await memoryCli(t, data, link)).ok, true)
   assert.ok(fs.lstatSync(link).isSymbolicLink())
   assert.match(fs.readFileSync(file, 'utf8'), /书里的字/)
 })
@@ -255,4 +259,151 @@ test('令牌临时名被替换或正式名被抢先创建时不删别人的文�
   race.restore()
   fs.unlinkSync(token)
   assert.equal(run().created, true)
+})
+
+import os from 'node:os'
+import { randomUUID } from 'node:crypto'
+import { writeFileAtomic } from '../packages/core/lib/file-lock.js'
+import { appendLog } from '../packages/core/lib/append-line.js'
+import { eraseExperience } from '../packages/core/lib/erase.js'
+import { cleanStaleCopies } from '../packages/core/lib/ops/temp-copies.js'
+import { runDoctor, renderReport } from '../packages/core/lib/ops/doctor.js'
+
+function checkResidue(t, root, dir, file) {
+  const temp = os.tmpdir() === root ? null : t.mock.method(os, 'tmpdir', () => root).mock
+  const other = path.join(dir, 'my-notes.tmp-123-' + randomUUID())
+  fs.writeFileSync(other, '自留')
+  const report = runDoctor(dir)
+  temp?.restore()
+  const notices = report.notices.join(' ')
+  assert.ok(notices.includes(file), notices)
+  assert.match(notices, /删/)
+  assert.ok(renderReport(report, { lang: 'en' }).includes(file))
+  assert.ok(!notices.includes(path.basename(other)))
+  assert.equal(fs.readFileSync(other, 'utf8'), '自留')
+  assert.ok(fs.existsSync(file))
+}
+
+for (const mode of ['lock', 'atomic', 'append']) {
+  test('清理受阻提示路径，体检只认工具留下的文件 ' + mode, t => {
+    const { root, dir } = memory(t)
+    const lines = warnings(t)
+    const name = { lock: '.write.lock', atomic: 'fact-cards.jsonl', append: 'seal-events.jsonl' }[mode]
+    const target = path.join(dir, name)
+    const run = () => {
+      if (mode === 'lock') return withFileLock(target, () => true)
+      if (mode === 'atomic') return writeFileAtomic(target, '')
+      return appendLog(target, '\n', { atomic: true })
+    }
+    const prefix = target + (mode === 'lock' ? '.stale-' : '.tmp-')
+    const rename = fail(t, 'renameSync', (_, dest) => dest === target)
+    const remove = fail(t, mode === 'append' ? 'unlinkSync' : 'rmSync', p => String(p).startsWith(prefix))
+    if (mode === 'atomic') assert.throws(run, { code: 'EBUSY' })
+    else run()
+    rename.restore()
+    remove.restore()
+    const left = fs.readdirSync(dir).find(n => path.join(dir, n).startsWith(prefix))
+    assert.ok(left)
+    const file = path.join(dir, left)
+    assert.ok(lines.some(s => s.includes(file)), file)
+    checkResidue(t, root, dir, file)
+    run()
+    assert.equal(fs.readdirSync(dir).filter(n => path.join(dir, n).startsWith(prefix)).length, 1)
+  })
+}
+
+test('撤回时临时原文删不掉，提示完整路径，再撤清掉', t => {
+  const { root, dir } = memory(t)
+  const { id } = addExperience(dir, { text: '甲' })
+  const main = path.join(dir, 'self-experience.jsonl')
+  const tmp = main + '.tmp-123-' + randomUUID()
+  fs.copyFileSync(main, tmp)
+  const run = () => eraseExperience(dir, { id, actor: 'owner', reason: 'test' })
+  const remove = fail(t, 'rmSync', p => p === tmp)
+  const receipt = run()
+  remove.restore()
+  assert.deepEqual(receipt.leftoverCopies, [path.basename(tmp)])
+  assert.ok(receipt.warning?.includes(tmp))
+  checkResidue(t, root, dir, tmp)
+  assert.ok(run().alreadyGone)
+  assert.ok(!fs.existsSync(tmp))
+})
+
+test('过期演练副本删不掉，报告路径，解除后只清匹配的目录', t => {
+  const { root, dir } = memory(t)
+  const stale = path.join(root, 'then-later-restore-check-Ab12Cd')
+  const other = stale + '0'
+  for (const p of [stale, other]) {
+    fs.mkdirSync(p)
+    fs.utimesSync(p, 0, 0)
+  }
+  t.mock.method(os, 'tmpdir', () => root)
+  const lines = warnings(t)
+  const remove = fail(t, 'rmSync', p => p === stale)
+  cleanStaleCopies(dir)
+  remove.restore()
+  assert.ok(lines.some(s => s.includes(stale)))
+  checkResidue(t, root, dir, stale)
+  assert.ok(!runDoctor(dir).notices.join(' ').includes(other))
+  cleanStaleCopies(dir)
+  assert.ok(!fs.existsSync(stale))
+  assert.ok(fs.existsSync(other))
+})
+
+test('两种体检都只提示本库外锁残留，名字相像的和仍在用的锁不报可删', async t => {
+  const { root, data, dir } = memory(t)
+  t.mock.method(os, 'tmpdir', () => root)
+  const outer = path.join(path.dirname(dir), '.' + path.basename(dir) + '.write.lock')
+  const released = outer + '.stale-123-' + randomUUID()
+  const other = released + 'x'
+  for (const name of [outer, released, other]) fs.mkdirSync(name)
+  const journal = dir + '.import-journal.json.tmp-123-' + randomUUID()
+  fs.writeFileSync(journal, 'test')
+  for (const result of [runDoctor(dir), await memoryCli(t, data)]) {
+    assert.equal(result.notices.length, 2)
+    assert.ok(result.notices.some(n => n.endsWith(released)))
+    assert.ok(result.notices.some(n => n.endsWith(journal)))
+  }
+  for (const name of [outer, released, other, journal]) assert.ok(fs.existsSync(name))
+})
+
+test('命令行导入换名失败后仍显示回滚状态和清理路径', async t => {
+  const { root, data, dir } = memory(t)
+  fs.writeFileSync(path.join(dir, 'entry'), 'new')
+  const pack = exportArchive(dir, root).dir
+  fs.writeFileSync(path.join(dir, 'entry'), 'old')
+  const run = () => memoryCli(t, data, ['import', '--from', pack, '--force', 'true'])
+  const rename = fail(t, 'renameSync', (src, dest) => dest === dir && src.startsWith(dir + '.import-stage-'))
+  const remove = fail(t, 'rmSync', p => String(p).startsWith(dir + '.import-stage-'))
+  const failed = await run()
+  assert.equal(failed.ok, false)
+  assert.match(failed.error, /已还原/)
+  const journal = dir + '.import-journal.json'
+  const { stage, backup } = JSON.parse(fs.readFileSync(journal))
+  for (const p of [dir, stage, backup, journal]) assert.ok(failed.error.includes(p), failed.error)
+  assert.equal(fs.readFileSync(path.join(dir, 'entry'), 'utf8'), 'old')
+  rename.restore()
+  remove.restore()
+  assert.equal((await run()).ok, true)
+  assert.ok(!fs.existsSync(stage) && !fs.existsSync(journal))
+  assert.equal(fs.readFileSync(path.join(dir, 'entry'), 'utf8'), 'new')
+})
+
+test('命令行的建锁错误和重试超时都能看见空锁位置和等待时间', async t => {
+  const { data, dir } = memory(t)
+  const lock = path.join(dir, '.write.lock')
+  const run = () => memoryCli(t, data, ['write', '--text', '编的'])
+  const prior = setWriteLockTimeout(30)
+  t.after(() => setWriteLockTimeout(prior))
+  const write = fail(t, 'writeFileSync', p => p === path.join(lock, 'owner.json'), 'ENOSPC')
+  const remove = fail(t, 'rmSync', p => p === lock)
+  const first = await run()
+  write.restore()
+  remove.restore()
+  for (const receipt of [first, await run()]) {
+    assert.equal(receipt.ok, false)
+    assert.ok(receipt.error.includes(lock) && receipt.error.includes('10000'), receipt.error)
+  }
+  fs.utimesSync(lock, 0, 0)
+  assert.equal((await run()).ok, true)
 })

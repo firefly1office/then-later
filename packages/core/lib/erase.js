@@ -230,6 +230,11 @@ function leftoverCopies(dir, { stuck = [], unchecked = false } = {}) {
     result.uncheckedDirectory = path.resolve(dir)
     result.warning = '目录列不出来，副本没核清。目录可读后用同一个 id 再撤一次。（Could not list the directory to check for copies. Retry the withdrawal with the same id once it is readable.）'
   }
+  if (stuck.length) {
+    const paths = stuck.map(name => path.resolve(dir, name))
+    result.warning = [result.warning, '临时副本可能有原文。解除占用后再撤一次，仍在的先核对，别直接删。'
+      + ' Temporary copies may contain text. Retry withdrawal, then check before deleting: ' + paths.join(', ')].filter(Boolean).join(' ')
+  }
   return result
 }
 

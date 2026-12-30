@@ -29,7 +29,7 @@ import * as chapterEvents from '../lib/chapter-events.js'
 // 文件不存在时 readAll 返回 { rows: [], bad: 0 }，老目录照常体检。
 import * as factKey from '../lib/fact-key.js'
 import * as book from '../lib/book.js'
-import { storageEntry } from '../lib/storage-entries.js'
+import { storageEntry, temporaryNotices } from '../lib/storage-entries.js'
 import { classifyName } from '../lib/storage-files.js'
 import * as archive from '../lib/archive.js'
 import * as unsaid from '../lib/unsaid.js'
@@ -409,7 +409,8 @@ function doDoctor() {
     } finally { fs.rmSync(tmp, { recursive: true, force: true }) }
   })
 
-  return { ok: checks.every((c) => c.ok), checks }
+  const notices = temporaryNotices(MEM_DIR).map(([zh, en]) => say(zh, en))
+  return { ok: checks.every((c) => c.ok), checks, ...(notices.length ? { notices } : {}) }
 }
 
 // 帮助：每个命令一行。这一行里写到的开关要和 lib/entry-input.js 的 CLI_FLAGS 对得上
@@ -762,7 +763,8 @@ else try {
 } catch (e) {
   const failure = writeFailure(e, readsMemory() ? 'READ_FAILED' : 'WRITE_FAILED')
   // 文件系统错误经公共回执隐藏了细节。本地命令仍需给出库生成的恢复指引。
-  if (e.archiveStatus && !failure.error.includes(e.archiveStatus)) failure.error += ' ' + e.archiveStatus
+  const hint = e.archiveStatus || e.lockHint
+  if (hint && !failure.error.includes(hint)) failure.error += ' ' + hint.trim()
   if (e.code === 'IMPORT_WOULD_LOSE') Object.assign(failure, { count: e.count, newest: e.newest })
   if (!e.code && e.archiveOption) {
     failure.code = 'INVALID_INPUT'

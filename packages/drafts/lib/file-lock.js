@@ -138,7 +138,9 @@ export function writeFileAtomic(file, data) {
     renameWithRetry(tmp, target)
   } catch (error) {
     if (fd !== undefined) { try { fs.closeSync(fd) } catch { } }
-    try { fs.rmSync(tmp, { force: true }) } catch { }
+    try { fs.rmSync(tmp, { force: true }) } catch {
+      console.warn('临时文件未清理，请核对。Temporary file remains:', path.resolve(tmp))
+    }
     throw error
   }
   fsyncDir(dir)
@@ -187,7 +189,8 @@ export function withFileLock(lockPath, fn, { timeoutMs = DEFAULT_TIMEOUT_MS, sta
     // 过时锁只在持有者已退出（或跨机心跳过期）时回收；活着就继续等。
     tryReclaimIfStale(lockPath, staleAfter, owner)
     if (performance.now() - start >= waitMs) {
-      throw Object.assign(new Error(LOCKED_MESSAGE + emptyLockHint(lockPath, staleAfter)), { code: 'LOCK_TIMEOUT' })
+      const lockHint = emptyLockHint(lockPath, staleAfter)
+      throw Object.assign(new Error(LOCKED_MESSAGE + lockHint), { code: 'LOCK_TIMEOUT', lockHint })
     }
     sleep(interval)
   }
@@ -202,8 +205,8 @@ function emptyLockHint(lockPath, staleMs) {
   try {
     if (readOwner(lockPath) !== null) return ''
     const remaining = Math.max(0, Math.ceil(fs.statSync(lockPath).mtimeMs + staleMs - Date.now()))
-    return ' 空锁若仍无主，超过 ' + staleMs + ' 毫秒后再申请会自动回收（还需约 ' + remaining +
-      ' 毫秒）。Ownerless lock reclaimed on retry after ' + staleMs + ' ms: ' + path.resolve(lockPath)
+    return ' 空锁若仍无主，超过 ' + staleMs + ' 毫秒后再申请会自动回收，还需约 ' + remaining +
+      ' 毫秒。Ownerless lock reclaimed on retry after ' + staleMs + ' ms: ' + path.resolve(lockPath)
   } catch { return '' }
 }
 
@@ -220,7 +223,8 @@ function acquire(lockPath, owner, staleMs, createParent = true) {
     fs.writeFileSync(path.join(lockPath, OWNER_FILE), JSON.stringify(owner), 'utf8')
   } catch (error) {
     try { fs.rmSync(lockPath, { recursive: true, force: true }) } catch {
-      error.message += emptyLockHint(lockPath, staleMs) || ' 锁目录未清理。Lock remains: ' + path.resolve(lockPath)
+      error.lockHint = emptyLockHint(lockPath, staleMs) || ' 锁目录未清理。Lock remains: ' + path.resolve(lockPath)
+      error.message += error.lockHint
       throw error
     }
     if (!createParent && BUSY.has(error.code)) return false
@@ -301,6 +305,12 @@ function tryReclaimIfStale(lockPath, staleMs, claimant) {
   }
 }
 
+function cleanReleasedLock(tombstone) {
+  try { fs.rmSync(tombstone, { recursive: true, force: true, maxRetries: 8, retryDelay: 5 }) } catch {
+    console.warn('锁已放开，旧锁目录未清理。Released lock directory remains:', path.resolve(tombstone))
+  }
+}
+
 function takeOver(lockPath) {
   const tombstone = lockPath + '.stale-' + process.pid + '-' + crypto.randomUUID()
   try {
@@ -309,7 +319,7 @@ function takeOver(lockPath) {
     // 另一个竞争者先回收了（ENOENT），或 Windows 上暂时不让改名；下一轮再看
     return false
   }
-  try { fs.rmSync(tombstone, { recursive: true, force: true }) } catch { }
+  cleanReleasedLock(tombstone)
   return true
 }
 
@@ -359,7 +369,7 @@ function release(lockPath, token) {
       continue
     }
     // 墓碑名只有自己知道，删它可以放心重试；删不掉也不挡别人拿锁
-    try { fs.rmSync(tombstone, { recursive: true, force: true, maxRetries: 8, retryDelay: 5 }) } catch { }
+    cleanReleasedLock(tombstone)
     return
   }
   const owner = readOwner(lockPath)

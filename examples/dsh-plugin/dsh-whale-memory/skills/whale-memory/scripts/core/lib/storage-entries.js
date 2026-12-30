@@ -1,6 +1,7 @@
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
-import { classifyEntry } from './storage-files.js'
+import { classifyEntry, isTemporarySibling } from './storage-files.js'
 
 export function storageEntry(dir, entry) {
   const type = entry.isSymbolicLink() ? 'link' : entry.isDirectory() ? 'dir' : entry.isFile() ? 'file' : 'other'
@@ -23,4 +24,44 @@ function caseAlias(dir, name, type) {
   } catch { return null }
   const hit = classifyEntry(canonical, type)
   return hit ? { category: hit.category, what: hit.what + '（磁盘上的大小写和标准名 ' + canonical + ' 不同，是同一个文件）' } : null
+}
+
+// 演练、重签的新旧前缀加 mkdtemp 的六位。体检和清理用相同的命名规则。
+export const temporaryCopyName = /^(?:then-later-restore-check-|whale-restore-check-|then-later-resign-storage-|whale-resign-storage-)[A-Za-z0-9]{6}$/
+
+function entries(dir) {
+  try { return fs.readdirSync(dir, { withFileTypes: true }) } catch { return [] }
+}
+
+// 两个 doctor 共用。只列路径，不读临时文件内容，不跟链接，也不清理。
+export function temporaryNotices(dir, files) {
+  const result = []
+  const report = (file, zh, en) => result.push([zh + ' ' + file, en + ' ' + file])
+  const lock = file => report(file, '已放开的锁目录。确认无人使用后可删。', 'Released lock. Remove once unused.')
+  const check = file => report(file, '临时文件可能含原文。停写并核对，确认没有缺行后再删。', 'Temporary file. Stop writers and check for missing lines before deleting.')
+  const items = files ?? entries(dir).map(entry => ({ name: entry.name, type: storageEntry(dir, entry).type }))
+  for (const { name, type } of items) {
+    const hit = classifyEntry(name, type)
+    if (!hit) continue
+    const file = path.resolve(dir, name)
+    if (hit.category === 'runtime' && type === 'file' && name.includes('.tmp-')) check(file)
+    if (hit.category === 'runtime' && type === 'dir' && name.includes('.stale-')) lock(file)
+    if (hit.category === 'record' && name.includes('.carry.')) {
+      report(file, '迁移旧件别删。停写后重跑原迁移命令。', 'Keep this copy. Stop writers and rerun the migration.')
+    }
+  }
+  const base = path.basename(dir)
+  const parent = path.dirname(dir)
+  for (const e of entries(parent)) {
+    if (e.isDirectory() && isTemporarySibling(base, e.name, 'dir')) lock(path.join(parent, e.name))
+    if (e.isFile() && isTemporarySibling(base, e.name, 'file')) check(path.join(parent, e.name))
+  }
+  const tmp = os.tmpdir()
+  for (const e of entries(tmp)) {
+    if (e.isDirectory() && temporaryCopyName.test(e.name)) {
+      report(path.join(tmp, e.name), '演练或重签副本可能含原文。任务结束且确认不是在用的库后才可删。',
+        'Temporary restore or re-signing copy. Delete only after the task ends and you confirm it is unused.')
+    }
+  }
+  return result
 }

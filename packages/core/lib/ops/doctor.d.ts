@@ -23,7 +23,7 @@ export interface DoctorReport {
   at: string
   ok: boolean
   checks: DoctorCheck[]
-  /** 0.41 起：不算失败的提醒（想象抽屉文件超过提醒线，只给大小；目录里有撤回管不到的旧副本，只给文件名） */
+  /** 0.41 起：不算失败的提醒（想象抽屉文件超过提醒线，只给大小；旧副本和临时残留给出文件名或路径及处理提示） */
   notices: string[]
   /** 目录里每个文件属于哪一类、多大（「文件分类」那一项的明细） */
   inventory: Pick<Inventory, 'files' | 'unknown' | 'links' | 'totals'>
