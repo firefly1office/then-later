@@ -8,6 +8,7 @@ import * as recallEvents from './recall-events.js'
 import * as laterEvents from './later-events.js'
 import { parseTime } from './instant.js'
 import * as unfinishedEvents from './unfinished-events.js'
+import { remindState } from './remind.js'
 import * as sealEvents from './seal-events.js'
 import * as linkEvents from './link-events.js'
 import * as factKey from './fact-key.js'
@@ -1268,7 +1269,7 @@ function addExperienceToStore(dir, input) {
   return result.storeStale ? { ...row, storeStale: true } : row
 }
 
-function buildExperienceRow(dir, { text, scene = '', feeling = [], thought = '', unfinished = '', quote = null, weight = 'normal', kind = '其它', state = null, source = 'own-time', refs = [] }, backend = 'file') {
+function buildExperienceRow(dir, { text, scene = '', feeling = [], thought = '', unfinished = '', quote = null, weight = 'normal', kind = '其它', state = null, source = 'own-time', refs = [], remindOn, remindWhen }, backend = 'file') {
   // 只拒绝会写成 [object Object] 的。null 当没给、数字转成字、认不得的权重当普通，都和以前一样：
   // 宿主多传一个 null，不能换来整条经历写不进去。
   if (typeof quote === 'string') quote = { text: quote }
@@ -1286,6 +1287,7 @@ function buildExperienceRow(dir, { text, scene = '', feeling = [], thought = '',
   const refIds = backend === 'sqlite' ? resolveRefsFromStore(dir, refs) : resolveRefs(dir, refs)
 
   const now = new Date()
+  const remind = remindState({ remindOn, remindWhen, unfinished: safeUnfinished }, now)
   const occupied = writeContext(dir, backend)
   let id = ''
   for (let attempt = 0; attempt < 10000; attempt += 1) {
@@ -1309,7 +1311,7 @@ function buildExperienceRow(dir, { text, scene = '', feeling = [], thought = '',
       thought: safeThought,
       unfinished: safeUnfinished,
       quote: quote && quote.text ? { text: tooLong('quote', quote.text, 500), source: tooLong('quote.source', quote.source || '', 120) } : null,
-      state: state && typeof state === 'object' ? { at: now.toISOString(), ...state } : { at: now.toISOString() }
+      state: { at: now.toISOString(), ...(state && typeof state === 'object' ? state : {}), ...remind }
     },
     later: [],
     status: 'kept'

@@ -175,6 +175,10 @@ export function addExperience(dir: string, opts: {
   feeling?: string[] | string | null
   thought?: string | null
   unfinished?: string | null
+  /** 哪天想起没弄完的这件，YYYY-MM-DD，不能是过去的日子。要连 unfinished 一起写；存进 then.state.remindOn */
+  remindOn?: string | null
+  /** 碰到哪几个词想起，最多 3 个。要连 unfinished 一起写；存进 then.state.remindWhen */
+  remindWhen?: string[] | string | null
   /** 直接给一段字等于 { text } */
   quote?: Quote | string | null
   weight?: Weight | null

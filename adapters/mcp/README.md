@@ -44,8 +44,8 @@ claude mcp add then-later -- npx -y then-later-mcp
 | `memory_recap` | 读 | 这几天发生了什么（只列事实） |
 | `memory_chapters` | 读 | 人生章节，以及每章有几条经历 |
 | `memory_book` | 读 | 按章节排成的书（Markdown），封存的不收 |
-| `memory_waking` | 读* | 今天第一次醒来时看的那一段；每天只出一次，`peek` 只看不占用 |
-| `memory_write` | 写 | 用 `text` 记下一段经历。写下后原文永远不改。`who` 写跟谁：一列名字，同一个人每次写成一样的，几个人都在场就都写上，每个最多 100 字。最近记过相近的一条时先不写、请它确认（`confirm`） |
+| `memory_waking` | 读* | 今天第一次醒来时看的那一段，写了 `remindOn` 的到那天排在前头；每天只出一次，`peek` 只看不占用 |
+| `memory_write` | 写 | 用 `text` 记下一段经历。写下后原文永远不改。`who` 写跟谁：一列名字，同一个人每次写成一样的，几个人都在场就都写上，每个最多 100 字。留着没弄完的事（`unfinished`）时，可以写 `remindOn`（哪天想起，YYYY-MM-DD，不能是过去的日子）和 `remindWhen`（碰到哪几个词想起，最多 3 个）。最近记过相近的一条时先不写、请它确认（`confirm`） |
 | `memory_revise` | 写 | 改主意了：传 `id`、`thought` 追加今天的想法和现在的感觉 |
 | `memory_unfinished` | 写 | 传 `id`、`state` 更新没弄完的事：`done` 想通 / `shelved` 先放下 / `reopen` 再接着想 |
 | `memory_seal` | 写 | 传 `id`、`sealed` 封存 / 解封。不删除，只是不再被主动提起 |

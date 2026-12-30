@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### Added — 到时候想起
+
+- **没弄完的事，可以写上哪天想起。**以前醒来那段只摆最新的一件，别的轮着来，说好下周三问的事，下周三不一定轮得到。现在记的时候写 `remindOn`（YYYY-MM-DD），没到那天先不摆，到了那天排在前头，最多三件。过了七天还没弄完，就回到平常那堆里接着轮，不会没了。已经过去的日子当场报错，免得跨年时把年份写错。
+- **也可以写上碰到哪个词想起。**`remindWhen` 最多三个词。宿主用 `injection.surface` 的，对方的话里有这个词，就先递这一件，说清碰到的是哪个词；还是一轮一块、一天内不重复。MCP 看不到聊天，是在 `memory_recall`、`memory_search` 拿来找的话里认，结果多一栏 `reminder`。中文按字找，别的文字要整个词对上。「今天」「什么」这样天天说的词不收。
+- MCP 和本机服务的 `memory_write`、命令行的 `write`（`--remind-on`、`--remind-when`）、直接调库的 `addExperience` 都能写，要连 `unfinished` 一起。存在 `then.state` 里，不多文件，没写的跟以前一样。想通了、先放下、封存了的不提。只把当时留的那句递出来，提不提她自己定。
+- 做法和认词的代码来自[栖-自传体记忆系统](https://github.com/zyssnhai/qi-autobiographical-memory)（MIT），谢谢 [@zyssnhai](https://github.com/zyssnhai)。
+
 ### Added — 隔着几层的依据改了，也看得出来
 
 - **依据的依据改了，后头的判断也会提示。**以前「依据后来有更新」只看直接引用的那一层。比如旧谱记错了年份，引用旧谱的那条有提示，再引用那条写下的计划就什么都不说。现在计划那条也会写「旧谱（隔着哪一条引用到的）在这条写下之后又添了 1 条后记」。`memory_search`、`memory_read`、命令行 `read`、`renderTwoPart` 和 `renderBook` 都有。

@@ -135,7 +135,7 @@ export function checkArgShape(argv, known, program) {
 
 /** 记忆 CLI 每个命令认得的开关。加开关要同时改这里和帮助文字，tests/entry-input.test.mjs 会核。 */
 export const CLI_FLAGS = Object.freeze({
-  write: ['text', 'scene', 'feeling', 'thought', 'unfinished', 'quote', 'source', 'weight', 'kind', 'refs'],
+  write: ['text', 'scene', 'feeling', 'thought', 'unfinished', 'remind-on', 'remind-when', 'quote', 'source', 'weight', 'kind', 'refs'],
   'memory-layers': ['layer', 'limit', 'as-of'],
   'recall-dual': ['port', 'model', 'query', 'embed-port', 'embed-model', 'layer', 'context', 'as-of'],
   'recall-local': ['port', 'model', 'query', 'review', 'context', 'limit', 'as-of'],

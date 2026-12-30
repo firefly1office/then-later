@@ -32,6 +32,7 @@ import { createActiveMemory } from '../lib/active-memory.js'
 import { layers } from '../lib/memory-layers.js'
 import { recordInScope } from '../lib/scope-key.js'
 import * as waking from '../lib/waking.js'
+import { remindDay, remindedBy, remindLine, remindWords } from '../lib/remind.js'
 import * as chapterEvents from '../lib/chapter-events.js'
 import * as recapLib from '../lib/recap.js'
 import * as book from '../lib/book.js'
@@ -42,7 +43,7 @@ import { parseAsOf, localDay } from '../lib/as-of.js'
 import { cliLang, cliMessage } from '../lib/cli-language.js'
 import { inputError, writeFailure } from '../lib/write-receipt.js'
 import { happenedOn, inOrder, latestWith, peopleOf, similarPeople } from '../lib/with-person.js'
-import { jsonText } from '../lib/stored-lines.js'
+import { jsonText, oneLine } from '../lib/stored-lines.js'
 import { BASIS_LIMITS } from '../lib/direct-basis.js'
 import { refsUpdatedOf } from '../lib/refs-updated.js'
 import { parseTime } from '../lib/instant.js'
@@ -234,6 +235,12 @@ export function meaningNote() {
   return '，memory_search 只按字面找（' + problem + '）'
 }
 
+// 找东西时碰到了她留的词，附上那一件。翻回那天的不附：那是在看从前。哪个会话的能看，照 memory_search 那套严的
+function reminderIn(cfg, query, asOf) {
+  const left = asOf ? undefined : remindedBy(exp.loadAll(cfg.mem).filter(searchAllows(Boolean(cfg.owner))), String(query || ''))[0]
+  return left ? { reminder: { id: left.row.id, text: oneLine(remindLine(left, cfg.lang === 'en' ? 'en' : 'zh')) } } : {}
+}
+
 function searchTool(cfg) {
   const M = cfg.mem
   const say = sayIn(cfg.lang)
@@ -268,14 +275,14 @@ function searchTool(cfg) {
       const asOf = a.asOf === undefined || a.asOf === null || a.asOf === '' ? null : a.asOf
       const lang = normalizeLang(cfg.lang, 'zh')
       const who = whoOf(a)
-      const answer = (found) => ({ ...reply(found), ...(who !== undefined && found.status === 'none' ? { note: READ_WITH_NOTE[lang] } : {}) })
+      const answer = (found) => ({ ...reply(found), ...reminderIn(cfg, a.query, asOf), ...(who !== undefined && found.status === 'none' ? { note: READ_WITH_NOTE[lang] } : {}) })
       const options = { allows, limit: a.limit, maxChars: a.maxChars ?? SEARCH_MAX_CHARS.default[lang], asOf, lang, ...(who === undefined ? {} : { personId: who }) }
       if (extensions && a.basisChars !== undefined) {
         if (!Number.isSafeInteger(a.basisChars) || a.basisChars + options.maxChars > SEARCH_MAX_CHARS.max) throw invalid()
         options.basisChars = a.basisChars
       }
       // 接了算向量的服务要等它，回的是 Promise；没接的照旧当场就回
-      if (byMeaning) return byMeaning(a.query, options, signal).then(answer, fail)
+      if (byMeaning) return byMeaning(a.query, options, signal).then(answer).catch(fail)
       try { return answer(searchMemory(M, a.query, options)) } catch (e) { return fail(e) }
     }
   }
@@ -351,7 +358,7 @@ export function buildTools(cfg) {
           text: exp.renderTwoPart(withMention(r), { lang: cfg.lang, excerpt: a.excerptChars === undefined ? undefined : { query: a.query || '', maxChars: a.excerptChars } })
         })
         // matched 只数交回来的 items 里对得上的。没写找什么、只要零条，都没在比
-        return { ok: true, ...(a.asOf ? { asOf: a.asOf } : {}), ...(everyone && query.trim() ? { matched: found.length } : {}), items: items.map(card),
+        return { ok: true, ...(a.asOf ? { asOf: a.asOf } : {}), ...(everyone && query.trim() ? { matched: found.length } : {}), items: items.map(card), ...reminderIn(cfg, query, a.asOf),
           ...(lastMention ? { lastMention: card(lastMention) } : {}), ...(notes.length ? { note: notes.join(lang === 'en' ? ' ' : '') } : {}),
           // 候选为空时不再附「这些记录字面相关」那句说明
           ...(related ? { candidates, ...(candidates.length ? { candidateNote: cfg.lang === 'en'
@@ -375,6 +382,7 @@ export function buildTools(cfg) {
             id: r.id, day: r.day, ...(who !== undefined && happenedOn(r) ? { happened: happenedOn(r) } : {}), weight: r.weight, text: r.then.text, thought: r.then.thought,
             feeling: r.then.feeling || [], feelingNow: feelingNow(r),
             unfinished: r.then.unfinished || '', unfinishedState: r.unfinishedState || null,
+            ...(remindDay(r) ? { remindOn: remindDay(r) } : {}), ...(remindWords(r).length ? { remindWhen: remindWords(r) } : {}),
             later: (r.later || []).map((x) => x.thought),
             laterDays: (r.later || []).map(x => x.day || localDay(x.at) || null), refs: r.then.refs || [],
             ...(refsUpdatedOf(r).length ? { refsUpdated: refsUpdatedOf(r) } : {}),
@@ -439,6 +447,8 @@ export function buildTools(cfg) {
         text: str(say('做了什么、读了什么、想了什么，最多 2000 字', 'What was done, read or thought, up to 2000 characters')),
         who: strs(say('跟谁，写名字，同一个人每次写成一样的；几个人都在场就都写上。以后再碰见，才翻得出跟对方的上几回。没有别人就不填', 'Optional: who it was with. Use the same name for the same person every time, and list everyone who was there. This is how you find your last times with them when you meet again')), scene: str(say('当时的场景，可不填', 'Optional: the scene at the time')), thought: str(say('当时的想法，可不填', 'Optional: the thought at the time')),
         feeling: strs(say('当时的感觉词，建议 1–3 个，最多 8 个', 'Feelings at the time, ideally 1–3 words, up to 8')), unfinished: str(say('还没弄完的事，可不填', 'Optional: something not finished yet')),
+        remindOn: str(say('可选：哪天想起没弄完的这件，YYYY-MM-DD，要连 unfinished 一起写。到那天醒来时会看到。改日子就把这件结掉、另写一件', 'Optional: the day to come back to the unfinished thing, YYYY-MM-DD, together with unfinished. You will see it when you wake up that day. To change the day, mark this one done and write another')),
+        remindWhen: strs(say('可选：碰到哪几个词想起没弄完的这件，最多 3 个，写具体的，要连 unfinished 一起写。以后拿来找的话里有这个词，就会附上这件', 'Optional: up to 3 specific words that should bring the unfinished thing back, together with unfinished. When a later search contains one of them, this comes with the result')),
         quote: { type: 'object', properties: { text: str(say('原文', 'The original text')), source: str(say('出处', 'Where it comes from')) }, required: ['text'], additionalProperties: false, description: say('当时读到的原文锚，可不填', 'Optional: the passage read at the time') },
         weight: { type: 'string', enum: ['important', 'normal', 'minor'] }, kind: str(say('读书 / 发呆 / 写东西 / 想事 / 回想 / 其它', 'reading / daydreaming / writing / thinking / look-back; leave it out for anything else')),
         refs: strs(say('这段是从哪几段经历想到的（id），可不填。对方改了主意，就填原来那件的，改成了什么写在最前面：以后想起原来那件，卡片上常会带出这条的开头', 'Optional: ids of the experiences this one grew out of. If someone changed their mind, give the id of the earlier entry and start with what changed: when the earlier entry comes up, its card will often show the opening words of this one')),
@@ -453,7 +463,7 @@ export function buildTools(cfg) {
         // 写成一句话的，以后按名字翻不到
         if (who.some((one) => one.length > 100)) throw inputError('who takes names, up to 100 characters each（who 写名字，每个最多 100 字）')
         const input = {
-          text: need(a.text, 'text'), scene: a.scene || '', thought: a.thought || '', feeling: a.feeling, unfinished: a.unfinished || '',
+          text: need(a.text, 'text'), scene: a.scene || '', thought: a.thought || '', feeling: a.feeling, unfinished: a.unfinished || '', remindOn: a.remindOn, remindWhen: a.remindWhen,
           quote: a.quote && a.quote.text ? { text: String(a.quote.text), source: String(a.quote.source || '') } : null,
           weight: a.weight || 'normal', kind: a.kind || '其它', refs: Array.isArray(a.refs) ? a.refs.slice() : list(a.refs),
           ...(who.length ? { state: { personId: who.length > 1 ? who : who[0] } } : {})

@@ -14,12 +14,15 @@
 //   8. guard 只能否决
 //   9. （可选，默认关）线索表旁路：传了 cueTable 就先查线索，一个都对不上就不跑全库检索；
 //      覆盖率过门槛时在 block 前面插一行迟疑提醒，并用 cueGate 做频控（同标题连贴 ≤3 次、间隔 ≥2 轮）
-import { recall, renderTwoPart, markRecalled } from './self-experience.js'
+//  10. 她记的时候写过「碰到这个词想起」（remindWhen），这句里碰到了，就先递那一件；还是一轮一块，24 小时内不重复
+import { loadAll, recall, renderTwoPart, markRecalled } from './self-experience.js'
+import { remindedBy, remindLine } from './remind.js'
 import { CUE_HINT_COVER, cueHintLine, CUE_SHORT_UNITS, cueHintFor, lookupCues } from './cue-table.js'
 import { isPrivateKey } from './waking.js'
 import { openView, sealedSwitch } from './visibility.js'
 import { withConsistentRead } from './consistent-read.js'
 import { assertSealStorage } from './seal-storage.js'
+import { joinLines } from './stored-lines.js'
 
 const DAY = 24 * 3600 * 1000
 
@@ -74,14 +77,18 @@ export function surface(memDir, { chatKey = '', text = '', seen = {}, history, e
     return planSurface(memDir, { text, seen, history, now, mode, cueTable, cueGate, turn, cueHint, cuePrefilter, cueMinCover })
   })
   if (!planned.hit) return planned.result
-  const { hit, cue, decided } = planned
+  const { hit, cue, decided, left } = planned
   if (decided && decided.hint && cueGate) cueGate.note(decided.key, turn)
-  return present(memDir, { hit, cue, decided, text, seen, now, excerptChars, lang })
+  return present(memDir, { hit, cue, decided, left, text, seen, now, excerptChars, lang })
 }
 
 // 线索 / 召回 / 去重这一段：只读、无副作用，在一致读里可以整段重算
 function planSurface(memDir, { text, seen, history, now, mode, cueTable, cueGate, turn, cueHint, cuePrefilter, cueMinCover }) {
   if (!String(text || '').trim()) return { result: { block: '', reason: 'no-hit' } }
+
+  const shownLately = (id) => { const last = Number(seen[id] || 0); return Boolean(last) && now - last < DAY }
+  const left = remindedBy(loadAll(memDir), text).find(({ row }) => !shownLately(row.id) && !(history && alreadyInHistory(row.then.text, history)))
+  if (left) return { hit: left.row, cue: null, decided: null, left }
 
   // 线索表旁路（可选，默认不跳过）：一个线索都对不上、而且这条消息够短，才不跑全库检索。
   // 跳过判断错了的代价是"这次没递"——和 no-hit 同一个结果，不会递错东西；但会漏（数字见文档）。
@@ -109,8 +116,7 @@ function planSurface(memDir, { text, seen, history, now, mode, cueTable, cueGate
     return { result: { block: '', reason: 'in-history', ...(cue ? { cue: cueInfo(cue) } : {}) } }
   }
 
-  const last = Number(seen[hit.id] || 0)
-  if (last && now - last < DAY) return { result: { block: '', reason: 'recently-shown', ...(cue ? { cue: cueInfo(cue) } : {}) } }
+  if (shownLately(hit.id)) return { result: { block: '', reason: 'recently-shown', ...(cue ? { cue: cueInfo(cue) } : {}) } }
 
   // 迟疑提醒：覆盖率达到门槛才加这一行，且受频控约束（同标题连贴 ≤3 次、间隔 ≥2 轮）。
   // 这一行不改注入了什么，只让她把"不确定"说出来。这里只判断（gate.allow 只读），记次数在核验通过之后。
@@ -118,12 +124,13 @@ function planSurface(memDir, { text, seen, history, now, mode, cueTable, cueGate
   return { hit, cue: cue ? cueInfo(cue, decided) : null, decided }
 }
 
-function present(memDir, { hit, cue, decided, text, seen, now, excerptChars, lang }) {
+function present(memDir, { hit, cue, decided, left, text, seen, now, excerptChars, lang }) {
   let confirmed = false
   return {
-    block: (decided && decided.hint ? cueHintLine({ lang }) + '\n' : '') + renderTwoPart(hit, { lang, ...(excerptChars === undefined ? {} : { excerpt: { query: text, maxChars: excerptChars } }) }),
+    block: (left ? joinLines([remindLine(left, lang)]) + '\n' : '') + (decided && decided.hint ? cueHintLine({ lang }) + '\n' : '') + renderTwoPart(hit, { lang, ...(excerptChars === undefined ? {} : { excerpt: { query: text, maxChars: excerptChars } }) }),
     id: hit.id,
     reason: 'ok',
+    ...(left ? { remind: left.word } : {}),
     ...(cue ? { cue } : {}),
     confirm() {
       // 同一次展示只记一次：宿主重试或重复确认不会把想起次数加成 2。

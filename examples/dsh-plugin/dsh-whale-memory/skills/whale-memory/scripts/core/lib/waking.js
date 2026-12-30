@@ -11,6 +11,7 @@ import { assertSealReadable } from './visibility.js'
 import { isPrivateScope } from './scope-key.js'
 import { withConsistentRead } from './consistent-read.js'
 import { joinLines } from './stored-lines.js'
+import { REMIND_LIMITS, remindDay, sortByDay, stillOpen } from './remind.js'
 
 function readJsonl(file) {
   try {
@@ -38,8 +39,8 @@ export function isPrivateKey(chatKey) {
 // 醒来块里可能有昨天私下的话，默认不该流到群里
 // 醒来块的文字：zh（默认，原样不变）/ en
 const WAKE = {
-  zh: { head: (d) => '【醒来】今天是 ' + d + '。', yesterday: '昨天你自己的时候：', none: '昨天你没有留下自己的记录。', note: '昨天睡前你给今天留了一句：', unfinished: '- 你还没弄完：', more: (n) => '- 没弄完的还有 ' + n + ' 件，这里没列出。', tail: '（这些是记录，不是别人告诉你的。要不要接着想，你自己定。）' },
-  en: { head: (d) => '[Waking up] Today is ' + d + '.', yesterday: 'Yesterday, in your own time:', none: 'You left no record of your own yesterday.', note: 'Before sleeping you left a line for today: ', unfinished: '- Still unfinished: ', more: (n) => '- ' + n + ' more unfinished, not listed here.', tail: '(These are your own records, not something someone told you. Whether to keep thinking about them is up to you.)' }
+  zh: { head: (d) => '【醒来】今天是 ' + d + '。', yesterday: '昨天你自己的时候：', none: '昨天你没有留下自己的记录。', note: '昨天睡前你给今天留了一句：', due: (d) => '- 你留着 ' + d + ' 想起的：', unfinished: '- 你还没弄完：', more: (n) => '- 没弄完的还有 ' + n + ' 件，这里没列出。', tail: '（这些是记录，不是别人告诉你的。要不要接着想，你自己定。）' },
+  en: { head: (d) => '[Waking up] Today is ' + d + '.', yesterday: 'Yesterday, in your own time:', none: 'You left no record of your own yesterday.', note: 'Before sleeping you left a line for today: ', due: (d) => '- You left this to come back to on ' + d + ': ', unfinished: '- Still unfinished: ', more: (n) => '- ' + n + ' more unfinished, not listed here.', tail: '(These are your own records, not something someone told you. Whether to keep thinking about them is up to you.)' }
 }
 
 // 没弄完的摆哪几件：不到三件都摆；三件以上，最新的那件天天在，另一格从更早的里头按日期一天换一件。
@@ -82,10 +83,8 @@ export function buildWakingBlock(dataDir, chatKey, { now = new Date(), allowGrou
         day: r.day,
         wrote: r.day || localDay(r.at),
         text: r.then.text,
-        unfinished: r.then.unfinished,
-        weight: r.weight,
-        later: r.later || [],
-        state: r.unfinishedState || null
+        then: r.then,
+        unfinishedState: r.unfinishedState || null
       })).filter((r) => r.text)
       const y = dayStr(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))
       const yRows = rows.filter((r) => r.day === y)
@@ -100,10 +99,15 @@ export function buildWakingBlock(dataDir, chatKey, { now = new Date(), allowGrou
         lines.push(W.none)
       }
       if (lastNote && lastNote.text) lines.push(W.note + clipText(String(lastNote.text), 120))
-      const unfinished = rows.filter((r) => r.unfinished && !(r.state && (r.state.choice === 'done' || r.state.choice === 'shelved')))
-      const shown = turnUnfinished(unfinished, now)
-      for (const r of shown) lines.push(W.unfinished + clipText(String(r.unfinished), 50) + writtenOn(r.wrote, lang))
-      if (unfinished.length > shown.length) lines.push(W.more(unfinished.length - shown.length))
+      // 写了日子的：没到先不摆，到了排在前头，多出来的跟没到的一起算进「还有几件」
+      const unfinished = rows.filter(stillOpen)
+      const { due, usual } = sortByDay(unfinished, now)
+      const dueNow = due.slice(0, REMIND_LIMITS.due)
+      for (const r of dueNow) lines.push(W.due(remindDay(r)) + clipText(String(r.then.unfinished), 120) + writtenOn(r.wrote, lang))
+      const shown = turnUnfinished(usual, now)
+      for (const r of shown) lines.push(W.unfinished + clipText(String(r.then.unfinished), 50) + writtenOn(r.wrote, lang))
+      const left = unfinished.length - dueNow.length - shown.length
+      if (left > 0) lines.push(W.more(left))
       lines.push(W.tail)
       return joinLines(lines)
     })

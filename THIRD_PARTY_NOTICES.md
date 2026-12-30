@@ -108,6 +108,36 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+### 栖-自传体记忆系统（qi-autobiographical-memory）
+
+来源为 [zyssnhai/qi-autobiographical-memory](https://github.com/zyssnhai/qi-autobiographical-memory/tree/d23c9a7) 的 `src/autobiography/reconsider.mjs`，许可证为 MIT。
+
+`packages/core/lib/remind.js` 取了它认词的几段：统一写法、常用词表里的中文词、按词界找词。哪天想起、碰到词想起的做法参考 `src/memory-prospective.js`，那部分是自己写的：过了七天它不再提，这里放回没弄完的那堆。那个仓库里另有三个文件带非商业条款，没有取。
+
+```
+MIT License
+
+Copyright (c) 2026 Derpyu520 and qq-bridge / QSH contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## 只参考公开算法说明，没有取代码
 
 ### Snowball English（Porter2）

@@ -33,6 +33,8 @@ export function surface(memDir: string, options: {
   id?: string
   reason: string
   confirm?: () => boolean
+  /** 这件是因为碰到她留的哪个词递的（记的时候写了 remindWhen 才会有） */
+  remind?: string
   /** 线索表查出来的结果（只在传了 cueTable 时出现） */
   cue?: { cover: number; bestId: string; hint: boolean; hintReason: string; hintKey: string }
 }
