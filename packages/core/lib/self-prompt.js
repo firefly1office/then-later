@@ -4,7 +4,8 @@ import { clipText } from './text-boundary.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { appendLine } from './append-line.js'
+import { appendLog, syncLog } from './append-line.js'
+import { readLogText } from './jsonl-stream.js'
 import { withFileLock, writeFileAtomic } from './file-lock.js'
 
 const DIR = 'prompt-overlay'
@@ -35,38 +36,100 @@ export function load(dataDir) {
   } catch { return '' }
 }
 
+// 写入时只有文件确实不存在才能按空处理，读不全不能据此补记。
+function readOptional(file) {
+  try { return readLogText(file, true) } catch (error) {
+    if (error.code === 'ENOENT') return null
+    throw error
+  }
+}
+
+const STAMP = /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}(?:-\d+)?$/
+const saved = row => ({ ok: true, version: row.snapshot, chars: row.chars, hash: row.hash })
+
+// 旧版没有待写记录。只认未登记、内容与当前完全相同且唯一的快照，不猜原来的保存原因。
+function repairLegacy(d, log, current, rows) {
+  if (!current || rows.at(-1)?.hash === sha1(current)) return
+  const known = new Set(rows.map(r => r.snapshot))
+  const versions = path.join(d, VERSIONS)
+  const matches = fs.readdirSync(versions, { withFileTypes: true }).filter(entry => {
+    const stamp = entry.name.slice(0, -3)
+    return entry.isFile() && entry.name.endsWith('.md') && STAMP.test(stamp) && !known.has(stamp)
+      && readOptional(path.join(versions, entry.name)) === current
+  })
+  if (matches.length !== 1) return
+  const snapshot = matches[0].name.slice(0, -3)
+  const row = { at: new Date().toISOString(), chars: current.length, hash: sha1(current), reason: '', snapshot }
+  appendLog(log, JSON.stringify(row) + '\n')
+  return saved(row)
+}
+
+// 待写记录只存历史元数据。生效后哪怕写历史、同步或清理失败，也能认出同一个版本。
+function finishPending(d, pending, log, current, rows) {
+  const raw = readOptional(pending)
+  if (raw === null) return repairLegacy(d, log, current, rows)
+  const { row, previous } = JSON.parse(raw)
+  if (!STAMP.test(row.snapshot)) throw Error('Invalid snapshot')
+  const file = path.join(d, VERSIONS, row.snapshot + '.md')
+  const snapshot = readOptional(file)
+  const known = rows.find(r => r.snapshot === row.snapshot)
+  if (!known && sha1(current) === previous) {
+    // 在生效前中断。只清理本次未登记且内容核得上的快照。
+    if (snapshot !== null) {
+      if (sha1(snapshot) !== row.hash) throw Error('Snapshot changed')
+      fs.unlinkSync(file)
+    }
+    fs.unlinkSync(pending)
+    return
+  }
+  if (snapshot !== current || sha1(current) !== row.hash || current.length !== row.chars ||
+      (known && (known !== rows.at(-1) || known.hash !== row.hash))) throw Error('Prompt version mismatch')
+  if (known) syncLog(log)
+  else appendLog(log, JSON.stringify(row) + '\n')
+  fs.unlinkSync(pending)
+  return saved(row)
+}
+
 export function save(dataDir, text, reason = '', opts = {}) {
   const body = clean(text)
   if (!body) return { ok: false, error: 'Empty, nothing written.（空的，不写。）' }
   if (body.length > MAX_CHARS) return { ok: false, error: 'Too long (' + body.length + '/' + MAX_CHARS + ' chars); shorten it and try again.（太长了（' + body.length + '/' + MAX_CHARS + ' 字），删一些再试。）' }
 
-  const current = load(dataDir)
-  if (current === body) return { ok: true, noop: true, reason: opts.lang === 'en' ? 'Same as the current version; nothing was written.' : '和当前版本一样，没有写入。' }
-
   const d = base(dataDir)
   try {
     return withFileLock(path.join(d, '.lock'), () => {
-      const baseStamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 23)
+      const pending = path.join(d, '.pending.json')
+      const log = path.join(d, 'history.jsonl')
+      const current = clean(readOptional(path.join(d, ACTIVE)))
+      const rows = (readOptional(log) || '').split('\n').filter(l => l.trim()).map(JSON.parse)
+      const repaired = finishPending(d, pending, log, current, rows)
+      if (current === body) return repaired || { ok: true, noop: true, reason: opts.lang === 'en' ? 'Same as the current version; nothing was written.' : '和当前版本一样，没有写入。' }
+
+      const at = new Date().toISOString()
+      const baseStamp = at.replace(/[:.]/g, '-').slice(0, 23)
       let stamp = baseStamp
       let n = 1
       while (fs.existsSync(path.join(d, VERSIONS, stamp + '.md'))) {
         stamp = baseStamp + '-' + n
         n += 1
       }
-      writeFileAtomic(path.join(d, VERSIONS, stamp + '.md'), body)
-      writeFileAtomic(path.join(d, ACTIVE), body)
-      appendLine(path.join(d, 'history.jsonl'), {
-        at: new Date().toISOString(),
-        chars: body.length,
-        hash: sha1(body),
-        reason: clipText(String(reason || ''), 200),
-        snapshot: stamp
-      })
-      return { ok: true, version: stamp, chars: body.length, hash: sha1(body) }
+      const row = { at, chars: body.length, hash: sha1(body), reason: clipText(String(reason || ''), 200), snapshot: stamp }
+      writeFileAtomic(pending, JSON.stringify({ row, previous: sha1(current) }))
+      try {
+        writeFileAtomic(path.join(d, VERSIONS, stamp + '.md'), body)
+        writeFileAtomic(path.join(d, ACTIVE), body)
+      } catch (error) {
+        finishPending(d, pending, log, clean(readOptional(path.join(d, ACTIVE))), rows)
+        throw error
+      }
+      appendLog(log, JSON.stringify(row) + '\n')
+      fs.unlinkSync(pending)
+      return saved(row)
     }, opts)
   } catch (error) {
     if (error.code === 'LOCK_TIMEOUT') return { ok: false, error: error.message }
-    return { ok: false, error: 'Cannot save prompt version.（提示词版本写入失败。）' }
+    if (error.appendRestored === false) return { ok: false, error: error.message }
+    return { ok: false, error: 'Check the active prompt and history.jsonl before saving again.（提示词保存未完成，请核对生效内容和 history.jsonl 后再存。）' }
   }
 }
 

@@ -347,3 +347,67 @@ test('设置存上了、那件经历没写进去：返回里照实说，不抛�
   assert.equal('experienceNotWritten' in again, false)
   assert.doesNotMatch(fs.readFileSync(path.join(memDir(dataDir), 'self-settings.json'), 'utf8') + fs.readFileSync(records, 'utf8'), /experienceNotWritten/)
 })
+
+for (const same of [true, false]) test('提示词重试先补生效版本的历史，同文=' + same, t => {
+  const data = tmp(t)
+  assert.ok(prompt.save(data, '甲').ok)
+  const dir = path.join(memDir(data), 'prompt-overlay')
+  const history = path.join(dir, 'history.jsonl')
+  const snapshots = () => fs.readdirSync(path.join(dir, 'versions'))
+  const open = fs.openSync
+  const fault = t.mock.method(fs, 'openSync', (file, flags, ...args) => {
+    if (file === history && String(flags).includes('a')) throw Error('full')
+    return open(file, flags, ...args)
+  })
+  assert.equal(prompt.save(data, '乙', '首次原因').ok, false)
+  assert.equal(prompt.load(data), '乙')
+  assert.equal(prompt.history(data).length, 1)
+  assert.equal(prompt.save(data, '乙').ok, false)
+  assert.equal(snapshots().length, 2)
+  fault.mock.restore()
+  const text = same ? '乙' : '丙'
+  assert.ok(prompt.save(data, text).ok)
+  assert.ok(prompt.save(data, text).noop)
+  assert.equal(prompt.load(data), text)
+  const rows = fs.readFileSync(history, 'utf8').trim().split('\n').map(JSON.parse)
+  assert.equal(rows.length, same ? 2 : 3)
+  assert.equal(rows[1].reason, '首次原因')
+  assert.deepEqual(snapshots().sort(), rows.map(r => r.snapshot + '.md').sort())
+  assert.ok(prompt.verify(data).ok)
+})
+
+test('提示词重试生效文件改名失败，快照不堆积', t => {
+  const data = tmp(t)
+  assert.ok(prompt.save(data, '甲').ok)
+  const dir = path.join(memDir(data), 'prompt-overlay')
+  const rename = fs.renameSync
+  const fault = t.mock.method(fs, 'renameSync', (from, to) => {
+    if (to === path.join(dir, 'prompt-overlay.md')) throw Error('full')
+    return rename(from, to)
+  })
+  for (let i = 0; i < 3; i++) assert.equal(prompt.save(data, '乙').ok, false)
+  assert.equal(fs.readdirSync(path.join(dir, 'versions')).length, 1)
+  assert.equal(prompt.load(data), '甲')
+  fault.mock.restore()
+  assert.ok(prompt.save(data, '乙').ok)
+  assert.equal(fs.readdirSync(path.join(dir, 'versions')).length, 2)
+  assert.equal(prompt.history(data).length, 2)
+  assert.equal(prompt.load(data), '乙')
+  assert.ok(prompt.verify(data).ok)
+})
+
+test('提示词重试能认出旧版遗留的唯一无历史快照', t => {
+  const data = tmp(t)
+  prompt.save(data, '甲')
+  const dir = path.join(memDir(data), 'prompt-overlay')
+  const version = '2026-12-29T03-01-00-000'
+  fs.writeFileSync(path.join(dir, 'versions', version + '.md'), '乙')
+  fs.writeFileSync(path.join(dir, 'prompt-overlay.md'), '乙')
+  assert.equal(prompt.verify(data).ok, false)
+  assert.equal(prompt.save(data, '乙').version, version)
+  assert.ok(prompt.save(data, '乙').noop)
+  assert.equal(fs.readdirSync(path.join(dir, 'versions')).length, 2)
+  assert.equal(prompt.history(data).length, 2)
+  assert.equal(prompt.load(data), '乙')
+  assert.ok(prompt.verify(data).ok)
+})

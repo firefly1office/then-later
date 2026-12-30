@@ -8,6 +8,7 @@ export interface PromptHistoryEntry {
 
 export function load(dataDir: string): string
 
+/** 保存前先补齐已生效版本的历史。补记成功返回该版本，未写入时才返回 noop。 */
 export function save(dataDir: string, text: string, reason?: string, opts?: { timeoutMs?: number; lang?: 'zh' | 'en' }): {
   ok: boolean
   noop?: boolean
