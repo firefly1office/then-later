@@ -317,7 +317,7 @@ export function buildTools(cfg) {
         candidates: { type: 'boolean', description: say('附上字面相关、尚待查证的记录', 'Also return records that only share wording and still need checking') }, excerptChars: { type: 'integer', minimum: 80, maximum: Number.MAX_SAFE_INTEGER, description: say('每段原文的节选字数', 'Characters to excerpt from each original') }, limit: atMost(say('最多几条，默认 3，超过 50 按 50 算', 'At most how many, default 3. Anything over 50 counts as 50')),
         mode: { type: 'string', enum: ['strict', 'loose'], description: say('字面检索的门槛，默认 strict', 'Threshold for literal search, default strict') },
         ranker: { type: 'string', enum: ['literal', 'hybrid', 'verified', 'related'], description: say('related 按主动搜索的顺序找，空查询或头一件不够像就不交。可选 verified 实验模式，用原文核对额外候选。hybrid 和 verified 遇空查询返回空。', 'related uses search ranking and returns nothing for an empty query or a weak first match. verified is experimental and checks extra candidates against the originals. hybrid and verified return nothing for an empty query.') },
-        context: str(say('可选，同一会话上一轮的话题。只配合 hybrid（默认）或 verified。', 'Optional: the previous topic. Use with hybrid (default) or verified.')), asOf: ASOF
+        context: str(say('可选，同一会话上一轮的话题。只配合 hybrid（默认）、verified 或 related。', 'Optional: the previous topic. Use with hybrid (default), verified or related.')), asOf: ASOF
       }),
       run: (a) => {
         if (a.excerptChars !== undefined && (!Number.isSafeInteger(a.excerptChars) || a.excerptChars < 80)) throw new Error('excerptChars must be an integer >= 80')
@@ -328,7 +328,7 @@ export function buildTools(cfg) {
         const ranker = a.ranker ?? (a.context ? 'hybrid' : 'literal')
         if (!['literal', 'hybrid', 'verified', 'related'].includes(ranker)) throw new Error('ranker must be literal, hybrid, verified or related')
         if (a.context !== undefined && typeof a.context !== 'string') throw new Error('context must be a string')
-        if (a.context && ranker === 'literal') throw inputError('context requires hybrid or verified（传 context 时请用 hybrid 或 verified）')
+        if (a.context && ranker === 'literal') throw inputError('context requires hybrid, verified or related（传 context 时请用 hybrid、verified 或 related）')
         if (a.candidates !== undefined && typeof a.candidates !== 'boolean') throw new Error('candidates must be a boolean')
         const query = String(a.query || '')
         const who = whoOf(a)
