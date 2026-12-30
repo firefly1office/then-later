@@ -3,21 +3,25 @@
 //
 // 做法来自「栖-自传体记忆系统」（MIT，见 THIRD_PARTY_NOTICES.md）。fold、COMMON 里的中文、part、contains
 // 取自它的 src/autobiography/reconsider.mjs，其余是照着做法自己写的。
+import fs from 'node:fs'
+import path from 'node:path'
 import { inputError } from './write-receipt.js'
 import { dayOf, writtenOn } from './as-of.js'
 import { GRAM_STOP, skipEnglishRankingToken } from './search-tokens.js'
 
-export const REMIND_LIMITS = Object.freeze({ words: 3, minChars: 2, maxChars: 20, days: 7, due: 3 })
+export const REMIND_LIMITS = Object.freeze({ words: 3, minChars: 2, maxChars: 20, days: 7, due: 3, freshHours: 6 })
 
-const fold = (s) => s.normalize('NFKC').toLowerCase().normalize('NFC')
-const WORD = /^[\p{L}\p{N}][\p{L}\p{N}\p{M} _-]*$/u
+// 名字中间的点、撇号有好几种写法，当成一样的
+const fold = (s) => s.normalize('NFKC').toLowerCase().normalize('NFC').replace(/[・•‧∙]/g, '·').replace(/[’‘ʼ]/g, "'")
+const WORD = /^[\p{L}\p{N}][\p{L}\p{N}\p{M} _·'.&+#-]*$/u
 
 // 天天都会说到的词，留了等于每句话都想起
 const COMMON = new Set([...GRAM_STOP,
   '刚才', '为什么', '哪里', '你们', '一下', '好的', '嗯嗯', '哈哈', '谢谢', '早安', '晚安', '感觉', '喜欢', '开心', '说话', '聊天'])
 
-// 中文不靠空格分词，按子串找；别的文字要整个词对上，免得 art 碰上 start
-const part = (c) => c && !/\p{Script=Han}/u.test(c) && /[\p{L}\p{M}\p{N}_]/u.test(c)
+// 中文、日文、泰文不靠空格分词，韩文后面直接跟助词，按字找；别的文字要整个词对上，免得 art 碰上 start
+const RUN_ON = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u
+const part = (c) => c && !RUN_ON.test(c) && /[\p{L}\p{M}\p{N}_]/u.test(c)
 function contains(text, key) {
   const first = part(String.fromCodePoint(key.codePointAt(0)))
   const last = part([...key].at(-1))
@@ -41,7 +45,7 @@ const usable = (word) => {
   const w = fold(word.trim())
   const size = [...w].length
   return size >= REMIND_LIMITS.minChars && size <= REMIND_LIMITS.maxChars && WORD.test(w) &&
-    !COMMON.has(w) && !w.split(/[ _-]+/).every((one) => !one || skipEnglishRankingToken(one))
+    !COMMON.has(w) && !w.replace(/'(?:s|t|re|ve|ll|d|m)$/, '').split(/[ _-]+/).every((one) => !one || skipEnglishRankingToken(one))
 }
 
 /** 写入时核一遍，交回要放进 then.state 的那几个键。写错了当场说：悄悄存下，就成了到时候不响。 */
@@ -57,9 +61,20 @@ export function remindState({ remindOn, remindWhen, unfinished }, now) {
   if (on && on < today) throw inputError('remindOn is in the past: today is ' + today + '. Check the year.（remindOn 已经过去了，今天是 ' + today + '，看看年份写对没有。）')
   if (words.length > REMIND_LIMITS.words) throw inputError('remindWhen takes up to ' + REMIND_LIMITS.words + ' words.（remindWhen 最多写 ' + REMIND_LIMITS.words + ' 个词。）')
   const bad = words.find((one) => !usable(one))
-  if (bad !== undefined) throw inputError('remindWhen cannot use this word; pick a specific one of 2 to 20 characters, not an everyday word: ' + bad.slice(0, 40) +
-    '（remindWhen 用不了这个词，换个具体的：2 到 20 个字，别用天天都会说到的：' + bad.slice(0, 40) + '）')
+  if (bad !== undefined) throw inputError('remindWhen cannot use this word; pick a specific one of 2 to 20 characters, not an everyday word; the only marks it can hold are space _ - . · \' & + #: ' + bad.slice(0, 40) +
+    '（remindWhen 用不了这个词，换个具体的：2 到 20 个字，别用天天都会说到的，标点只收空格和 _ - . · \' & + #：' + bad.slice(0, 40) + '）')
   return { ...(on ? { remindOn: on } : {}), ...(words.length ? { remindWhen: words } : {}) }
+}
+
+/**
+ * 库里有没有写过这两栏。只看一眼文件里有没有这几个字，不解析：没写过的库，每句话不用为它多读一遍。
+ * SQLite 库也看这份：JSONL 每次都写。读不到当没有，真读的时候会照实报。
+ */
+export function hasReminders(dir) {
+  try {
+    const bytes = fs.readFileSync(path.join(dir, 'self-experience.jsonl'))
+    return bytes.includes('"remindOn"') || bytes.includes('"remindWhen"')
+  } catch { return false }
 }
 
 /** 还没弄完的：想通了、先放下的不算。 */
@@ -106,6 +121,9 @@ export function remindedBy(rows, text) {
   }
   return hits.reverse()
 }
+
+/** 刚写下的：多半还在这场聊天里，对方下一句又提到，用不着提醒。 */
+export const justWritten = (row, now) => now - Date.parse(row.at) < REMIND_LIMITS.freshHours * 3600000
 
 /** 递出来的那一句。只说当时留了什么、哪天写的。 */
 export const remindLine = ({ row, word }, lang) => (lang === 'en'

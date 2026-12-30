@@ -29,10 +29,10 @@ import { recallDetail } from '../lib/detail-recall.js'
 import { recallLocal } from '../lib/local-recall.js'
 import { localEmbedder, recallDual } from '../lib/dual-recall.js'
 import { createActiveMemory } from '../lib/active-memory.js'
-import { layers } from '../lib/memory-layers.js'
+import { layers, sourcedVisibleRows } from '../lib/memory-layers.js'
 import { recordInScope } from '../lib/scope-key.js'
 import * as waking from '../lib/waking.js'
-import { remindDay, remindedBy, remindLine, remindWords } from '../lib/remind.js'
+import { hasReminders, remindDay, remindedBy, remindLine, remindWords } from '../lib/remind.js'
 import * as chapterEvents from '../lib/chapter-events.js'
 import * as recapLib from '../lib/recap.js'
 import * as book from '../lib/book.js'
@@ -235,9 +235,11 @@ export function meaningNote() {
   return '，memory_search 只按字面找（' + problem + '）'
 }
 
-// 找东西时碰到了她留的词，附上那一件。翻回那天的不附：那是在看从前。哪个会话的能看，照 memory_search 那套严的
+// 找东西时碰到了她留的词，附上那一件。翻回那天的不附：那是在看从前。
+// 看得见哪些跟 memory_search 取行的是同一条：封存的、撤回的、引用了看不见的、别的会话的，都不附
 function reminderIn(cfg, query, asOf) {
-  const left = asOf ? undefined : remindedBy(exp.loadAll(cfg.mem).filter(searchAllows(Boolean(cfg.owner))), String(query || ''))[0]
+  if (asOf || !hasReminders(cfg.mem)) return {}
+  const left = remindedBy(sourcedVisibleRows(cfg.mem, { allows: searchAllows(Boolean(cfg.owner)) }), String(query || ''))[0]
   return left ? { reminder: { id: left.row.id, text: oneLine(remindLine(left, cfg.lang === 'en' ? 'en' : 'zh')) } } : {}
 }
 
@@ -447,7 +449,7 @@ export function buildTools(cfg) {
         text: str(say('做了什么、读了什么、想了什么，最多 2000 字', 'What was done, read or thought, up to 2000 characters')),
         who: strs(say('跟谁，写名字，同一个人每次写成一样的；几个人都在场就都写上。以后再碰见，才翻得出跟对方的上几回。没有别人就不填', 'Optional: who it was with. Use the same name for the same person every time, and list everyone who was there. This is how you find your last times with them when you meet again')), scene: str(say('当时的场景，可不填', 'Optional: the scene at the time')), thought: str(say('当时的想法，可不填', 'Optional: the thought at the time')),
         feeling: strs(say('当时的感觉词，建议 1–3 个，最多 8 个', 'Feelings at the time, ideally 1–3 words, up to 8')), unfinished: str(say('还没弄完的事，可不填', 'Optional: something not finished yet')),
-        remindOn: str(say('可选：哪天想起没弄完的这件，YYYY-MM-DD，要连 unfinished 一起写。到那天醒来时会看到。改日子就把这件结掉、另写一件', 'Optional: the day to come back to the unfinished thing, YYYY-MM-DD, together with unfinished. You will see it when you wake up that day. To change the day, mark this one done and write another')),
+        remindOn: str(say('可选：哪天想起没弄完的这件，YYYY-MM-DD，要连 unfinished 一起写。到那天醒来时会看到。改日子就把这件结掉、另写一件，写的时候带 confirm: true', 'Optional: the day to come back to the unfinished thing, YYYY-MM-DD, together with unfinished. You will see it when you wake up that day. To change the day, mark this one done and write another with confirm: true')),
         remindWhen: strs(say('可选：碰到哪几个词想起没弄完的这件，最多 3 个，写具体的，要连 unfinished 一起写。以后拿来找的话里有这个词，就会附上这件', 'Optional: up to 3 specific words that should bring the unfinished thing back, together with unfinished. When a later search contains one of them, this comes with the result')),
         quote: { type: 'object', properties: { text: str(say('原文', 'The original text')), source: str(say('出处', 'Where it comes from')) }, required: ['text'], additionalProperties: false, description: say('当时读到的原文锚，可不填', 'Optional: the passage read at the time') },
         weight: { type: 'string', enum: ['important', 'normal', 'minor'] }, kind: str(say('读书 / 发呆 / 写东西 / 想事 / 回想 / 其它', 'reading / daydreaming / writing / thinking / look-back; leave it out for anything else')),

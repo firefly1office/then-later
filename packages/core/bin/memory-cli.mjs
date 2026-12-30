@@ -16,6 +16,7 @@ import { layers, readLayers } from '../lib/memory-layers.js'
 import { localEmbedder, recallDual } from '../lib/dual-recall.js'
 import * as mem from '../lib/self-memory.js'
 import * as waking from '../lib/waking.js'
+import { remindDay, remindWords } from '../lib/remind.js'
 import * as prompt from '../lib/self-prompt.js'
 import * as settings from '../lib/self-settings.js'
 import * as laterEvents from '../lib/later-events.js'
@@ -584,6 +585,7 @@ else try {
         id: r.id, day: r.day, weight: r.weight, text: r.then.text, thought: r.then.thought,
         feeling: r.then.feeling || [], feelingNow: feelingNow(r),
         unfinished: r.then.unfinished || '', unfinishedState: r.unfinishedState || null,
+        ...(remindDay(r) ? { remindOn: remindDay(r) } : {}), ...(remindWords(r).length ? { remindWhen: remindWords(r) } : {}),
         later: (r.later || []).map((x) => x.thought),
         refs: r.then.refs || [], citedBy: (r.citedBy || []).map((x) => x.id),
         ...(refsUpdatedOf(r).length ? { refsUpdated: refsUpdatedOf(r) } : {}),

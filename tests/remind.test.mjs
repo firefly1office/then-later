@@ -9,7 +9,8 @@ import { safeRemove, tmpDir } from './_safety.mjs'
 import * as exp from '../packages/core/lib/self-experience.js'
 import { buildWakingBlock } from '../packages/core/lib/waking.js'
 import { surface } from '../packages/core/lib/injection.js'
-import { remindedBy, remindState } from '../packages/core/lib/remind.js'
+import { createActiveMemory } from '../packages/core/lib/active-memory.js'
+import { hasReminders, remindedBy, remindState } from '../packages/core/lib/remind.js'
 import { buildTools } from '../packages/core/bin/mcp.mjs'
 
 const CLI = fileURLToPath(new URL('../packages/core/bin/memory-cli.mjs', import.meta.url))
@@ -58,8 +59,8 @@ test('想通了、先放下、封存了的，到了日子、碰到词都不提�
 
 test('碰到词：中文按字找，别的文字要整个词对上', () => {
   const hit = (word, text) => remindedBy([row('exp_a', '问问', { remindWhen: [word] })], text).length === 1
-  for (const [word, text] of [['体检', '明天去体检了'], ['art', '看了Art展'], ['art', 'the ART.'], ['Tidal Lamp', 'my tidal lamp broke'], ['café', 'CAFE\u0301 见'], ['灯A', '买了灯A，好看'], ['ｂｏｏｋ', 'a book']]) assert.ok(hit(word, text), word + ' / ' + text)
-  for (const [word, text] of [['体检', '体能检查'], ['art', 'start'], ['art', 'artist'], ['cafe', 'café'], ['book', 'books'], ['灯A', '灯AB'], ['体检', ''], ['体检', null]]) assert.ok(!hit(word, text), word + ' / ' + text)
+  for (const [word, text] of [['体检', '明天去体检了'], ['art', '看了Art展'], ['art', 'the ART.'], ['Tidal Lamp', 'my tidal lamp broke'], ['café', 'CAFE\u0301 见'], ['灯A', '买了灯A，好看'], ['ｂｏｏｋ', 'a book'], ['ライブ', '明日ライブに行く'], ['ライブ', 'ライブハウスの前'], ['건강검진', '건강검진을 받았다'], ['阿尔贝·加缪', '在读阿尔贝・加缪的书'], ["O'Brien", 'met O’Brien today'], ['GPT-4.1', '用GPT-4.1写的'], ['C++', 'learning C++ now']]) assert.ok(hit(word, text), word + ' / ' + text)
+  for (const [word, text] of [['体检', '体能检查'], ['art', 'start'], ['art', 'artist'], ['cafe', 'café'], ['book', 'books'], ['灯A', '灯AB'], ['GPT-4.1', 'GPT-4.10'], ["O'Brien", "O'Briens"], ['体检', ''], ['体检', null]]) assert.ok(!hit(word, text), word + ' / ' + text)
   // 宿主自己往 state 里写的，太泛的、不成样子的不认
   for (const words of [['今天'], ['我'], ['the'], [''], [null], [{}], '今天', null]) assert.deepEqual(remindedBy([row('exp_a', '问问', { remindWhen: words })], '今天我 the null [object Object]'), [])
   assert.deepEqual(remindedBy([row('exp_a', '', { remindWhen: ['体检'] })], '体检'), [], '没写没弄完的什么，就没有可想起的')
@@ -80,9 +81,34 @@ test('聊天时碰到词：先递那一件，说清是哪个词；一天内不�
   assert.equal(next.id, 'exp_b')
   assert.equal('remind' in next, false)
   assert.equal(ask({ seen: {}, history: ['写着exp_a，后来'] }).id, 'exp_a', '太短的原文不拿来比')
+  const wrote = Date.parse('2026-12-01T04:00:00.000Z')
+  assert.equal(ask({ seen: {}, now: wrote + 5 * 3600e3 }).id, 'exp_b', '刚写下六小时内的不递')
+  assert.equal(ask({ seen: {}, now: wrote + 7 * 3600e3 }).id, 'exp_a')
   assert.equal(ask({ seen: {}, chatKey: 'group:1' }).reason, 'not-private')
   assert.equal(ask({ seen: {}, guard: () => false }).reason, 'vetoed')
   assert.match(ask({ seen: {}, lang: 'en' }).block, /^\[You left this\] When "体检" comes up: /)
+})
+
+test('醒来主动递的那条路也看日子：没到不递，到了排在前头', async (t) => {
+  const root = store(t, [row('exp_a', '寄灯罩', { remindOn: day(20) }), row('exp_b', '量底座'), row('exp_c', '问开没开', { remindOn: day(10) })])
+  const wakeOn = async (n) => { const on = createActiveMemory(memOf(root), { chatKey: OWNER, allows: () => true, now: () => new Date(2026, 11, n, 9).getTime() }); return [(await on({ turn: 1, trigger: 'wake' })).id, (await on({ turn: 2, trigger: 'wake' })).id] }
+  assert.deepEqual(await wakeOn(9), ['exp_b', undefined])
+  assert.deepEqual(await wakeOn(10), ['exp_c', 'exp_b'])
+  assert.deepEqual(await wakeOn(20), ['exp_a', 'exp_b'])
+})
+
+test('引用了封存那件的，三条路都不提；没写过这两栏的库不多读', async (t) => {
+  const root = store(t, [row('exp_s', ''), row('exp_d', '问问灯塔的事', { remindWhen: ['灯塔'] })])
+  const dir = memOf(root)
+  const file = path.join(dir, 'self-experience.jsonl')
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('"text":"写着exp_d"', '"text":"写着exp_d","refs":["exp_s"]'))
+  const ask = async () => [surface(dir, { chatKey: OWNER, text: '灯塔' }).remind, ...await Promise.all(['memory_recall', 'memory_search'].map(async (name) => (await buildTools({ mem: dir, data: root, lang: 'zh' }).find((x) => x.name === name).run({ query: '灯塔' })).reminder?.id))]
+  assert.deepEqual(await ask(), ['灯塔', 'exp_d', 'exp_d'])
+  exp.setSealed(dir, { id: 'exp_s', sealed: true })
+  assert.deepEqual(await ask(), [undefined, undefined, undefined])
+  assert.equal(hasReminders(dir), true)
+  assert.equal(hasReminders(memOf(store(t, [row('exp_a', '量底座')]))), false)
+  assert.equal(hasReminders(path.join(dir, '没有')), false)
 })
 
 test('写的时候核：日子要真有、不能过去；词要具体；都要连着没弄完的写', (t) => {
@@ -92,7 +118,7 @@ test('写的时候核：日子要真有、不能过去；词要具体；都要�
   assert.throws(() => remindState({ remindOn: '2026-01-06', unfinished: '看看' }, now), /今天是 2026-12-30，看看年份/)
   assert.deepEqual(remindState({ remindOn: '2026-12-30', unfinished: '看看' }, now), { remindOn: '2026-12-30' })
   for (const bad of ['2027-02-30', '明天', '2027-1-6', '2027-01-06T10:00:00Z', 20270106]) assert.throws(() => remindState({ remindOn: bad, unfinished: '看看' }, now), /remindOn/, String(bad))
-  for (const bad of [['今天'], ['我'], ['the'], ['of the'], ['a'.repeat(21)], ['！！'], ['灯\n罩'], ['一二', '三四', '五六', '七八'], [{}], {}, 7]) assert.throws(() => add({ remindWhen: bad }), /remindWhen/, JSON.stringify(bad))
+  for (const bad of [['今天'], ['我'], ['the'], ['of the'], ['a'.repeat(21)], ['！！'], ['《海边》'], ["it's"], ['灯\n罩'], ['一二', '三四', '五六', '七八'], [{}], {}, 7]) assert.throws(() => add({ remindWhen: bad }), /remindWhen/, JSON.stringify(bad))
   assert.throws(() => add({ unfinished: '  ', remindWhen: ['体检'] }), /unfinished/)
   assert.equal(exp.loadAll(dir).length, 0, '写错了整条不写')
   assert.deepEqual(add({ remindOn: daysFromNow(3), remindWhen: '体检， 体检,灯罩' }).then.state.remindWhen, ['体检', '灯罩'])
@@ -126,6 +152,8 @@ test('命令行：--remind-on、--remind-when 写进去，过去的日子不收'
   const root = store(t, [])
   const run = (...args) => spawnSync(process.execPath, [CLI, 'write', '--data', root, '--text', '寄灯罩', '--unfinished', '问到没到', ...args], { encoding: 'utf8' })
   assert.equal(run('--remind-on', daysFromNow(2), '--remind-when', '灯罩,快递').status, 0)
+  const [seen] = JSON.parse(spawnSync(process.execPath, [CLI, 'read', '--data', root], { encoding: 'utf8' }).stdout).items
+  assert.deepEqual([seen.remindOn, seen.remindWhen], [daysFromNow(2), ['灯罩', '快递']])
   const { remindOn, remindWhen } = exp.loadAll(memOf(root))[0].then.state
   assert.deepEqual([remindOn, remindWhen], [daysFromNow(2), ['灯罩', '快递']])
   assert.notEqual(run('--remind-on', '2020-01-06').status, 0)

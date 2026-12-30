@@ -1,5 +1,6 @@
 import { writtenOn } from './as-of.js'
-import { readLayers } from './memory-layers.js'
+import { readLayers, sourcedVisibleRows } from './memory-layers.js'
+import { hasReminders, sortByDay, stillOpen } from './remind.js'
 import { recallDual } from './dual-recall.js'
 import { isPrivateKey } from './waking.js'
 import { withConsistentReadAsync } from './consistent-read.js'
@@ -42,7 +43,11 @@ export function createActiveMemory(dir, { chatKey, allows, port, embed, now = Da
       if (trigger === 'wake') {
         const open = readLayers(dir, { ...options, layer: 'working' })
         const start = open.findIndex(r => r.id === lastWakeId) + 1
-        const row = open.slice(start).concat(open.slice(0, start)).find(r => !recent(r.id))
+        // 写了哪天想起的：没到不递，到了排在前头
+        const { due, waiting } = sortByDay(hasReminders(dir) ? sourcedVisibleRows(dir, { allows }).filter(stillOpen) : [], new Date(time))
+        const early = new Set(waiting.map(r => r.id))
+        const turn = due.map(r => open.find(o => o.id === r.id)).filter(Boolean).concat(open.slice(start), open.slice(0, start))
+        const row = turn.find(r => !recent(r.id) && !early.has(r.id))
         if (row) item = { id: row.id, layer: 'working', passage: row.fields[0] }
       } else {
         const hit = (await recallDual(dir, text, options)).items[0]

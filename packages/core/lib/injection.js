@@ -14,9 +14,11 @@
 //   8. guard 只能否决
 //   9. （可选，默认关）线索表旁路：传了 cueTable 就先查线索，一个都对不上就不跑全库检索；
 //      覆盖率过门槛时在 block 前面插一行迟疑提醒，并用 cueGate 做频控（同标题连贴 ≤3 次、间隔 ≥2 轮）
-//  10. 她记的时候写过「碰到这个词想起」（remindWhen），这句里碰到了，就先递那一件；还是一轮一块，24 小时内不重复
-import { loadAll, recall, renderTwoPart, markRecalled } from './self-experience.js'
-import { remindedBy, remindLine } from './remind.js'
+//  10. 她记的时候写过「碰到这个词想起」（remindWhen），这句里碰到了，就先递那一件；还是一轮一块，24 小时内不重复。
+//      刚写下六小时内的不递：多半还在这场聊天里
+import { recall, renderTwoPart, markRecalled } from './self-experience.js'
+import { hasReminders, justWritten, remindedBy, remindLine } from './remind.js'
+import { sourcedVisibleRows } from './memory-layers.js'
 import { CUE_HINT_COVER, cueHintLine, CUE_SHORT_UNITS, cueHintFor, lookupCues } from './cue-table.js'
 import { isPrivateKey } from './waking.js'
 import { openView, sealedSwitch } from './visibility.js'
@@ -87,7 +89,7 @@ function planSurface(memDir, { text, seen, history, now, mode, cueTable, cueGate
   if (!String(text || '').trim()) return { result: { block: '', reason: 'no-hit' } }
 
   const shownLately = (id) => { const last = Number(seen[id] || 0); return Boolean(last) && now - last < DAY }
-  const left = remindedBy(loadAll(memDir), text).find(({ row }) => !shownLately(row.id) && !(history && alreadyInHistory(row.then.text, history)))
+  const left = hasReminders(memDir) && remindedBy(sourcedVisibleRows(memDir), text).find(({ row }) => !shownLately(row.id) && !justWritten(row, now) && !(history && alreadyInHistory(row.then.text, history)))
   if (left) return { hit: left.row, cue: null, decided: null, left }
 
   // 线索表旁路（可选，默认不跳过）：一个线索都对不上、而且这条消息够短，才不跑全库检索。
