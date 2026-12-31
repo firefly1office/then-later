@@ -4,6 +4,8 @@ You can use Node.js 20 or later to run the MCP server on the same computer as yo
 
 Use `--profile compact` for five tools (detail, recall, read, write and revise). Use `--profile compact --readonly true` for just the first three. Setting reminders with `remindOn` or `remindWhen` requires the default `full` profile. With `--readonly true` alone, it still includes other tools such as `memory_search`.
 
+**If your host caches results**, query the store again after upgrading. `selfMemory.loadExperiences` and `recall` retain the old fields and may include `laterNotes` or `sameTextLater` when notes exist. Compare the fields you need. Refresh and recheck visibility after a cancellation, seal, withdrawal or change of audience. A note may come from a different record with identical text, so filtering cached rows by the displayed ID alone can retain stale content.
+
 In the full profile, supply the required `id` and boolean `sealed`, then add `dryRun: true` to `memory_seal` to preview sealing or unsealing. `sealed` is the requested state and `noop` indicates whether the operation would skip appending an event. The CLI accepts `--dry-run true` for both `seal` and `unseal`, for example `then-later seal --id <id> --dry-run true`. The actual operation checks the current state again.
 
 Stdio supports MCP 2024-11-05, 2025-03-26 and 2025-06-18. Streamable HTTP supports the latter two via POST only. Legacy HTTP+SSE is unavailable.

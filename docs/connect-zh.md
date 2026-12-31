@@ -4,6 +4,8 @@
 
 只需日常记忆工具时，你可以在启动参数里加 `--profile compact`。精简档提供查询细节、召回、翻读、写入和补记。配合 `--readonly true` 时只提供前三项。要用 `remindOn` 或 `remindWhen` 设提醒，请省略档位或指定 `--profile full` 使用完整工具集。
 
+**宿主保存过旧返回值时**，升级后请重新查库。`selfMemory.loadExperiences` 和 `recall` 保留旧字段，有后记时还可能返回 `laterNotes` 或 `sameTextLater`。请按所需字段读取，避免对整份 JSON 判等。取消、封存、撤回或更换听众后也要重新查询并核验可见性。同一句话可能关联另一条记录的后记，只按主编号过滤旧缓存会遗漏这层变化。
+
 完整档中的 `memory_seal` 需要 `id` 和布尔值 `sealed`，支持 `dryRun: true`。你可以先预览封存或解封；`sealed` 是目标状态，`noop` 表示按当前状态执行是否会省略追加。命令行可用 `then-later seal --id <id> --dry-run true`，解封时把 `seal` 换成 `unseal`。正式执行会再次核对当前状态。
 
 stdio 支持 MCP 2024-11-05、2025-03-26 和 2025-06-18。Streamable HTTP 支持后两版，只接收 POST，不提供旧版 HTTP+SSE。
