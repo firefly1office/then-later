@@ -7,7 +7,7 @@ import { tmpDir, safeRemove } from './_safety.mjs'
 import { addExperience, loadAll, setSealed } from '../packages/core/lib/self-experience.js'
 import { withWriteLock } from '../packages/core/lib/file-lock.js'
 import { eraseExperience } from '../packages/core/lib/erase.js'
-import { exportArchive, verifyArchive, importArchive, internals } from '../packages/core/lib/archive.js'
+import { exportArchive, verifyArchive, importArchive, internals, importJournalPath, recoverImport } from '../packages/core/lib/archive.js'
 
 function setup(t) {
   const root = tmpDir('tl-restore-')
@@ -74,4 +74,29 @@ test('现库没变时按原样另存，随后仍能写', t => {
   assert.equal(r.warning, undefined)
   assert.deepEqual(loadAll(into), loadAll(mem))
   assert.ok(setSealed(mem, { id }).ok)
+})
+
+for (const busy of [true, false]) test(busy ? '日志被占用时保留两份旧库和暂存，解占后按日志恢复' : '没有日志仍能按旧版目录恢复', t => {
+  const { mem, id } = setup(t)
+  const backup = mem + '.pre-import-1', stage = mem + '.import-stage-a'
+  fs.renameSync(mem, backup)
+  fs.mkdirSync(stage)
+  if (busy) {
+    const older = mem + '.pre-import-2'
+    fs.mkdirSync(older)
+    const journal = importJournalPath(mem)
+    fs.writeFileSync(journal, JSON.stringify({ format: 'whale-memory-import-journal', target: mem, stage, backup }))
+    const { readFileSync } = fs
+    const hook = t.mock.method(fs, 'readFileSync', (p, ...args) => {
+      if (p === journal) throw Object.assign(Error('busy'), { code: 'EBUSY' })
+      return readFileSync(p, ...args)
+    })
+    const r = recoverImport(mem)
+    assert.equal(r.recovered, false)
+    assert.match(r.error, /稍后再试/)
+    assert.ok(!fs.existsSync(mem) && [older, backup, stage, journal].every(p => fs.existsSync(p)))
+    hook.mock.restore()
+  }
+  assert.equal(recoverImport(mem).action, busy ? 'restored-backup' : 'restored-backup-fallback')
+  assert.equal(loadAll(mem)[0].id, id)
 })

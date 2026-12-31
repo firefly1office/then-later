@@ -211,8 +211,15 @@ function recoverResult(target, action, extra = {}) {
 export function recoverImport(memDir) {
   const target = path.resolve(String(memDir || ''))
   const journalFile = importJournalPath(target)
-  const journalExists = fs.existsSync(journalFile)
-  const journal = readImportJournal(target)
+  let journal, journalExists
+  try {
+    journalExists = fs.lstatSync(journalFile, { throwIfNoEntry: false })
+    journal = readImportJournal(target, true)
+  } catch {
+    return recoverResult(target, 'restore-failed', {
+      error: '恢复日志暂时读不了，请稍后再试。Cannot read the import journal. Try again later. ' + journalFile
+    })
+  }
   const targetExists = fs.existsSync(target)
 
   if (!journal) {
@@ -225,7 +232,7 @@ export function recoverImport(memDir) {
     }
     // 日志丢了（老版本崩溃/被手工删掉）时按老命名兜底：备份与暂存同时存在才动手
     const siblings = scanInterruptedSiblings(target)
-    if (siblings.backups.length && siblings.stages.length) {
+    if (!journalExists && siblings.backups.length && siblings.stages.length) {
       const backup = siblings.backups[siblings.backups.length - 1]
       try { fs.renameSync(backup, target) } catch (error) {
         return restoreFailure(target, siblings.stages.join(', '), backup, error)
@@ -236,7 +243,7 @@ export function recoverImport(memDir) {
     }
     if (!journalExists) return recoverResult(target, 'no-journal')
     return recoverResult(target, 'missing-target-and-artifacts', {
-      error: '日志不可读，未恢复。Unreadable journal. Recovery stopped.'
+      error: '恢复日志读不懂，请核对后再试。Check the import journal and retry.'
         + importPaths(target, siblings.stages.join(', '), siblings.backups.join(', '))
     })
   }

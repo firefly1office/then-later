@@ -7,9 +7,12 @@ export function importJournalPath(memDir) {
   return path.resolve(String(memDir || '')) + '.import-journal.json'
 }
 
-export function readImportJournal(target) {
+export function readImportJournal(target, strict = false) {
   let row
-  try { row = JSON.parse(fs.readFileSync(importJournalPath(target), 'utf8')) } catch { return null }
+  try { row = JSON.parse(fs.readFileSync(importJournalPath(target), 'utf8')) } catch (error) {
+    if (strict && error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error
+    return null
+  }
   if (!row || row.format !== IMPORT_JOURNAL_FORMAT) return null
   if (row.target && path.resolve(String(row.target)) !== target) return null
   return row
