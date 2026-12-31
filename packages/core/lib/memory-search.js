@@ -14,7 +14,7 @@ import { languageOf } from './embed-quiz.js'
 import { BASIS_LIMITS, directBasis } from './direct-basis.js'
 import { currentEvidence, currentProblem } from './current-evidence.js'
 import { parseTime } from './instant.js'
-import { allNamed, onlyPeople } from './with-person.js'
+import { allNamed, besides, ownNotes, withPeople } from './with-person.js'
 
 // 报错只用这几种。message 固定：不带路径、条数、原文，也不带 cause 和宿主的错误原文
 export const SEARCH_ERROR_MESSAGES = Object.freeze({
@@ -248,10 +248,11 @@ export function searchMemory(dir, query, options = {}, probe = null) {
   try {
     const { limit, maxChars, lang, limitByOrigin } = args
     // allows 和出处检查仍看全体。按人挑过后再算更新和直接依据，引用了别人的回想本身还在。
-    const scoped = onlyPeople(rows, args.personId)
+    const isWith = args.personId === undefined ? null : withPeople(args.personId)
+    const scoped = isWith ? rows.filter(besides(isWith)).map((row) => ({ ...row, later: ownNotes(row) })) : rows
     const byId = idsOf(scoped)
     const projected = scoped.map((row) => projectRow(row, lang, byId, Boolean(args.basisChars || limitByOrigin)))
-    const result = searchRows(projected, query, {
+    const result = searchRows(isWith ? projected.filter((_, i) => isWith(scoped[i])) : projected, query, {
       limit, maxChars, lang, limitByOrigin,
       ...(args.vector ? { meaning: meaningOf(dir, query, args, probe) } : {}),
       ...(lang === 'en' ? { noteVariant: 'N1', packing: 'top1whole' } : { noteVariant: 'A', later: true })

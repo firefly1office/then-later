@@ -32,6 +32,9 @@ export function withPeople(personId) {
   return (row) => { const there = peopleIn(row); return asked.every((one) => there.includes(one)) }
 }
 
+/** 翻跟这个人的时，旁边可以附带哪些：跟这个人的，和没写跟谁的（多半是她自己的草稿）。写明了是别人的不带。导出不用这条，那边从严。 */
+export const besides = (isWith) => (row) => isWith(row) || !peopleIn(row).length
+
 // 旧行内的后记可以没写编号；写了就得属于这条经历。事件日志里的后记已按身份归好。
 export const ownNotes = (row) => {
   const belongs = note => !note?.id || note.id === row.id || note.id === row.formerId

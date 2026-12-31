@@ -38,7 +38,7 @@ import { assertSealStorage } from './seal-storage.js'
 import { memoryVersions, versionsCompatible, memoryChanged, withConsistentRead, withConsistentReadAsync, assertVersionsUnchanged, internals as consistentInternals } from './consistent-read.js'
 import { joinLines } from './stored-lines.js'
 import { notesSince, sourceGraph, updatedThrough } from './refs-updated.js'
-import { ownNotes, peopleIn, withPeople } from './with-person.js'
+import { besides, ownNotes, peopleIn, withPeople } from './with-person.js'
 
 const FILE = 'self-experience.jsonl'
 const WEIGHTS = new Set(['important', 'normal', 'minor'])
@@ -709,7 +709,7 @@ function readTimelineOnce(dir, { from, to, asOf, backend, limit = 8, id, personI
   if (from && to && from > to) throw inputError('from must not be after to（开始日期不能晚于结束日期）')
   if (!Number.isSafeInteger(limit) || limit < 0) throw new Error('limit must be a non-negative integer')
   const isWith = personId === undefined ? null : withPeople(personId)
-  const viewRows = loadView(dir, { asOf, backend, includeSealed, reason }, isWith)
+  const viewRows = loadView(dir, { asOf, backend, includeSealed, reason }, isWith && besides(isWith))
   const full = wantsFullView({ includeSealed, reason })
   const selected = (id ? [namedRow(dir, id, viewRows, { backend, includeSealed, reason })].filter(Boolean) : viewRows).filter(r => {
     return (!isWith || isWith(r)) && (!from || r.day >= from) && (!to || r.day <= to)
@@ -1542,7 +1542,7 @@ function recallInner(dir, query, { limit = 3, minOverlap = 1, mark = false, minR
   // 默认视图里本来就没有封存的；includeSealed 要带 reason（见 visibility.js）
   // personId：只在跟这个人的里头找，哪种检索都一样；图扩展的邻居也只从里头补
   const isWith = personId === undefined ? null : withPeople(personId)
-  const view = loadView(dir, { asOf, backend, includeSealed: full, ...(full ? { reason } : {}) }, isWith)
+  const view = loadView(dir, { asOf, backend, includeSealed: full, ...(full ? { reason } : {}) }, isWith && besides(isWith))
   const rows = isWith ? view.filter(isWith) : view
   if (!Number.isSafeInteger(limit) || limit < 0) throw new RangeError('limit must be a non-negative integer')
   const q0 = String(query || '')

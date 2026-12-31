@@ -42,7 +42,7 @@ import { carriesImagined, NOT_AN_EXPERIENCE } from '../lib/imagined-mark.js'
 import { parseAsOf, localDay } from '../lib/as-of.js'
 import { cliLang, cliMessage } from '../lib/cli-language.js'
 import { inputError, writeFailure } from '../lib/write-receipt.js'
-import { happenedOn, inOrder, latestWith, onlyPeople, peopleOf, similarPeople, withPeople } from '../lib/with-person.js'
+import { besides, happenedOn, inOrder, latestWith, onlyPeople, peopleOf, similarPeople, withPeople } from '../lib/with-person.js'
 import { clipText } from '../lib/text-boundary.js'
 import { jsonText, oneLine } from '../lib/stored-lines.js'
 import { BASIS_LIMITS } from '../lib/direct-basis.js'
@@ -354,7 +354,7 @@ export function buildTools(cfg) {
         // limit: 0 是调用方要零条，不是没找到，不带 note；没有正式命中但有候选时，提示先核对候选原文。
         const lang = cfg.lang === 'en' ? 'en' : 'zh'
         // 带了 who：对得上的不够 n 条，拿跟这个人最近的补满。碰见一个人，交白卷、只给一件老的，都比多给两件误事
-        const everyone = who !== undefined && n ? exp.internals.loadView(M, { asOf: options.asOf }, withPeople(who)) : null
+        const everyone = who !== undefined && n ? exp.internals.loadView(M, { asOf: options.asOf }, besides(withPeople(who))) : null
         const latest = new Set(everyone && !candidates.length ? latestWith(everyone.filter((r) => !found.some((hit) => hit.id === r.id)), who, n - found.length) : [])
         const items = who === undefined ? found : inOrder([...found, ...latest])
         // 对得上的一条都不让位。旧话记得多了，后来改口的那句排不进来，另放一处

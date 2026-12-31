@@ -495,3 +495,18 @@ test('旧库重号，翻得到乙时只说这次没匹配上', (t) => {
   assert.match(ask(['丙']).note, /^没有哪条写着是跟「丙」的。/)
   assert.equal(ask(who).note, '这次没有找到相关的经历。可以说不确定，或者请对方补充，但不要编造。')
 })
+
+test('按人翻的时候，依据里没写跟谁的留着，写明是别人的剪掉；导出两样都不带', (t) => {
+  const { dir, put } = store(t)
+  const draft = put('自己打的草稿')
+  const other = put('老方说的悄悄话', 'fang')
+  const id = put('跟小周说起河边的灯', 'zhou', null, { refs: [draft, other] })
+  for (const row of [readTimeline(dir, { personId: 'zhou' }).rows[0], recall(dir, '河边的灯', { personId: 'zhou' })[0]]) {
+    assert.equal(row.id, id)
+    assert.deepEqual(row.then.refs, [draft])
+    assert.match(JSON.stringify(row), /自己打的草稿/)
+    assert.doesNotMatch(JSON.stringify(row), /悄悄话/)
+  }
+  assert.doesNotMatch(JSON.stringify(exportMemory(dir, { personId: 'zhou' })), /草稿|悄悄话/)
+  assert.deepEqual(loadAll(dir).find((row) => row.id === id).then.refs, [draft, other])
+})
