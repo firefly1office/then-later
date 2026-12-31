@@ -40,7 +40,7 @@ import crypto from 'node:crypto'
 import { generateTokenFile } from './private-token.mjs'
 import { performance } from 'node:perf_hooks'
 import { fileURLToPath } from 'node:url'
-import { parseDataOptions, buildTools, imaginedOffTool, meaningNote, toolFailure } from './mcp.mjs'
+import { parseDataOptions, buildTools, imaginedOffTool, meaningNote, toolFailure, doctorHint } from './mcp.mjs'
 import { snapshot as coreMetrics } from '../lib/metrics.js'
 import { isLockTimeout, setWriteLockTimeout } from '../lib/file-lock.js'
 import { inside } from '../lib/archive.js'
@@ -218,17 +218,18 @@ const DOCTOR_MESSAGE = 'The check itself failed; details are only in the service
 // 库拒绝了这组参数（空正文、超长、找不到引用）；TypeError 之类是我们自己的 bug。
 // 只有 400 rejected 把库的原话回给调用方（那是给调用方看的校验信息）；500 类只回固定说明 + 错误码，
 // 原始消息（可能带本机绝对路径）交给 logError 写到 stderr。
-function classify(error) {
+function classify(error, cfg) {
   const code = typeof error?.code === 'string' ? error.code : ''
   const message = String(error && error.message ? error.message : error)
   // 主动查询档（memory_search）：参数错是调用方的事，按 400 回；读的过程中库变了按「稍后重试」回。其它 SEARCH_* 照下面的规则落 500
   if (code === 'SEARCH_ARG_INVALID') return { status: 400, code: 'rejected', message }
   if (code === 'SEARCH_STORE_BUSY') return { status: 503, code: 'busy', message: BUSY_MESSAGE, detail: code, retryAfter: RETRY_AFTER_SECONDS }
-  if (code.startsWith('SEARCH_')) return { status: 500, code: 'storage_error', message: STORAGE_MESSAGE, detail: code, raw: message }
+  if (code.startsWith('SEARCH_')) return { status: 500, code: 'storage_error', detail: code, raw: message,
+    message: code === 'SEARCH_STORE_UNREADABLE' ? STORAGE_MESSAGE + ' ' + doctorHint(cfg) : STORAGE_MESSAGE }
   if (code === 'LOCK_TIMEOUT' || code === 'STORE_BUSY') return { status: 503, code: 'busy', message: BUSY_MESSAGE, detail: code, retryAfter: RETRY_AFTER_SECONDS }
   // 审23-应改2：库层标明可以原样给调用方看的输入错误（只含调用方给的值），外壳只做协议转换：400 rejected，带上 code
   if (error?.publicMessage === true) return { status: 400, code: 'rejected', message, detail: code || undefined }
-  if (code) return { status: 500, code: 'storage_error', message: STORAGE_MESSAGE, detail: code, raw: message }
+  if (code) return { status: 500, code: 'storage_error', message: STORAGE_MESSAGE + ' ' + doctorHint(cfg), detail: code, raw: message }
   if (error instanceof TypeError || error instanceof RangeError || error instanceof ReferenceError || error instanceof SyntaxError) return { status: 500, code: 'internal_error', message: INTERNAL_MESSAGE, detail: error.name, raw: error.stack || message }
   return { status: 400, code: 'rejected', message }
 }
@@ -395,7 +396,7 @@ export function createApp(cfg, { doctor = null, tools: toolsOverride = null, now
           const result = doctor(cfg.mem)
           return { route: '/v1/doctor', response: { status: 200, body: { ok: Boolean(result && result.ok), report: scrubReport(result, cfg) } } }
         } catch (e) {
-          const c = classify(e)
+          const c = classify(e, cfg)
           logFailure('/v1/doctor', { ...c, code: 'doctor_failed', raw: c.raw ?? c.message })
           return { route: '/v1/doctor', response: fail(500, 'doctor_failed', DOCTOR_MESSAGE, { detail: c.detail || (e && e.name) || 'Error' }) }
         }
@@ -466,7 +467,7 @@ export function createApp(cfg, { doctor = null, tools: toolsOverride = null, now
           stats.idempotentReplays += 1
           return { status: 200, headers: { 'Idempotent-Replay': 'true' }, body: { ...seen.body, result } }
         } catch (e) {
-          const c = classify(e)
+          const c = classify(e, cfg)
           if (c.status >= 500 && c.status !== 503) logFailure(label, c)
           return fail(c.status, c.code, c.message, { detail: c.detail, headers: c.retryAfter ? { 'Retry-After': String(c.retryAfter) } : undefined })
         }
@@ -482,7 +483,7 @@ export function createApp(cfg, { doctor = null, tools: toolsOverride = null, now
         stat.errors += 1
         return busy('LOCK_TIMEOUT')
       }
-      if (!ok && result && typeof result === 'object') result = toolFailure(result)
+      if (!ok && result && typeof result === 'object') result = toolFailure(result, cfg)
       // 「跑了，但库说不行」（目标不存在等，契约 §4-2）：仍是 200，ok 为 false——调用方一律先看 ok。
       // 只有 ok 不为 false 的回执才占幂等键：失败的那次不该在之后的重试里被重放
       const out = { status: 200, body: { ok, result } }
@@ -492,7 +493,7 @@ export function createApp(cfg, { doctor = null, tools: toolsOverride = null, now
       return out
     }
     const failure = (e) => {
-      const c = classify(e)
+      const c = classify(e, cfg)
       stat.errors += 1
       if (c.status >= 500 && c.status !== 503) logFailure(label, c)
       return fail(c.status, c.code, c.message, { detail: c.detail, headers: c.retryAfter ? { 'Retry-After': String(c.retryAfter) } : undefined })

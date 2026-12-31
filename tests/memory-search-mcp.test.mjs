@@ -136,6 +136,40 @@ test('MCP 默认预算和边界：en 实际 32000、zh 实际 16000；两种语�
   }
 })
 
+test('MCP 和本机服务的体检命令能从数据根目录运行，不带本机路径和原文', async t => {
+  const data = tmp(t)
+  const cfg = cfgFor(data, { token: TOKEN })
+  writeStore(cfg.mem, { exp: [rec('a', '别人的原话'), '{坏行里的字'] })
+  const mcp = createServer(cfg)
+  const call = http(createApp(cfg, { logError: () => {} }))
+  for (const [name, args] of [['memory_read', {}], ['memory_recall', { query: HZ }], ['memory_search', { query: HZ }]]) {
+    const reply = await mcp({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } })
+    const response = await call(name, args)
+    assert.equal(reply.result.isError, true)
+    assert.equal(response.status, 500)
+    for (const message of [reply.result.structuredContent.error, response.body.error.message]) {
+      const commands = [...message.matchAll(/then-later doctor "([^"]+)"/g)]
+      assert.equal(commands.length, 2, message)
+      for (const [, dir] of commands) assert.equal(path.resolve(data, dir), cfg.mem)
+      assert.match(message, /data root.*数据根目录/i)
+    }
+    const output = JSON.stringify([reply, response.body])
+    assert.ok(!output.includes(path.basename(data)))
+    assert.doesNotMatch(output, /别人的原话|坏行里的字|鲸歌/)
+  }
+})
+
+test('本机服务返回失败回执时只补体检命令，单独指定记忆目录也不泄露路径', t => {
+  const mem = tmp(t)
+  const broken = { name: 'failed', annotations: {}, inputSchema: { type: 'object', properties: {} },
+    run: () => ({ ok: false, code: 'STORAGE_SOURCE_DIVERGED', error: '别人的原话', text: '私密正文' }) }
+  const response = http(createApp({ mem, token: TOKEN }, { tools: [broken] }))('failed', {})
+  assert.equal(response.body.result.code, 'STORAGE_SOURCE_DIVERGED')
+  assert.match(response.body.result.error, /memory directory.*then-later doctor "\.".*记忆目录.*then-later doctor "\."/)
+  assert.ok(!JSON.stringify(response.body).includes(path.basename(mem)))
+  assert.doesNotMatch(JSON.stringify(response.body), /别人的原话|私密正文/)
+})
+
 test('MCP 报错：库坏了、SQLite 库都只给 code 和固定说明，走现有的失败通道（连续失败提醒照旧）', async (t) => {
   const data = tmp(t)
   writeStore(memOf(data), { exp: [rec('a', COMMON), '{bad line'] })
@@ -145,7 +179,10 @@ test('MCP 报错：库坏了、SQLite 库都只给 code 和固定说明，走现
   const call = async (id) => handle({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'memory_search', arguments: { query: HZ } } })
   const first = await call(1)
   assert.equal(first.result.isError, true)
-  assert.deepEqual(first.result.structuredContent, { ok: false, code: 'SEARCH_STORE_UNREADABLE', error: 'SEARCH_STORE_UNREADABLE：' + SEARCH_ERROR_MESSAGES.SEARCH_STORE_UNREADABLE })
+  const { ok, code, error } = first.result.structuredContent
+  assert.deepEqual([ok, code], [false, 'SEARCH_STORE_UNREADABLE'])
+  assert.ok(error.startsWith(code + '：' + SEARCH_ERROR_MESSAGES[code]))
+  assert.doesNotMatch(error, /bad line|鲸歌/)
   await call(2)
   const third = await call(3)
   assert.equal(third.result.structuredContent.repeatFailures, 3)

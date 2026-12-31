@@ -151,10 +151,24 @@ export const IMAGINED_OFF_RESULT = Object.freeze({
   warning: 'Test feature, off by default. Nothing was stored.（测试功能，默认关闭。什么都没有存。）',
   enable: 'Whoever runs this server starts then-later-mcp with --owner true --imagined true (the local REST service then-later-serve does not provide it yet), after making sure the host keeps every call to this tool out of summaries, fact extraction, experiences and the next turn\'s context (docs/host-boundary-zh.md, section 4).（由运行服务器的人给 then-later-mcp 加 --owner true --imagined true 启动（本机 REST 服务 then-later-serve 暂不提供）；打开之前，宿主要先做到调用这个工具的那一整次对话不进摘要、抽事实、写经历和下一轮的上下文（docs/host-boundary-zh.md 第四节）。）'
 })
+// 客户端不收本机路径。标准布局从启动日志里的数据根运行，嵌入时也可直接进记忆目录。
+export function doctorHint(cfg, message = 'Run then-later doctor.（请运行 then-later doctor。）') {
+  const root = cfg?.data && cfg.mem && path.relative(cfg.data, cfg.mem) === path.join('plugin-data', 'biomimetic-memory')
+  const command = 'then-later doctor "' + (root ? 'plugin-data/biomimetic-memory' : '.') + '"'
+  return message.replace('Run then-later doctor.', (root ? 'From the data root, run ' : 'In the memory directory, run ') + command + '.')
+    .replace('请运行 then-later doctor。', (root ? '请在数据根目录下运行 ' : '请在记忆目录下运行 ') + command + '。')
+}
+
+function toolError(error, cfg) {
+  const clean = writeFailure(error)
+  clean.error = clean.code === 'SEARCH_STORE_UNREADABLE' && error.publicMessage ? clean.error + ' ' + doctorHint(cfg) : doctorHint(cfg, clean.error)
+  return clean
+}
+
 // 只有关着的抽屉有固定的公开提示，不能把任意失败结果里的附加字段传出去。
-export function toolFailure(result) {
+export function toolFailure(result, cfg) {
   if (result.code === 'IMAGINED_OFF') return { ...IMAGINED_OFF_RESULT, error: IMAGINED_OFF_RESULT.warning }
-  return writeFailure({ code: result.code, message: result.error })
+  return toolError({ code: result.code, message: result.error }, cfg)
 }
 
 // 关着的那一版工具。serve 也用它顶替真抽屉
@@ -819,22 +833,16 @@ export function createServer(cfg) {
       const pack = (res) => ok(id, { content: [{ type: 'text', text: jsonText(res, 1) }], structuredContent: res, isError: res && res.ok === false })
       const key = () => tool.name + '\n' + stableJson(args)
       const withHint = (message, count) => message + (message ? ' ' : '') + '（同样的调用已经连续失败 ' + count + ' 次：换个参数，或者停下来别原样重试。This exact call has failed ' + count + ' times in a row: change the arguments or stop retrying.）'
+      const failed = clean => {
+        const count = loop.failed(key())
+        return loop.hint(count) ? pack({ ...clean, error: withHint(clean.error, count), repeatFailures: count }) : pack(clean)
+      }
       const success = res => {
-        if (res && res.ok === false) {
-          const clean = toolFailure(res)
-          const count = loop.failed(key())
-          return loop.hint(count) ? pack({ ...clean, error: withHint(clean.error, count), repeatFailures: count }) : pack(clean)
-        }
+        if (res?.ok === false) return failed(toolFailure(res, cfg))
         loop.reset()
         return pack(res)
       }
-      const failure = e => {
-        if (e?.code === 'IMAGINED_OFF') return success(IMAGINED_OFF_RESULT)
-        const clean = writeFailure(e)
-        const count = loop.failed(key())
-        if (loop.hint(count)) return pack({ ...clean, error: withHint(clean.error, count), repeatFailures: count })
-        return pack(clean)
-      }
+      const failure = e => e?.code === 'IMAGINED_OFF' ? success(IMAGINED_OFF_RESULT) : failed(toolError(e, cfg))
       try {
         const controller = new AbortController()
         const res = tool.run(checkedArgs(tool, args, cfg.lang), controller.signal)
