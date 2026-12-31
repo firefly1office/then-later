@@ -22,7 +22,7 @@ import { hybridRank } from './hybrid-recall.js'
 import { embedRank } from './embed-recall.js'
 import { expandHits } from './graph-expand.js'
 import { parseAsOf, before, dayOf, localDay } from './as-of.js'
-import { readSnapshot, appendToStore } from './sqlite-store.js'
+import { readSnapshot, appendToStore, checkFileSources } from './sqlite-store.js'
 import { similarOptions, pickSimilar } from './similar-write.js'
 import { readLines, readLinesAsync, strictDecoder } from './jsonl-stream.js'
 import { appendText } from './append-line.js'
@@ -35,6 +35,7 @@ import { writeFailure, inputError } from './write-receipt.js'
 import * as tombstones from './tombstones.js'
 import { fileVersion } from './file-version.js'
 import { assertSealStorage } from './seal-storage.js'
+
 import { memoryVersions, versionsCompatible, memoryChanged, withConsistentRead, withConsistentReadAsync, assertVersionsUnchanged, internals as consistentInternals } from './consistent-read.js'
 import { joinLines } from './stored-lines.js'
 import { notesSince, sourceGraph, updatedThrough } from './refs-updated.js'
@@ -42,6 +43,11 @@ import { besides, ownNotes, peopleIn, withPeople } from './with-person.js'
 
 const FILE = 'self-experience.jsonl'
 const WEIGHTS = new Set(['important', 'normal', 'minor'])
+
+// 检查默认经历视图的共用入口。诊断、修复和显式 SQLite 读取保留原规则。
+function assertFileStorage(dir) {
+  if (assertSealStorage(dir).present) checkFileSources(dir)
+}
 
 // 坏行不再静默跳过：返回解析失败的行数，展示路径（strict）遇到坏行直接拒绝。
 // 写入路径用非 strict：追加一条新记录不会碰坏行，坏行原样留在文件里等人工修复。
@@ -627,7 +633,7 @@ export function loadAll(dir, opts = {}) {
 function loadView(dir, opts = {}, refsFor) {
   if (wantsFullView(publicViewOptions(opts))) return loadViewOnce(dir, opts, refsFor)
   return withConsistentRead(dir, () => {
-    if (backendName(opts.backend) === 'file') assertSealStorage(dir)
+    if (backendName(opts.backend) === 'file') assertFileStorage(dir)
     return loadViewOnce(dir, opts, refsFor)
   })
 }
@@ -876,7 +882,7 @@ export async function* iterate(dir, { asOf = null, backend = 'file', allowCorrup
   }
   const until = parseAsOf(asOf)
   const build = async (_attempt, before) => {
-    if (!full) assertSealStorage(dir)
+    if (!full) assertFileStorage(dir)
     const index = await buildIndex(dir, { until })
     if (index.bad && !rawMode) throw experienceCorrupt(index.bad)
     if (!rawMode) resolveLegacy(index, dir)
@@ -943,7 +949,7 @@ function tombstonesKey(dir) {
 export async function page(dir, opts = {}) {
   if (wantsFullView(publicViewOptions(opts))) return pageOnce(dir, opts)
   return withConsistentReadAsync(dir, () => {
-    if (backendName(opts.backend) === 'file') assertSealStorage(dir)
+    if (backendName(opts.backend) === 'file') assertFileStorage(dir)
     return pageOnce(dir, opts)
   })
 }
@@ -1125,7 +1131,7 @@ export function setSealed(dir, { id, sealed = true, note = '', dryRun = false } 
 export function pendingLegacyEvents(dir, opts = {}) {
   if (wantsFullView(publicViewOptions(opts))) return pendingLegacyEventsOnce(dir, opts)
   return withConsistentRead(dir, () => {
-    assertSealStorage(dir)
+    assertFileStorage(dir)
     return pendingLegacyEventsOnce(dir, opts)
   })
 }
@@ -1472,7 +1478,7 @@ function writeRecallMarks(dir, ids, backend, query, { direct = false } = {}) {
 export function currentView(dir, id, opts = {}) {
   if (wantsFullView(publicViewOptions(opts))) return currentViewOnce(dir, id, opts)
   return withConsistentRead(dir, () => {
-    if (backendName(opts.backend) === 'file') assertSealStorage(dir)
+    if (backendName(opts.backend) === 'file') assertFileStorage(dir)
     return currentViewOnce(dir, id, opts)
   })
 }

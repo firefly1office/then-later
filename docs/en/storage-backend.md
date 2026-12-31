@@ -118,6 +118,12 @@ recall(dir, 'pier', { backend: 'sqlite', mark: true }) // marking is supported w
 - `markRecalled` throws `EXPERIENCE_NOT_FOUND` for a missing or sealed experience. A seal can happen between recall and recording the recall; the host must handle that error. `false` means it was not recorded. A direct `markRecalled` call can be retried later after `LOCK_TIMEOUT` or `STORE_BUSY`. With `mark: true`, `recall` still returns its recall result if it cannot get the lock to record the recall count; the count is not incremented.
 - **If another writer locks the database**, `BEGIN IMMEDIATE` makes up to 3 attempts in total, each with a 5-second `busy_timeout`. If it remains locked, it throws `STORE_BUSY`.
 
+### Searching after migration
+
+`searchMemory` and the full profile's `memory_search` use the default experience view. The reader compares records and each of the six event streams in order. SQLite must match the JSONL originals or contain an exact prefix of each stream. Database-only rows, divergent streams or unverifiable data stop the read. Search reports an error. Keep both copies for inspection. Explicit SQLite reads still enforce freshness.
+
+Migrated directories use wording alone and skip vector requests and refresh. Results include `vectors: { used: false, reason: 'sqlite' }` and `storage.backend` is `file`. A `storage.relation` of `equal` means the rows match. With `store-prefix`, SQLite trails the originals. Copies with identical rows may still need re-signing because file identities changed. The first check after a change may read all rows.
+
 ### Check and repair seal history
 
 When `memory.sqlite` exists, default display reads through the `file` backend also compare seal history in both places. The histories must match, or SQLite may contain only a prefix of JSONL. If SQLite has an extra seal or the order diverges, the read throws `STORAGE_SEAL_DIVERGED`. If `node:sqlite` is unavailable or the check cannot be made, it throws `STORAGE_SEAL_UNVERIFIABLE`; it does not ignore the only possible copy of seal evidence.

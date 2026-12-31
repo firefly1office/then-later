@@ -4,6 +4,16 @@ import path from 'node:path'
 
 export const MISSING = 'missing'
 
+// 不在此引入 sqlite-store：事件读取本身依赖一致读。用测试核实与 SOURCE_FILES 同步。
+export const MIGRATED_SOURCES = Object.freeze(['self-experience.jsonl', 'later-events.jsonl',
+  'seal-events.jsonl', 'recall-events.jsonl', 'unfinished-events.jsonl', 'link-events.jsonl', 'chapter-events.jsonl'])
+
+export function migrationVersion(dir) {
+  const database = fileVersion(path.join(dir, 'memory.sqlite'))
+  if (database === MISSING) return null
+  return JSON.stringify([database, sourceVersions(dir, ['memory.sqlite-wal', 'memory.sqlite-journal', ...MIGRATED_SOURCES])])
+}
+
 /** dev:ino:size:mtimeNs:ctimeNs；文件不存在时是 missing。 */
 export function fileVersion(file) {
   try {

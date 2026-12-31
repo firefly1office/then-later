@@ -7,7 +7,7 @@ import path from 'node:path'
 import { parseAsOf } from './as-of.js'
 import { isThenable, sourcedVisibleRows } from './memory-layers.js'
 import { laterNoteHasContent, passagesOf, projectRecord, searchRows } from './search-core.js'
-import { DB_FILE } from './sqlite-store.js'
+import { DB_FILE, checkFileSources } from './sqlite-store.js'
 import { notesSince, sourceGraph, updatedThrough } from './refs-updated.js'
 import { keyOf, readVectors, sameModel, unit } from './vector-file.js'
 import { languageOf } from './embed-quiz.js'
@@ -19,7 +19,7 @@ import { allNamed, besides, ownNotes, withPeople } from './with-person.js'
 // 报错只用这几种。message 固定：不带路径、条数、原文，也不带 cause 和宿主的错误原文
 export const SEARCH_ERROR_MESSAGES = Object.freeze({
   SEARCH_ARG_INVALID: 'The search arguments are invalid.（查询参数不对。）',
-  SEARCH_BACKEND_UNSUPPORTED: 'Search does not support the SQLite store yet.（查询暂不支持 SQLite 库。）',
+  SEARCH_BACKEND_UNSUPPORTED: 'This database cannot be used for this operation.（此库无法用于本次操作。）',
   SEARCH_ALLOWS_INVALID: 'The visibility check (allows) must return true or false synchronously.（可见性判断 allows 要同步返回 true 或 false。）',
   SEARCH_STORE_UNREADABLE: 'The memory store could not be read, so nothing is returned.（记忆库读不出来，这次什么都不交出。）',
   SEARCH_STORE_BUSY: 'The memory store changed while it was being read; search again shortly.（读的过程中记忆库变了，稍后再查。）',
@@ -184,13 +184,20 @@ function projectRow(row, lang, byId, withRefs = false) {
 }
 
 // 现在看得见、出处也都看得见的行。marker 认得出是 allows 自己抛的那一个
+export function migratedSearch(dir) {
+  let file
+  try { file = fs.statSync(path.join(dir, DB_FILE), { throwIfNoEntry: false }) }
+  catch { throw searchError('SEARCH_STORE_UNREADABLE') }
+  if (file && (!file.isFile() || !file.size)) throw searchError('SEARCH_BACKEND_UNSUPPORTED')
+  return Boolean(file)
+}
+
 function visibleRows(dir, { asOf = null, allows, strictEvidence = false } = {}, marker = null) {
-  if (fs.existsSync(path.join(dir, DB_FILE))) throw searchError('SEARCH_BACKEND_UNSUPPORTED')
   try {
     return sourcedVisibleRows(dir, { asOf, backend: 'file', allows, keep: eligible, strictEvidence })
   } catch (error) {
     if (marker?.has(error)) throw searchError('SEARCH_ALLOWS_INVALID')
-    if (error?.code === 'MEMORY_CHANGED') throw searchError('SEARCH_STORE_BUSY')
+    if (error?.code === 'MEMORY_CHANGED' || error?.code === 'STORE_BUSY') throw searchError('SEARCH_STORE_BUSY')
     throw searchError('SEARCH_STORE_UNREADABLE')
   }
 }
@@ -203,7 +210,9 @@ const idsOf = (rows) => new Map(rows.map((row) => [row.id, row]))
  * view 是 { allows, asOf }：只要这一问看得见的那几段，补算时拿它排先后。
  */
 export function searchablePassages(dir, view) {
+  if (migratedSearch(dir)) throw searchError('SEARCH_BACKEND_UNSUPPORTED')
   const rows = visibleRows(dir, view && { asOf: view.asOf, allows: guardAllows(view.allows, new WeakSet()) })
+  if (migratedSearch(dir)) throw searchError('SEARCH_BACKEND_UNSUPPORTED')
   const byId = idsOf(rows)
   return rows.flatMap((row) => passagesOf(projectRecord(projectRow(row, 'zh', byId))).map(({ text }) => ({ id: row.id, text })))
 }
@@ -242,9 +251,17 @@ export function checkSearchOptions(dir, query, options) {
  */
 export function searchMemory(dir, query, options = {}, probe = null) {
   const args = checkSearchOptions(dir, query, options)
+  const migrated = migratedSearch(dir)
   const marker = new WeakSet()
   const rows = visibleRows(dir, { asOf: args.asOf, allows: guardAllows(args.allows, marker),
     strictEvidence: Boolean(args.basisChars || args.current) }, marker)
+  if (migrated !== migratedSearch(dir)) throw searchError('SEARCH_STORE_BUSY')
+  let storage
+  if (migrated) {
+    try { storage = { backend: 'file', relation: checkFileSources(dir) } }
+    catch (e) { throw searchError(e.code === 'STORE_BUSY' ? 'SEARCH_STORE_BUSY' : 'SEARCH_STORE_UNREADABLE') }
+    if (storage.relation === 'none') throw searchError('SEARCH_STORE_BUSY')
+  }
   try {
     const { limit, maxChars, lang, limitByOrigin } = args
     // allows 和出处检查仍看全体。按人挑过后再算更新和直接依据，引用了别人的回想本身还在。
@@ -254,11 +271,12 @@ export function searchMemory(dir, query, options = {}, probe = null) {
     const projected = scoped.map((row) => projectRow(row, lang, byId, Boolean(args.basisChars || limitByOrigin)))
     const result = searchRows(isWith ? projected.filter((_, i) => isWith(scoped[i])) : projected, query, {
       limit, maxChars, lang, limitByOrigin,
-      ...(args.vector ? { meaning: meaningOf(dir, query, args, probe) } : {}),
+      ...(args.vector && !migrated ? { meaning: meaningOf(dir, query, args, probe) } : {}),
       ...(lang === 'en' ? { noteVariant: 'N1', packing: 'top1whole' } : { noteVariant: 'A', later: true })
     })
     const basis = args.basisChars && directBasis(result.items, projected, args.basisChars)
-    const reply = basis ? { ...result, basis } : result
+    const reply = { ...result, ...(basis ? { basis } : {}),
+      ...(storage ? { storage, vectors: { used: false, reason: 'sqlite' } } : {}) }
     if (!args.current) return reply
     // 宿主标注的冲突不能因少看一条变成确认。用完整依据核对，涉及范围外的原文就不交付。
     const evidence = args.personId === undefined ? projected

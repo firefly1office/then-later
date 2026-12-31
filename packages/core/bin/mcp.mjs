@@ -49,7 +49,6 @@ import { BASIS_LIMITS } from '../lib/direct-basis.js'
 import { refsUpdatedOf } from '../lib/refs-updated.js'
 import { parseTime } from '../lib/instant.js'
 import { searchError, searchMemory } from '../lib/memory-search.js'
-import { DB_FILE } from '../lib/sqlite-store.js'
 import { createMeaningSearch } from '../lib/search-by-meaning.js'
 import { BLANK_DATA, checkArgShape, decodeUtf8, eachLine, NOT_UTF8, validateArgs, withoutNulls } from '../lib/entry-input.js'
 import { envDataDir, homeDataDir, otherHomeWithMemories, readEnv } from '../lib/env.js'
@@ -262,7 +261,8 @@ function searchTool(cfg) {
   const byMeaning = embed && createMeaningSearch(M, { embed, embedKind: readEnv('EMBED_MODEL'), readonly: Boolean(cfg.readonly), signal: cfg.signal })
   const extensions = cfg.searchExtensions === true
   const allowed = extensions ? new Set([...SEARCH_ARGS, 'basisChars']) : SEARCH_ARGS
-  const reply = ({ status, text, vectors, basis }) => ({ ok: true, status, text, ...(vectors ? { vectors } : {}), ...(basis ? { basis } : {}) })
+  const reply = ({ status, text, vectors, basis, storage }) => ({ ok: true, status, text,
+    ...(vectors ? { vectors } : {}), ...(basis ? { basis } : {}), ...(storage ? { storage } : {}) })
   // 只按 code 重新造一个：不带库里那个错误对象上的任何别的东西
   const fail = (e) => { throw searchError(typeof e?.code === 'string' ? e.code : 'SEARCH_INTERNAL') }
   // 直接调用工具也要保留 SEARCH_ARG_INVALID。
@@ -305,8 +305,8 @@ export function buildTools(cfg) {
   const M = cfg.mem
   const say = sayIn(cfg.lang)
   const ASOF = asOfArg(say)
-  // memory_search 只在 full 档，也读不了 SQLite 库。用不上它时，memory_recall 的说明和查空那句都不提它
-  const canSearch = () => cfg.profile !== 'compact' && !(M && fs.existsSync(path.join(M, DB_FILE)))
+  // 迁过的目录仍从原件按字面搜索。只在有这个工具的档位给出提示。
+  const canSearch = () => cfg.profile !== 'compact'
   const findTool = () => (canSearch() ? 'memory_search' : 'memory_recall')
   const recallIs = canSearch()
     ? { en: 'Recall your own experiences, for things that come to mind as you chat. It is strict and often returns nothing even when the experience is there: to answer a question about earlier events, use memory_search.',

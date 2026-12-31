@@ -97,7 +97,7 @@ claude mcp add then-later -- npx -y then-later-mcp
 
 - `ok`：入选的组都整组放下了；
 - `partial`：入选的组或组里的记录没放下，或原文只给了节选（文字里会写「这组还有 N 条没放下」「另有 N 组相关但没放下」）。还需要更多时，把 `maxChars` 调大再查一次，最多 64000；
-- `none`：这次没找到：可以说不确定，但不要编。`memory_recall` 的 `limit` 大于 0 且没命中也没有候选时是同一句，后面多半句，请它再用 `memory_search` 找一遍；`compact` 档和 SQLite 库用不上 `memory_search`，就没有这半句。
+- `none` 表示这次没有找到。`memory_recall` 的 `limit` 大于 0 且没有命中或候选时，full 档会建议再用 `memory_search` 查一次，迁移后也一样。compact 档没有这半句。
 
 **怎么算对得上**：英文按整词。中文按相邻的两三个字，再按单个的字另算一份分，两份加起来排先后；「的」「了」「那」这类虚字、「什么」「觉得」这类常用词不算。只靠单字对上的一组，至少要有三个不同的字，不够就找不到；而且只有对上的字最多的那条先放，别的等各组对上的都放完再补。可见、参与排名的记录里没有一组对上查询词或同义改写，就是 `none`，单字对上再多也不算找到。繁体和简体写法不同的字对不上（「貓」和「猫」），字形一样的字照样对得上。
 
@@ -134,7 +134,7 @@ claude mcp add then-later -- npx -y then-later-mcp
 | 代码 | 什么时候 | 本机服务 |
 | --- | --- | --- |
 | `SEARCH_ARG_INVALID` | 工具拒绝参数（HTTP 在工具调用前发现未知字段等会回 `400 invalid_arguments`） | 400 `rejected` |
-| `SEARCH_BACKEND_UNSUPPORTED` | 数据目录里是 SQLite 库（`memory.sqlite`） | 500 `storage_error` |
+| `SEARCH_BACKEND_UNSUPPORTED` | `memory.sqlite` 为空、不是普通文件，或在迁移目录单独请求补向量 | 500 `storage_error` |
 | `SEARCH_STORE_UNREADABLE` | 库读不出来 | 500 `storage_error` |
 | `SEARCH_STORE_BUSY` | 读的过程中库变了，稍后再查 | 503 `busy`，带 `Retry-After` |
 | `SEARCH_INTERNAL` | 查询内部出错 | 500 `storage_error` |
@@ -170,6 +170,7 @@ claude mcp add then-later -- npx -y then-later-mcp
 | `vectors` | 意思 |
 | --- | --- |
 | `{ used: true }` | 用上了 |
+| `{ used: false, reason: 'sqlite' }` | 迁移目录只查 JSONL 原件，不请求向量。另见 `storage.relation`，`equal` 表示逐行相同，`store-prefix` 表示原件又有追加，库里只有开头一段 |
 | `{ used: false, reason: 'missing', missing: 3 }` | 看得见的记录还差 3 段没算，这次照字面排。多半是正在后台补，过一会儿再查就用得上；一直是这个数时，检查是否只读、服务是否能处理这些段落 |
 | `{ used: false, reason: 'language' }` | 这个模型不认得问句这种话（有汉字算中文，别的算英文）。要换一个认得的 |
 | `{ used: false, reason: 'service' }` | 服务没开，没及时答上来，或者给回来的向量不能用 |

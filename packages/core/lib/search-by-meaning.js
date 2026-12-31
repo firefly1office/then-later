@@ -1,7 +1,7 @@
 // 给 memory_search 接上算向量的服务（MCP 和本机 HTTP 服务用）：查之前把库里缺的补上，服务不通就照字面答，不让人干等。
 // 库函数 searchMemory 不管这些，那边由宿主自己先 refreshVectors，再把问句的向量交进来。
 import { askTwice, maybeTooLong } from './embed-error.js'
-import { checkSearchOptions, searchMemory, searchablePassages } from './memory-search.js'
+import { checkSearchOptions, migratedSearch, searchError, searchMemory, searchablePassages } from './memory-search.js'
 import { SOURCES, fillVectors, stamp } from './refresh-vectors.js'
 import { PROBE, VECTORS_FILE, keyOf, packVector, unpackVector } from './vector-file.js'
 
@@ -23,15 +23,20 @@ export function createMeaningSearch(dir, { embed, embedKind, readonly = false, s
 
   // 问句的向量、认模型那句的向量。两段一起送；一起送不收、分开送收的，往后都分开
   async function askBoth(query, signal) {
+    // 第一次调用、重试和拆分之间都可能完成迁移。
+    const ask = (texts) => askTwice(() => {
+      if (migratedSearch(dir)) throw searchError('SEARCH_BACKEND_UNSUPPORTED')
+      return embed(texts, signal)
+    })
     const together = !apart
     if (together) {
       try {
-        const both = await askTwice(() => embed([query, PROBE], signal))
+        const both = await ask([query, PROBE])
         if (both.length === 2) return both
       } catch (error) { if (!maybeTooLong(error)) throw error }
     }
     const both = []
-    for (const text of [query, PROBE]) both.push((await askTwice(() => embed([text], signal)))[0])
+    for (const text of [query, PROBE]) both.push((await ask([text]))[0])
     if (together) apart = true
     return both
   }
@@ -59,7 +64,11 @@ export function createMeaningSearch(dir, { embed, embedKind, readonly = false, s
     const active = signal && requestSignal && AbortSignal.any
       ? AbortSignal.any([signal, requestSignal]) : requestSignal || signal
     checkSearchOptions(dir, query, options)
-    const byWording = () => ({ ...searchMemory(dir, query, options), vectors: { used: false, reason: 'service' } })
+    if (migratedSearch(dir)) return searchMemory(dir, query, options)
+    const byWording = () => {
+      const reply = searchMemory(dir, query, options)
+      return reply.storage ? reply : { ...reply, vectors: { used: false, reason: 'service' } }
+    }
     if (now() < askAgain) return byWording()
     const asked = (async () => {
       // 认模型那句每回都跟着问：服务底下换了模型，名字、长短又都没变的，只有这样看得出来
@@ -76,6 +85,7 @@ export function createMeaningSearch(dir, { embed, embedKind, readonly = false, s
     try {
       const got = await Promise.race([asked.catch(() => null), late])
       active?.throwIfAborted()
+      if (migratedSearch(dir)) return searchMemory(dir, query, options)
       if (!got) {
         apart = false // 分开问还赶不上的，下一问重新一起问：也许只是那一回没收
         askAgain = now() + quiet

@@ -108,7 +108,7 @@ export interface SearchItem {
 export type SearchVectorsState =
   | { used: true }
   | { used: false; reason: 'missing'; missing: number }
-  | { used: false; reason: 'model' | 'language' | 'no-hit' }
+  | { used: false; reason: 'model' | 'language' | 'no-hit' | 'sqlite' }
 
 export interface SearchRowsResult {
   status: 'none' | 'ok' | 'partial'

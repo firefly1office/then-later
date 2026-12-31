@@ -120,6 +120,12 @@ recall(dir, '码头', { backend: 'sqlite', mark: true })                        
 - `markRecalled` 遇到不存在或已封存的经历会抛 `EXPERIENCE_NOT_FOUND`。召回和记想起之间可能发生封存，宿主要处理这个错误。返回 `false` 表示没记上。单独调用 `markRecalled` 遇到 `LOCK_TIMEOUT` 或 `STORE_BUSY` 可稍后重试。带 `mark: true` 的 `recall` 在记想起时等不到锁，仍返回召回结果，次数不增加。
 - **库被别的写者锁住时**，`BEGIN IMMEDIATE` 最多尝试 3 次（含首次），每次最多等 5 秒（`busy_timeout`），仍然锁不上就报 `STORE_BUSY`。
 
+### 迁移后继续搜索
+
+`searchMemory` 与 full 档的 `memory_search` 继续使用默认经历视图。程序逐类比对原件与库中的经历和六类事件，确认内容、顺序一致或库里只有原件开头的连续部分，才从 JSONL 读。若库中多出原件没有的记录、发生分叉或无法核实，默认读取会拒绝，搜索报告错误。请先保留两边原件再排查。显式 SQLite 读取仍要通过新鲜度检查。
+
+迁移目录只按字面搜索，跳过向量调用和补算。结果里 `vectors` 为 `{ used: false, reason: 'sqlite' }`，`storage.backend` 为 `file`。`storage.relation` 为 `equal` 表示逐行相同，为 `store-prefix` 表示库落后。即使逐行相同，复制后文件身份不同仍可能需要重签。原件或库变化后，首次核对可能读取全部内容。
+
 ### 封存历史核对与修复工具
 
 目录里有 `memory.sqlite` 时，file 后端的默认展示读取也会先核两边的封存历史。库必须和 JSONL 相同，或只是 JSONL 的一段前缀；库里多出 JSONL 没有的封存，或顺序分叉，抛 `STORAGE_SEAL_DIVERGED`。没有 `node:sqlite`、核不了时抛 `STORAGE_SEAL_UNVERIFIABLE`，不会把唯一可能留着封存证据的库当成无关文件。
