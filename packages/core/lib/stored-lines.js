@@ -1,4 +1,5 @@
-import { clipText } from './text-boundary.js'
+import { beforeImaginedLabel } from './event-evidence.js'
+import { clipText, wholeRange } from './text-boundary.js'
 
 // 存进去的话（别人说的、她写的）可能带换行。渲染成文字时，库自己写的标题和字段都顶格，
 // 所以原文从第二行起一律往里缩：别人一句带换行的话，冒充不了「【现在】」「- 现在时间：」这样的行，
@@ -37,10 +38,13 @@ export function jsonText(value, space) {
 
 // 短的那几处（memory、醒来、自动递的）跟在原话后面的一句：约好的事后来取消了，不能只递出约好那半句。
 // thoughts 按写下的先后；只摆最近一次，不止一次就说清几次。没有后来的想法时是空的
-export function laterHint(thoughts, lang, maxChars = 60) {
-  const all = thoughts.filter((s) => typeof s === 'string' && s.trim())
+// 标了想象的不算后来：最近一笔是想象的，不能盖住前一笔「取消了」
+// 太长时两头都留：「取消了」常写在末尾，只留开头又会漏掉
+export function laterHint(thoughts, lang, maxChars = 120) {
+  const all = Array.isArray(thoughts) ? thoughts.filter((s) => typeof s === 'string').map((s) => beforeImaginedLabel(s).trim()).filter(Boolean) : []
   if (!all.length) return ''
-  const last = all[all.length - 1], text = clipText(last, maxChars) + (last.length > maxChars ? '…' : '')
+  const last = oneLine(all[all.length - 1]), head = Math.ceil(maxChars * 0.6)
+  const text = last.length <= maxChars ? last : clipText(last, head) + '……' + wholeRange(last, last.length - (maxChars - head), last.length).text
   if (lang === 'en') return (all.length > 1 ? ' (' + all.length + ' later thoughts, latest: ' : ' (thought later: ') + text + ')'
   return (all.length > 1 ? '（后来想过 ' + all.length + ' 次，最近一次：' : '（后来想：') + text + '）'
 }

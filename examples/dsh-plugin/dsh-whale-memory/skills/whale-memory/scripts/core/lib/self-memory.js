@@ -17,17 +17,25 @@ function readJsonl(file) {
 // 她自己的经历（自己的时间写的）：走 loadAll，id 和后记都与 self-experience 一致
 // 她封存了的不进这里：被问到"你自己"时不该把她不想再提的事翻出来
 export function loadExperiences(dir) {
-  return loadAll(dir).filter((r) => !r.sealed).map((r) => ({
+  return openRows(dir).map(itemOf)
+}
+
+const openRows = (dir) => loadAll(dir).filter((r) => !r.sealed)
+const notesOf = (r) => (r.later || []).filter((l) => typeof l.thought === 'string' && l.thought.trim())
+
+function itemOf(r) {
+  const notes = notesOf(r).map((l) => l.thought)
+  return {
     id: r.id,
     at: r.at || r.day || '',
     kind: r.kind || '其它',
     text: clipText(String(r.then.text || ''), 400),
     thought: clipText(String(r.then.thought || ''), 200),
     later: (r.later || []).map((l) => String(l.thought || '')).join(' '),
-    laterNotes: (r.later || []).map((l) => String(l.thought || '')).filter((s) => s.trim()),
+    ...(notes.length ? { laterNotes: notes } : {}),
     origin: 'own-time',
     author: 'self'
-  }))
+  }
 }
 
 // 她的日记（可能提到别人，默认只在主人私聊用）
@@ -44,7 +52,8 @@ export function loadDiaries(dir) {
 }
 
 export function recall(dir, query, { includeDiary = false, limit = 4, minOverlap = 1, minRatio = 0.6, mode = 'strict' } = {}) {
-  const pool = loadExperiences(dir).concat(includeDiary ? loadDiaries(dir) : [])
+  const rowOf = new Map(openRows(dir).map((r) => [itemOf(r), r]))
+  const pool = [...rowOf.keys()].concat(includeDiary ? loadDiaries(dir) : [])
   const q = String(query || '')
   const parsed = queryTerms(q)
   const required = requiredOverlap(parsed, { mode, minOverlap, minRatio })
@@ -60,31 +69,54 @@ export function recall(dir, query, { includeDiary = false, limit = 4, minOverlap
     out.push(x.r)
     if (out.length >= limit) break
   }
-  // 同一句记过不止一次的只摆一条。没摆的那条后来改过主意，就把那一笔附上，不然取消了也看不出
-  const lastNote = (r) => r.laterNotes?.at(-1)
-  return out.map((r) => {
-    const twin = pool.filter((x) => x !== r && x.text === r.text && lastNote(x)).sort((a, b) => String(a.at).localeCompare(String(b.at))).at(-1)
-    return twin && lastNote(twin) !== lastNote(r) ? { ...r, sameTextLater: { at: twin.at, laterNotes: twin.laterNotes } } : r
-  })
+  return out.map((r) => withTwin(r, rowOf))
+}
+
+// 同一句记过不止一次的只摆一条。没摆的那几条里，后来又改了主意的，把最近改的那一笔附上，不然取消了也看不出
+function withTwin(item, rowOf) {
+  const own = rowOf.get(item)
+  if (!own) return item
+  let twin = null, last = null
+  for (const row of rowOf.values()) {
+    if (row === own || row.then.text !== own.then.text) continue
+    const note = notesOf(row).at(-1)
+    if (note && (!last || (Date.parse(note.at) || 0) >= (Date.parse(last.at) || 0))) { twin = row; last = note }
+  }
+  if (!twin || last.thought === notesOf(own).at(-1)?.thought) return item
+  return { ...item, sameTextLater: { id: twin.id, day: twin.day || localDay(twin.at), laterNotes: notesOf(twin).map((l) => l.thought) } }
+}
+
+function twinHint(twin, lang, maxChars) {
+  const hint = laterHint(twin?.laterNotes, lang, maxChars)
+  if (!hint) return ''
+  const day = /^\d{4}-\d\d-\d\d$/.test(twin.day) && !Number.isNaN(Date.parse(twin.day)) ? twin.day.slice(5) : ''
+  return lang === 'en' ? ' (also written ' + (day || 'another time') + '; ' + hint.slice(2) : '（' + (day || '另有一次') + ' 也记过这句，' + hint.slice(1)
 }
 
 export function renderBlock(items, { lang = 'zh', title = lang === 'en' ? '[Your own memories (yours, not something someone told you)]' : '【我的记忆（我自己的，不是谁告诉我的）】', maxChars = 320 } = {}) {
-  if (!items || !items.length) return ''
-  const thought = (s) => (lang === 'en' ? ' (thought then: ' + s + ')' : '（当时想：' + s + '）')
+  if (!items || !items.length || maxChars < 1) return ''
+  const thoughtOf = (s) => (lang === 'en' ? ' (thought then: ' + s + ')' : '（当时想：' + s + '）')
+  const clip = (s) => clipText(s, maxChars - 1) + '…'
   const lines = [title]
+  let skipped = false
   for (const r of items) {
     const when = (r.day || localDay(r.at)).slice(5, 10)
-    const twin = r.sameTextLater
-    const later = laterHint(r.laterNotes || [r.later], lang)
-      + (twin ? (lang === 'en' ? ' (also written ' : '（') + localDay(twin.at).slice(5, 10) + (lang === 'en' ? '; ' : ' 也记过这句，') + laterHint(twin.laterNotes, lang).replace(/^（| \(/, '') : '')
-    const line = '- ' + (when ? when + ' ' : '') + clipText(String(r.text), 70) + (r.thought ? thought(clipText(String(r.thought), 40)) : '') + later
-    // 后来那笔放不下，这条就整条不递：只剩前半句，取消了的约会看着还在
-    if (later && joinLines([...lines, line]).length > maxChars) {
-      if (joinLines([...lines, '…']).length <= maxChars) lines.push('…')
-      break
+    const head = '- ' + (when ? when + ' ' : '') + clipText(String(r.text), 70)
+    const thought = r.thought ? thoughtOf(clipText(String(r.thought), 40)) : ''
+    const later = (n) => (laterHint(r.laterNotes, lang, n) || laterHint([r.later], lang, n)) + twinHint(r.sameTextLater, lang, n)
+    const long = later()
+    if (!long) {
+      const now = joinLines(lines), next = joinLines([...lines, head + thought])
+      if (next.length > maxChars) return now.length <= maxChars && now.length + 2 > maxChars ? now : clip(next)
+      lines.push(head + thought)
+      continue
     }
-    lines.push(line)
+    // 后来那笔一定跟着原话。放不下先省「当时想」，再把后来那笔缩短，还不行这条就不递：只剩前半句，取消了的约会看着还在
+    const line = [head + thought + long, head + long, head + later(60)].find((s) => joinLines([...lines, s]).length <= maxChars)
+    if (line) lines.push(line)
+    else skipped = true
   }
+  if (skipped && joinLines([...lines, '…']).length <= maxChars) lines.push('…')
   const out = joinLines(lines)
-  return out.length <= maxChars ? out : clipText(out, maxChars - 1) + '…'
+  return out.length <= maxChars ? out : clip(out)
 }
