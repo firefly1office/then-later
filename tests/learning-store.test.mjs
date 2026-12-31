@@ -6,6 +6,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { safeRemove, tmpDir } from './_safety.mjs'
 import { eraseExperience, sealEvents, selfExperience, unfinishedEvents } from '../packages/core/index.js'
+import { exportArchive, importArchive } from '../packages/core/lib/archive.js'
 import { createLearner } from '../packages/learning/index.js'
 import { folderStamp, sqliteStore } from '../packages/learning/node.js'
 
@@ -48,6 +49,26 @@ test('关掉再开，学到的还在；上回给的收据照样能撤', { skip }
   assert.deepEqual([asked.changed, asked.basis], [true, receipts])
   again.takeBack(receipts[2])
   assert.equal(s.ask(again, '陶杯').changed, false)
+})
+
+test('另存和覆盖旧备份都会让撤回的学习结果重新计数，回执提醒再撤回', { skip }, async (t) => {
+  const s = await studio(t)
+  const withLedger = (dir, run) => {
+    const store = sqliteStore(join(dir, 'choices.db'))
+    try { return run(createLearner({ owner, store, read: () => selfExperience.loadAll(dir) })) } finally { store.close() }
+  }
+  const receipt = withLedger(s.dir, l => l.result({ forId: s.ask(l, '纸灯').id, target: s.open.纸灯 }).id)
+  const from = exportArchive(s.dir, join(s.root, 'packs')).dir
+  withLedger(s.dir, l => l.takeBack(receipt))
+  const count = dir => withLedger(dir, l => l.report().goals.resume.results)
+  assert.equal(count(s.dir), 0)
+  const into = join(s.root, 'copy')
+  const copy = importArchive(from, s.dir, { into, lang: 'en' })
+  assert.deepEqual([count(into), count(s.dir)], [1, 0])
+  const replaced = importArchive(from, s.dir, { force: true, lang: 'zh' })
+  assert.equal(count(s.dir), 1)
+  assert.match(copy.warning, /learning.*withdraw/i)
+  assert.match(replaced.warning, /学习.*撤回.*再撤/)
 })
 
 test('没动过记忆目录就不重读；封存、解封、写完、擦掉，下一问就跟上', { skip }, async (t) => {

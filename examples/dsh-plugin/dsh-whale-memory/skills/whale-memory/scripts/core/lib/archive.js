@@ -1235,6 +1235,7 @@ function stageImport(fromDir, memDir, target, { force = false, allowRestoringWit
   let installed = false
   let removedEmpty = false
   let journalWritten = false
+  let learning = false
   try {
     for (const f of manifest.files) {
       const source = safeJoin(src, f.name)
@@ -1245,6 +1246,10 @@ function stageImport(fromDir, memDir, target, { force = false, allowRestoringWit
       const copied = fs.readFileSync(dest)
       if (copied.length !== f.bytes || sha256(copied) !== f.sha256) {
         throw new Error('Export changed during import: ' + f.name + '（导入期间备份内容发生变化）')
+      }
+      // 学习账本可改名。只认已拷贝的 SQLite 文件里的建表语句，不另开库。
+      if (!learning && f.name !== DB_FILE && copied.subarray(0, 16).toString() === 'SQLite format 3\0') {
+        learning = copied.includes('CREATE TABLE learning_v1 (scope TEXT PRIMARY KEY')
       }
     }
     // 只在暂存夹开库，避免在两边原目录生成 WAL 旁文件。空目录演练保留原貌。
@@ -1467,6 +1472,9 @@ function stageImport(fromDir, memDir, target, { force = false, allowRestoringWit
         + say('备份里的 memory.sqlite 和 JSONL 对不上，多半是迁移以后又写过东西。文件都恢复了，按文件读写不受影响；要按 SQLite 读，先把库另存一份，再重新迁移。',
           'memory.sqlite in this backup does not match the JSONL files, most likely because something was written after the migration. All files were restored and the file backend works as usual. To read through SQLite, save a copy of the database, then migrate again.')
     }
+    if (learning) receipt.warning = (receipt.warning ? receipt.warning + ' ' : '')
+      + say('学习账本回到备份当天。后来撤回的结果可能重新计数，请再撤回一次。',
+        'The learning ledger was restored to its state at backup. Results withdrawn since then may count again. Withdraw them again.')
     if (fresh) {
       receipt.into = target
       receipt.note = (receipt.note ? receipt.note + ' ' : '') + say('把你程序里的记忆目录改成这个路径：', 'Point your program’s memory directory here: ') + target
