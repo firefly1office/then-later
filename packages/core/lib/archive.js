@@ -592,7 +592,8 @@ export function exportArchive(memDir, outDir, { name = '' } = {}) {
   if (!fs.existsSync(memDir)) throw archiveArgument('--data', 'Memory directory not found: ' + memDir + '（没有找到记忆目录：' + memDir + '）')
   const target = path.resolve(outDir, name || 'memory-export-' + stamp())
   if (inside(target, memDir) || inside(memDir, target)) throw archiveArgument('--out', 'Export directory and memory directory must not be inside each other: ' + target + '（导出目录不能和记忆目录互相包含：' + target + '）')
-  if (fs.existsSync(target)) throw archiveArgument('--out', 'Export directory already exists: ' + target + '（导出目录已存在：' + target + '）')
+  const conflict = () => archiveArgument('--out', 'Export directory already exists: ' + target + '（导出目录已存在：' + target + '）')
+  if (fs.existsSync(target)) throw conflict()
 
   // 包的清单叫什么：先按拷之前的文件定一次（要拒绝的话，一个文件都还没拷）；每一轮拷的时候再按那一轮的文件定一次
   const first = collectFiles(memDir)
@@ -631,7 +632,12 @@ export function exportArchive(memDir, outDir, { name = '' } = {}) {
       cleanTarget()
       sleepBlocking(200 * attempt)
     }
-    fs.mkdirSync(target, { recursive: true })
+    fs.mkdirSync(path.dirname(target), { recursive: true })
+    // 每一轮都要独占新目录，抢不到就退出，不能清理别人的包。
+    try { fs.mkdirSync(target) } catch (error) {
+      if (error.code === 'EEXIST') throw conflict()
+      throw error
+    }
     manifestFiles = []
     bytes = 0
     // 先开库并读一下：有中断事务留下的回滚日志时，SQLite 在这一步把库恢复原样（之后才取「拷之前」）
