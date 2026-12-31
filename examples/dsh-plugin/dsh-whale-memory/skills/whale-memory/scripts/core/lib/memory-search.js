@@ -14,7 +14,7 @@ import { languageOf } from './embed-quiz.js'
 import { BASIS_LIMITS, directBasis } from './direct-basis.js'
 import { currentEvidence, currentProblem } from './current-evidence.js'
 import { parseTime } from './instant.js'
-import { allNamed, withPeople } from './with-person.js'
+import { allNamed, onlyPeople } from './with-person.js'
 
 // 报错只用这几种。message 固定：不带路径、条数、原文，也不带 cause 和宿主的错误原文
 export const SEARCH_ERROR_MESSAGES = Object.freeze({
@@ -247,11 +247,11 @@ export function searchMemory(dir, query, options = {}, probe = null) {
     strictEvidence: Boolean(args.basisChars || args.current) }, marker)
   try {
     const { limit, maxChars, lang, limitByOrigin } = args
-    const byId = idsOf(rows)
-    const projected = rows.map((row) => projectRow(row, lang, byId, Boolean(args.basisChars || limitByOrigin)))
-    // 跟谁只管挑，不管看不看得见：引用了别人那件的回想，照样是跟这个人的。拿 allows 来挑，它会跟着出处一起不见
-    const isWith = args.personId === undefined ? null : withPeople(args.personId)
-    const result = searchRows(isWith ? projected.filter((_, i) => isWith(rows[i])) : projected, query, {
+    // allows 和出处检查仍看全体。按人挑过后再算更新和直接依据，引用了别人的回想本身还在。
+    const scoped = onlyPeople(rows, args.personId)
+    const byId = idsOf(scoped)
+    const projected = scoped.map((row) => projectRow(row, lang, byId, Boolean(args.basisChars || limitByOrigin)))
+    const result = searchRows(projected, query, {
       limit, maxChars, lang, limitByOrigin,
       ...(args.vector ? { meaning: meaningOf(dir, query, args, probe) } : {}),
       ...(lang === 'en' ? { noteVariant: 'N1', packing: 'top1whole' } : { noteVariant: 'A', later: true })
@@ -259,7 +259,12 @@ export function searchMemory(dir, query, options = {}, probe = null) {
     const basis = args.basisChars && directBasis(result.items, projected, args.basisChars)
     const reply = basis ? { ...result, basis } : result
     if (!args.current) return reply
-    return { ...reply, current: currentEvidence(reply, projected, args.current, args.asOf) }
+    // 宿主标注的冲突不能因少看一条变成确认。用完整依据核对，涉及范围外的原文就不交付。
+    const evidence = args.personId === undefined ? projected
+      : projected.concat(rows.filter(row => !byId.has(row.id)).map(row => projectRow(row, lang, byId)))
+    const current = currentEvidence(reply, evidence, args.current, args.asOf)
+    if (current.sources?.some(source => !byId.has(source.id))) return { ...reply, current: { status: 'unknown', reason: 'incomplete', evidence: [] } }
+    return { ...reply, current }
   } catch {
     throw searchError('SEARCH_INTERNAL')
   }

@@ -38,7 +38,7 @@ import { assertSealStorage } from './seal-storage.js'
 import { memoryVersions, versionsCompatible, memoryChanged, withConsistentRead, withConsistentReadAsync, assertVersionsUnchanged, internals as consistentInternals } from './consistent-read.js'
 import { joinLines } from './stored-lines.js'
 import { notesSince, sourceGraph, updatedThrough } from './refs-updated.js'
-import { onlyPeople } from './with-person.js'
+import { ownNotes, withPeople } from './with-person.js'
 
 const FILE = 'self-experience.jsonl'
 const WEIGHTS = new Set(['important', 'normal', 'minor'])
@@ -542,6 +542,22 @@ function buildCrossRef(pairs, representatives = null, side = null) {
   return { pointers, cited }
 }
 
+// 找不到的编号也不能当作同一个人的。兼顾旧行上存下来的附带字段。
+function keepKnownRefs(pairs, pointers) {
+  const known = id => pointers.has(id)
+  const keep = (obj, key, test) => {
+    if (!Array.isArray(obj[key]) || !obj[key].length) return
+    const kept = obj[key].filter(test)
+    if (kept.length) obj[key] = kept
+    else delete obj[key]
+  }
+  for (const { row } of pairs) {
+    keep(row.then, 'refs', known)
+    keep(row, 'also', one => known(one?.id ?? one))
+    keep(row, 'refsUpdated', p => known(p?.id) && (!p.through || (Array.isArray(p.through) && p.through.every(known))))
+  }
+}
+
 // 这条写下之后，它引用的那件又添了后记：指路上带 laterSince。封存着的那头什么都不带；引用的是自己也不算
 function withLaterSince(hit, row, seq) {
   if (hit.p.sealed || hit.seq === seq) return hit.p
@@ -607,17 +623,18 @@ export function loadAll(dir, opts = {}) {
 }
 
 // 默认视图读出的行（不计「挡掉了几条」：默认视图不透露封存件数）。closeDependents 只给分层视图（memory-layers）用
-function loadView(dir, opts = {}) {
-  if (wantsFullView(publicViewOptions(opts))) return loadViewOnce(dir, opts)
+// refsFor 只限定附带内容。仍要用全部行认领旧编号、点名查找和提示相近名字。
+function loadView(dir, opts = {}, refsFor) {
+  if (wantsFullView(publicViewOptions(opts))) return loadViewOnce(dir, opts, refsFor)
   return withConsistentRead(dir, () => {
     if (backendName(opts.backend) === 'file') assertSealStorage(dir)
-    return loadViewOnce(dir, opts)
+    return loadViewOnce(dir, opts, refsFor)
   })
 }
 
-function loadViewOnce(dir, opts = {}) {
+function loadViewOnce(dir, opts, refsFor) {
   // 只取认得的选项：调用方的选项对象里别的东西（比如内部用的封存表）一律不往下传
-  const read = { asOf: opts.asOf ?? null, allowSealCorrupt: Boolean(opts.allowSealCorrupt), allowCorrupt: Boolean(opts.allowCorrupt), backend: opts.backend ?? 'file' }
+  const read = { refsFor, asOf: opts.asOf ?? null, allowSealCorrupt: Boolean(opts.allowSealCorrupt), allowCorrupt: Boolean(opts.allowCorrupt), backend: opts.backend ?? 'file' }
   if (wantsFullView(publicViewOptions(opts))) return loadFull(dir, read)
   let actions = null
   let table = null
@@ -634,7 +651,7 @@ function identitiesOf(rows, dir) {
 }
 
 
-function loadFull(dir, { asOf = null, allowSealCorrupt = false, allowCorrupt = false, backend = 'file', currentSeal = false, onSide = null, strictEvidence = false } = {}) {
+function loadFull(dir, { refsFor, asOf = null, allowSealCorrupt = false, allowCorrupt = false, backend = 'file', currentSeal = false, onSide = null, strictEvidence = false } = {}) {
   const until = parseAsOf(asOf)
   const rawMode = Boolean(allowSealCorrupt || allowCorrupt)
   const src = backendName(backend) === 'sqlite' ? sqliteSource(dir) : fileSource(dir, strictEvidence)
@@ -660,8 +677,15 @@ function loadFull(dir, { asOf = null, allowSealCorrupt = false, allowCorrupt = f
   side.representatives = new Set()
   firstByCur.clear()
   for (const row of viewed) if (!firstByCur.has(row.id)) { firstByCur.add(row.id); side.representatives.add(row) }
-  const cross = buildCrossRef(viewed.map((row, seq) => ({ seq, row })), side.representatives, side)
-  for (let seq = 0; seq < viewed.length; seq++) attachLinks(attachRefs(viewed[seq], seq, cross, side), seq, cross, side)
+  // 先认领旧编号和后记，再限定引用两端。范围外的行不参与反向引用，也不能占掉间接更新的名额。
+  let pairs = viewed.map((row, seq) => ({ seq, row }))
+  if (refsFor) {
+    pairs = pairs.filter(({ row }) => !row.retired && !(currentSeal && row.sealed) && refsFor(row))
+    for (const { row } of pairs) row.later = ownNotes(row)
+  }
+  const cross = buildCrossRef(pairs, side.representatives, side)
+  if (refsFor) keepKnownRefs(pairs, cross.pointers)
+  for (const { row, seq } of pairs) attachLinks(attachRefs(row, seq, cross, side), seq, cross, side)
   return viewed
 }
 
@@ -684,10 +708,11 @@ function readTimelineOnce(dir, { from, to, asOf, backend, limit = 8, id, personI
   }
   if (from && to && from > to) throw inputError('from must not be after to（开始日期不能晚于结束日期）')
   if (!Number.isSafeInteger(limit) || limit < 0) throw new Error('limit must be a non-negative integer')
-  const viewRows = loadView(dir, { asOf, backend, includeSealed, reason })
+  const isWith = personId === undefined ? null : withPeople(personId)
+  const viewRows = loadView(dir, { asOf, backend, includeSealed, reason }, isWith)
   const full = wantsFullView({ includeSealed, reason })
-  const selected = onlyPeople(id ? [namedRow(dir, id, viewRows, { backend, includeSealed, reason })].filter(Boolean) : viewRows, personId).filter(r => {
-    return (!from || r.day >= from) && (!to || r.day <= to)
+  const selected = (id ? [namedRow(dir, id, viewRows, { backend, includeSealed, reason })].filter(Boolean) : viewRows).filter(r => {
+    return (!isWith || isWith(r)) && (!from || r.day >= from) && (!to || r.day <= to)
   })
   const out = { rows: limit ? selected.slice(-limit) : [] }
   if (full && !id) out.sealedHidden = viewRows.filter((r) => r.sealed && !(asOf && r.sealed.afterAsOf)).length
@@ -1511,7 +1536,9 @@ function recallInner(dir, query, { limit = 3, minOverlap = 1, mark = false, minR
   }
   // 默认视图里本来就没有封存的；includeSealed 要带 reason（见 visibility.js）
   // personId：只在跟这个人的里头找，哪种检索都一样；图扩展的邻居也只从里头补
-  const rows = onlyPeople(loadAll(dir, { asOf, backend, includeSealed: full, ...(full ? { reason } : {}) }), personId)
+  const isWith = personId === undefined ? null : withPeople(personId)
+  const view = loadView(dir, { asOf, backend, includeSealed: full, ...(full ? { reason } : {}) }, isWith)
+  const rows = isWith ? view.filter(isWith) : view
   if (!Number.isSafeInteger(limit) || limit < 0) throw new RangeError('limit must be a non-negative integer')
   const q0 = String(query || '')
   const ctxText = Array.isArray(context) ? context.filter(Boolean).join(' ') : String(context || '')

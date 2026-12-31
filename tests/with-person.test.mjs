@@ -5,12 +5,13 @@ import path from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { buildTools, createServer } from '../packages/core/bin/mcp.mjs'
-import { addExperience, loadAll, readTimeline, recall, reviseExperience, setSealed } from '../packages/core/lib/self-experience.js'
+import { addExperience, linkExperiences, loadAll, readTimeline, recall, reviseExperience, setSealed } from '../packages/core/lib/self-experience.js'
 import { lastMentionOf, recallWithCandidates } from '../packages/core/lib/recall-candidates.js'
 import { explainRecall } from '../packages/core/lib/recall-explain.js'
 import { searchMemory } from '../packages/core/lib/memory-search.js'
 import { exportMemory } from '../packages/core/lib/export-memory.js'
 import { inOrder } from '../packages/core/lib/with-person.js'
+import { dayOf, iso, rec, writeStore } from './_memory-search-helpers.mjs'
 import { safeRemove, tmpDir } from './_safety.mjs'
 
 function store(t) {
@@ -78,6 +79,118 @@ function mcp(t, cfg = {}) {
 }
 const textOf = (dir, item) => item && loadAll(dir).find((row) => row.id === item.id).then.text
 const seen = (dir, res) => res.items.map((item) => (item.latest ? '最近：' : '') + textOf(dir, item))
+
+test('按人查找：大家都在场时，引用、后记、联想和直接依据照旧', t => {
+  const { dir, put, call } = mcp(t, { searchExtensions: true })
+  const who = ['甲', '丙'], query = '海边灯塔'
+  const from = put('约在码头', who)
+  const to = put(query, who, undefined, { refs: [from] })
+  reviseExperience(dir, { id: from, thought: '改在桥头' })
+  assert.ok(linkExperiences(dir, { from, to, reason: '都是集合地点' }).ok)
+  assert.equal(exportMemory(dir, { personId: '甲' }), exportMemory(dir))
+  assert.deepEqual(recall(dir, query, { personId: who }), recall(dir, query))
+  assert.deepEqual(readTimeline(dir, { id: to, personId: who }), readTimeline(dir, { id: to }))
+  const args = { query, basisChars: 2000 }
+  const hit = call('memory_search', { ...args, who })
+  assert.equal(hit.basis.delivery, 'complete')
+  assert.deepEqual(hit, call('memory_search', args))
+})
+
+test('按人导出：同范围的出处、后记、间接更新和联想逐字保留，别人的不留痕迹', t => {
+  const { dir } = store(t)
+  const both = ['甲', '丙']
+  const row = (id, personId, refs, more) => rec(id, id + '的原话', { then: { state: { personId }, ...(refs && { refs }) }, ...more })
+  const note = id => ({ id, at: iso(9), day: dayOf(), thought: id + '的后记' })
+  const link = to => ({ from: '行程', to, reason: to + '的理由', at: iso(8), day: dayOf() })
+  const mine = [row('起点', both), row('路线', both, ['起点'], { formerId: '旧路线' }), row('行程', both, ['旧路线'])]
+  writeStore(dir, { exp: mine, later: [note('起点'), note('行程')], links: [link('路线')] })
+  const clean = exportMemory(dir)
+  assert.equal(exportMemory(dir, { personId: both }), clean)
+  assert.deepEqual(JSON.parse(clean.trim().split('\n').at(-1)).refsThrough[0].through, ['路线'])
+  const extra = [row('乙', '乙', ['行程'], { formerId: '旧乙' }), row('单人', '甲', ['行程']), row('无名', undefined, ['行程']),
+    row('过期', both, ['行程'], { day: dayOf(-1440) }), row('中间人', '乙', ['起点'])]
+  mine[1].then.refs.push('旧乙')
+  mine[2].then.refs.push('单人', '乙', '无名', '过期', '中间人', '失踪')
+  writeStore(dir, { exp: [...mine, ...extra], later: [note('起点'), note('行程'), note('乙')], links: [link('乙'), link('路线')] })
+  const read = includeSealed => exportMemory(dir, { personId: both, from: dayOf(), includeSealed })
+  assert.equal(read(true), clean)
+  assert.equal(read(false), clean)
+  assert.equal(setSealed(dir, { id: '乙', sealed: true }).ok, true)
+  assert.equal(read(true), clean, '封存指路也不能留下编号')
+})
+
+test('按人导出：旧行夹带的别条后记、更新和 also 也不能跟出去', t => {
+  const { dir, call } = mcp(t)
+  const a = rec('a', '甲的原话', { then: { state: { personId: '甲' } }, later: [{ thought: '自己的行内后记' }] })
+  writeStore(dir, { exp: [a] })
+  const clean = exportMemory(dir)
+  a.later.push({ id: 'b', thought: '乙的原话', at: iso(3) })
+  a.also = ['b']
+  a.refsUpdated = [{ id: 'a', through: ['b'], count: 7, latest: iso(3) }]
+  writeStore(dir, { exp: [a, rec('b', '乙的原话', { then: { state: { personId: '乙' } } })] })
+  assert.doesNotMatch(searchMemory(dir, '甲的原话', { personId: '甲', allows: everyone }).text, /乙的原话/)
+  assert.equal(exportMemory(dir, { personId: '甲' }), clean)
+  const cards = call('memory_recall', { who: ['甲'], query: '原话里那座灯塔叫什么', candidates: true })
+  assert.equal(cards.candidates[0].id, 'a')
+  assert.doesNotMatch(JSON.stringify(cards), /乙的原话/)
+  const sealed = rec('b', '封存的原话', { then: { state: { personId: '甲' } }, sealed: true })
+  writeStore(dir, { exp: [a, sealed] })
+  assert.equal(exportMemory(dir, { personId: '甲', includeSealed: false }), clean)
+})
+
+test('按人翻和想起：点名、补最近的和最后提到的卡片都只带范围内的原话', t => {
+  const { dir, put, call } = mcp(t)
+  const b = put('乙的出处', '乙')
+  const id = put('海边灯塔', '甲', '2026-01-01', { refs: [b] })
+  put('乙的回想', '乙', undefined, { refs: [id] })
+  const query = '海边灯塔', who = ['甲']
+  assert.match(call('memory_read', { id }).items[0].view, /乙的回想/)
+  const clean = item => {
+    assert.equal(item.id, id)
+    assert.doesNotMatch(JSON.stringify(item), new RegExp('乙的|' + b))
+  }
+  clean(readTimeline(dir, { personId: who, id }).rows[0])
+  clean(recall(dir, query, { personId: who })[0])
+  clean(call('memory_read', { who, id }).items[0])
+  clean(call('memory_recall', { who, query }).items[0])
+  clean(call('memory_recall', { who }).items[0])
+  put('海边灯塔', '甲', '2025-01-01', { weight: 'important' })
+  clean(call('memory_recall', { who, query, limit: 1 }).lastMention)
+})
+
+test('按人搜：引用别人的记录本身还在，直接依据和提醒不带出别人的话', t => {
+  const { dir, put, call } = mcp(t, { searchExtensions: true })
+  const query = '海边灯塔', who = ['甲']
+  const remind = unfinished => ({ unfinished, remindWhen: [query] })
+  const own = put('甲的事', '甲', undefined, remind('甲的提醒'))
+  const b = put('乙的出处', '乙', undefined, remind('乙的提醒'))
+  const id = put(query, '甲', undefined, { refs: [b] })
+  reviseExperience(dir, { id: b, thought: '乙的后记' })
+  const search = personId => searchMemory(dir, query, { allows: everyone, basisChars: 2000, personId })
+  assert.match(JSON.stringify(search().basis), /乙的后记/)
+  assert.equal(search(who).items[0].records[0].id, id)
+  assert.equal(search(who).basis.delivery, 'partial')
+  assert.doesNotMatch(JSON.stringify(search(who)), new RegExp('乙的|' + b))
+  for (const name of ['memory_search', 'memory_recall']) {
+    const result = call(name, { query, who, ...(name === 'memory_search' && { basisChars: 2000 }) })
+    assert.equal(result.reminder.id, own)
+    assert.doesNotMatch(JSON.stringify(result), new RegExp('乙的|' + b))
+    assert.equal(call(name, { query }).reminder.id, b)
+  }
+})
+
+test('按人搜：标注的依据不全时不把冲突说成已确认，宿主不选人仍能核对两边', t => {
+  const { dir, put } = store(t)
+  const query = '海边灯塔'
+  const slot = { scope: '行程', subject: '灯塔', slot: '日期' }
+  const sources = [put(query + '周一', '甲'), put('乙说周二', '乙')]
+  const asOf = new Date().toISOString()
+  const events = sources.map((source, i) => ({ ...slot, source, id: 'E' + i, at: asOf, kind: 'confirm', value: i ? '周二' : '周一' }))
+  const current = { ...slot, events, coverage: 'complete', maxChars: 2000 }
+  const ask = personId => searchMemory(dir, query, { allows: everyone, asOf, current, personId }).current
+  assert.equal(ask().status, 'conflict')
+  assert.deepEqual(ask('甲'), { status: 'unknown', reason: 'incomplete', evidence: [] })
+})
 
 test('memory_write：who 存进 state.personId，一个人存一个，几个人存一列；没写、空白的就是没有', (t) => {
   const { dir, call } = mcp(t)

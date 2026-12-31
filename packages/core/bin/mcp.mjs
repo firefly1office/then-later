@@ -42,7 +42,7 @@ import { carriesImagined, NOT_AN_EXPERIENCE } from '../lib/imagined-mark.js'
 import { parseAsOf, localDay } from '../lib/as-of.js'
 import { cliLang, cliMessage } from '../lib/cli-language.js'
 import { inputError, writeFailure } from '../lib/write-receipt.js'
-import { happenedOn, inOrder, latestWith, peopleOf, similarPeople } from '../lib/with-person.js'
+import { happenedOn, inOrder, latestWith, onlyPeople, peopleOf, similarPeople, withPeople } from '../lib/with-person.js'
 import { jsonText, oneLine } from '../lib/stored-lines.js'
 import { BASIS_LIMITS } from '../lib/direct-basis.js'
 import { refsUpdatedOf } from '../lib/refs-updated.js'
@@ -237,9 +237,10 @@ export function meaningNote() {
 
 // 找东西时碰到了她留的词，附上那一件。翻回那天的不附：那是在看从前。
 // 看得见哪些跟 memory_search 取行的是同一条：封存的、撤回的、引用了看不见的、别的会话的，都不附
-function reminderIn(cfg, query, asOf) {
+function reminderIn(cfg, query, asOf, who) {
   if (asOf || !hasReminders(cfg.mem)) return {}
-  const left = remindedBy(sourcedVisibleRows(cfg.mem, { allows: searchAllows(Boolean(cfg.owner)) }), String(query || ''))[0]
+  const rows = sourcedVisibleRows(cfg.mem, { allows: searchAllows(Boolean(cfg.owner)) })
+  const left = remindedBy(onlyPeople(rows, who), String(query || ''))[0]
   return left ? { reminder: { id: left.row.id, text: oneLine(remindLine(left, cfg.lang === 'en' ? 'en' : 'zh')) } } : {}
 }
 
@@ -277,7 +278,7 @@ function searchTool(cfg) {
       const asOf = a.asOf === undefined || a.asOf === null || a.asOf === '' ? null : a.asOf
       const lang = normalizeLang(cfg.lang, 'zh')
       const who = whoOf(a)
-      const answer = (found) => ({ ...reply(found), ...reminderIn(cfg, a.query, asOf), ...(who !== undefined && found.status === 'none' ? { note: READ_WITH_NOTE[lang] } : {}) })
+      const answer = (found) => ({ ...reply(found), ...reminderIn(cfg, a.query, asOf, who), ...(who !== undefined && found.status === 'none' ? { note: READ_WITH_NOTE[lang] } : {}) })
       const options = { allows, limit: a.limit, maxChars: a.maxChars ?? SEARCH_MAX_CHARS.default[lang], asOf, lang, ...(who === undefined ? {} : { personId: who }) }
       if (extensions && a.basisChars !== undefined) {
         if (!Number.isSafeInteger(a.basisChars) || a.basisChars + options.maxChars > SEARCH_MAX_CHARS.max) throw invalid()
@@ -342,7 +343,7 @@ export function buildTools(cfg) {
         // limit: 0 是调用方要零条，不是没找到，不带 note；没有正式命中但有候选时，提示先核对候选原文。
         const lang = cfg.lang === 'en' ? 'en' : 'zh'
         // 带了 who：对得上的不够 n 条，拿跟这个人最近的补满。碰见一个人，交白卷、只给一件老的，都比多给两件误事
-        const everyone = who !== undefined && n ? exp.loadAll(M, { asOf: options.asOf }) : null
+        const everyone = who !== undefined && n ? exp.internals.loadView(M, { asOf: options.asOf }, withPeople(who)) : null
         const latest = new Set(everyone && !candidates.length ? latestWith(everyone.filter((r) => !found.some((hit) => hit.id === r.id)), who, n - found.length) : [])
         const items = who === undefined ? found : inOrder([...found, ...latest])
         // 对得上的一条都不让位。旧话记得多了，后来改口的那句排不进来，另放一处
@@ -360,7 +361,7 @@ export function buildTools(cfg) {
           text: exp.renderTwoPart(withMention(r), { lang: cfg.lang, excerpt: a.excerptChars === undefined ? undefined : { query: a.query || '', maxChars: a.excerptChars } })
         })
         // matched 只数交回来的 items 里对得上的。没写找什么、只要零条，都没在比
-        return { ok: true, ...(a.asOf ? { asOf: a.asOf } : {}), ...(everyone && query.trim() ? { matched: found.length } : {}), items: items.map(card), ...reminderIn(cfg, query, a.asOf),
+        return { ok: true, ...(a.asOf ? { asOf: a.asOf } : {}), ...(everyone && query.trim() ? { matched: found.length } : {}), items: items.map(card), ...reminderIn(cfg, query, a.asOf, who),
           ...(lastMention ? { lastMention: card(lastMention) } : {}), ...(notes.length ? { note: notes.join(lang === 'en' ? ' ' : '') } : {}),
           // 候选为空时不再附「这些记录字面相关」那句说明
           ...(related ? { candidates, ...(candidates.length ? { candidateNote: cfg.lang === 'en'
