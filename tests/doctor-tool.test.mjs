@@ -238,7 +238,7 @@ test('体检：封存事件指向不存在的经历，退出 1', (t) => {
   assert.match(seal.detail, /exp_ghost/, '要点名是哪条封存对不上')
 })
 
-sq('体检：迁移后又往 JSONL 追加，退出 1，--json 报「迁移状态」过期', (t) => {
+sq('体检：迁移后又往 JSONL 追加，默认能读，--json 报「迁移状态」有追加', (t) => {
   const dir = makeHealthy(t)
   const migrated = spawnSync(process.execPath, ['tools/migrate-storage.mjs', dir, '--write'], { cwd: root, encoding: 'utf8' })
   assert.equal(migrated.status, 0, migrated.stderr)
@@ -248,12 +248,12 @@ sq('体检：迁移后又往 JSONL 追加，退出 1，--json 报「迁移状态
   fs.appendFileSync(path.join(dir, RECORDS), JSON.stringify(record('exp_c', '迁移之后才写的')) + '\n', 'utf8')
 
   const r = run(dir, '--json')
-  assert.equal(r.status, 1, '库过期必须退出 1')
+  assert.equal(r.status, 0, r.stdout)
   const json = JSON.parse(r.stdout)
-  assert.equal(json.ok, false)
+  assert.equal(json.ok, true)
   const storage = named(json, '迁移状态')
-  assert.equal(storage.ok, false)
-  assert.match(storage.detail, /STORAGE_STALE/, '错误码要写进 detail，机器能认')
+  assert.equal(storage.ok, true)
+  assert.match(storage.detail, /追加.*按文件/)
   assert.equal(named(json, '坏行').ok, true, '库过期不是坏行，别混在一起')
 })
 

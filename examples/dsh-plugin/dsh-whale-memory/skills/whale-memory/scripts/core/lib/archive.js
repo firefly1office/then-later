@@ -18,7 +18,7 @@ export { importJournalPath, importInterrupted } from './import-state.js'
 import { appendLog } from './append-line.js'
 import { fileVersion } from './file-version.js'
 import { KNOWN_FILES, skipInBackup, skipNestedInBackup } from './storage-files.js'
-import { DB_FILE, RECORDS_FILE, EVENT_KINDS, sqliteAvailable, openDatabase, readSnapshot, eraseReadiness, compareStorage, insertEvent, sourceVersions, writeSources } from './sqlite-store.js'
+import { DB_FILE, RECORDS_FILE, EVENT_KINDS, sqliteAvailable, openDatabase, readSnapshot, eraseReadiness, checkFileSources, compareStorage, insertEvent, sourceVersions, writeSources } from './sqlite-store.js'
 import * as tombstones from './tombstones.js'
 import { planJoint, readStoreEntries, readStoreEventLines, purgeStore, storeLeftovers, visibilityOf, newlyVisible, EVENT_OWNERS, DERIVED_OWNERS, ownersOf, tombKeys, tornWithdrawal } from './withdrawal-plan.js'
 import * as sealEvents from './seal-events.js'
@@ -1397,7 +1397,15 @@ function stageImport(fromDir, memDir, target, { force = false, allowRestoringWit
     if (exists && extra.count && dropNewer !== true) throw wouldLose(extra)
     const keptSealed = extra.records ? keepSeals(liveDir, extra, stage) : 0
     if (copy) fs.rmSync(copy, { recursive: true })
-    const unsigned = (fresh || exists) && fs.existsSync(path.join(stage, DB_FILE)) && !signDatabase(stage)
+    const hasDb = fs.existsSync(path.join(stage, DB_FILE))
+    const unsigned = (fresh || exists) && hasDb && !signDatabase(stage)
+    let fileReadWarning
+    if (hasDb) try { checkFileSources(stage) } catch (error) {
+      fileReadWarning = error.code === 'STORAGE_SOURCE_DIVERGED'
+        ? say('现在按文件也读不了。JSONL 比库里缺 ' + error.missing + ' 条记录或事件。先把整个目录另存一份，再找齐原件。',
+          'File reads are blocked too. JSONL is missing ' + error.missing + ' row(s) present in SQLite. Back up the whole directory and recover the originals.')
+        : say('按文件读取也未通过核对。请另存整个目录，核对原件和库。', 'File reads also failed verification. Back up the whole directory and check the originals against SQLite.')
+    }
     const loaded = loadAll(stage, { allowSealCorrupt: true, includeSealed: true, reason: 'backup:import-check' })
 
     // 恢复日志一旦指向暂存目录，重启就可能直接装上它。要同步的是合并封存、剔除撤回后的最终内容。
@@ -1467,9 +1475,13 @@ function stageImport(fromDir, memDir, target, { force = false, allowRestoringWit
     const warn = (zh, en) => { receipt.warning = (receipt.warning ? receipt.warning + ' ' : '') + say(zh, en) }
     if (fresh || exists) receipt.keptSealed = keptSealed
     if (keptSealed) receipt.note = say(keptSealed + ' 条经历仍按现库封存。', 'Kept ' + keptSealed + ' experience(s) sealed.')
+    if (fileReadWarning) {
+      receipt.fileReadWarning = fileReadWarning
+      receipt.warning = [receipt.warning, fileReadWarning].filter(Boolean).join(' ')
+    }
     if (unsigned) {
       receipt.needsResign = true
-      warn('备份里的 memory.sqlite 和 JSONL 对不上，多半是迁移以后又写过东西。文件都恢复了，按文件读写不受影响；要按 SQLite 读，先把库另存一份，再重新迁移。',
+      if (!fileReadWarning) warn('备份里的 memory.sqlite 和 JSONL 对不上，多半是迁移以后又写过东西。文件都恢复了，按文件读写不受影响；要按 SQLite 读，先把库另存一份，再重新迁移。',
         'memory.sqlite in this backup does not match the JSONL files, most likely because something was written after the migration. All files were restored and the file backend works as usual. To read through SQLite, save a copy of the database, then migrate again.')
     }
     if (learning) warn('学习账本回到备份当天。后来撤回的结果可能重新计数，请再撤回一次。',
@@ -1492,7 +1504,7 @@ function stageImport(fromDir, memDir, target, { force = false, allowRestoringWit
       try { readSnapshot(target) } catch (error) {
         if (error.code === 'STORAGE_STALE') {
           receipt.needsResign = true
-          warn('SQLite 读取会报过期（STORAGE_STALE）。停写后对恢复的记忆目录运行 then-later resign-storage <新的记忆目录> --write，逐行一致才重签。',
+          if (!fileReadWarning) warn('SQLite 读取会报过期（STORAGE_STALE）。停写后对恢复的记忆目录运行 then-later resign-storage <新的记忆目录> --write，逐行一致才重签。',
             'SQLite reads will report stale data. Stop writers and run then-later resign-storage <new-memory-dir> --write on the restored memory directory. Only matching rows can be re-signed.')
         }
       }
