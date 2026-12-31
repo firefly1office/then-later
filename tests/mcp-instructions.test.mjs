@@ -36,3 +36,15 @@ test('tools/list 里 recall 的描述写明空结果不代表同意', () => {
   assert.ok(recall.description.includes('do not invent details'))
   assert.ok(recall.description.includes('查空只说明这次没找到'))
 })
+
+test('读写和只读说明都不预设角色或性别，两个抽屉都只限本人', () => {
+  for (const readonly of [false, true]) {
+    const handle = createServer({ ...cfg, readonly })
+    const { instructions } = handle({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }).result
+    assert.doesNotMatch(instructions, /AI character|角色|\b(she|her|herself|he|him|his|himself)\b|[她他]/i)
+    const rules = instructions.split('\n').slice(1)
+    assert.equal(rules.length, 4)
+    assert.match(rules[0], readonly ? /Read only.*只读/ : /memory_revise.*追加/)
+    assert.match(rules[2], /sealed.*only the owner.*unsaid.*imagined.*封存.*本人.*没说出口.*想象.*发生过/i)
+  }
+})
