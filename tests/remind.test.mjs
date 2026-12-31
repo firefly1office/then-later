@@ -184,3 +184,39 @@ test('命令行：--remind-on、--remind-when 写进去，过去的日子不收'
   assert.notEqual(run('--remind-on', '2020-01-06').status, 0)
   assert.equal(exp.loadAll(memOf(root)).length, 1)
 })
+
+test('提醒也按 who 挑，找不到人或没一起在场就不附', async (t) => {
+  const root = store(t, ['甲', '乙'].map((personId, i) => row('exp_' + i, personId + '的私事', { personId, remindWhen: ['灯罩'] }, { at: day(1 + i) })))
+  const tools = buildTools({ mem: memOf(root), data: root, lang: 'zh' })
+  for (const name of ['memory_recall', 'memory_search']) {
+    const ask = async who => (await tools.find(x => x.name === name).run({ query: '灯罩', who })).reminder
+    assert.deepEqual(await ask(), { id: 'exp_1', text: '【你留的话】碰到「灯罩」就想起：乙的私事（2026-12-01 写的）' })
+    assert.equal((await ask(['甲'])).id, 'exp_0')
+    for (const who of [['甲', '乙'], ['丙']]) assert.equal(await ask(who), undefined)
+  }
+})
+
+test('空白的提醒不写入，有日期也不能把空白词当成没填', (t) => {
+  const root = store(t, [])
+  const dir = memOf(root)
+  const write = buildTools({ mem: dir, data: root, lang: 'zh' }).find(x => x.name === 'memory_write')
+  const input = { text: '取件', unfinished: '取包裹' }
+  const on = daysFromNow(1)
+  for (const bad of [{ remindOn: '  ' }, { remindOn: '', remindWhen: ['快递'] }, { remindWhen: ' ' }, { remindWhen: ['  '], remindOn: on }]) {
+    const args = { ...input, ...bad }
+    assert.throws(() => exp.addExperience(dir, args), /remind/)
+    if (typeof bad.remindWhen !== 'string' && bad.remindOn !== '') assert.throws(() => write.run(args), /remind/)
+  }
+  assert.deepEqual(exp.loadAll(dir), [])
+  const { at, ...saved } = exp.addExperience(dir, { ...input, remindOn: ' ' + on, remindWhen: [' 快递 '] }).then.state
+  assert.deepEqual(saved, { remindOn: on, remindWhen: ['快递'] })
+})
+
+test('MCP：模型把没用到的 remindOn 填成空字，当没填，这件照样记下', (t) => {
+  const root = store(t, [])
+  const dir = memOf(root)
+  const write = buildTools({ mem: dir, data: root, lang: 'zh' }).find(x => x.name === 'memory_write')
+  assert.equal(write.run({ text: '在桥上看灯', remindOn: '', remindWhen: [] }).ok, true)
+  assert.equal(write.run({ text: '取件', unfinished: '取包裹', remindOn: '', remindWhen: ['快递'] }).ok, true)
+  assert.deepEqual(exp.loadAll(dir).map((r) => [r.then.state.remindOn, r.then.state.remindWhen]), [[undefined, undefined], [undefined, ['快递']]])
+})

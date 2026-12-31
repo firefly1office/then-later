@@ -54,6 +54,8 @@ export function remindState({ remindOn, remindWhen, unfinished }, now) {
   const given = Array.isArray(remindWhen) ? remindWhen : typeof remindWhen === 'string' ? remindWhen.split(/[,，、]/) : remindWhen ?? []
   if (!Array.isArray(given)) throw inputError('remindWhen must be a list of words.（remindWhen 要写成一列词。）')
   const words = [...new Map(given.filter((one) => String(one ?? '').trim()).map((one) => [fold(String(one).trim()), String(one).trim()])).values()]
+  if (remindOn != null && !on) throw inputError('remindOn cannot be blank.（remindOn 不能留空。）')
+  if (given.length && !words.length) throw inputError('remindWhen cannot be blank.（remindWhen 不能只写空白。）')
   if (!on && !words.length) return {}
   if (!String(unfinished || '').trim()) throw inputError('remindOn and remindWhen need unfinished: write what to come back to.（写了 remindOn 或 remindWhen，就要用 unfinished 写上到时候想起什么。）')
   const today = dayOf(now)

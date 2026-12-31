@@ -469,7 +469,7 @@ export function buildTools(cfg) {
         // 写成一句话的，以后按名字翻不到
         if (who.some((one) => one.length > 100)) throw inputError('who takes names, up to 100 characters each（who 写名字，每个最多 100 字）')
         const input = {
-          text: need(a.text, 'text'), scene: a.scene || '', thought: a.thought || '', feeling: a.feeling, unfinished: a.unfinished || '', remindOn: a.remindOn, remindWhen: a.remindWhen,
+          text: need(a.text, 'text'), scene: a.scene || '', thought: a.thought || '', feeling: a.feeling, unfinished: a.unfinished || '', remindOn: a.remindOn === '' ? undefined : a.remindOn, remindWhen: a.remindWhen,
           quote: a.quote && a.quote.text ? { text: String(a.quote.text), source: String(a.quote.source || '') } : null,
           weight: a.weight || 'normal', kind: a.kind || '其它', refs: Array.isArray(a.refs) ? a.refs.slice() : list(a.refs),
           ...(who.length ? { state: { personId: who.length > 1 ? who : who[0] } } : {})
