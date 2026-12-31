@@ -316,18 +316,18 @@ export function buildTools(cfg) {
     {
       name: 'memory_detail', title: say('回想一件事的细节', 'Look up a detail'), annotations: READ,
       description: 'Look up a detail in visible experiences. Only supported supplies a value. Related gives excerpts to check, ambiguous gives alternatives, unmatched means this search found nothing.（查经历的细节，只有 supported 提供值。related 给原文待核对，ambiguous 有多条可能，unmatched 表示本次没查到。）',
-      inputSchema: S({ query: str(say('完整问题，保留人物、时间和否定，最多 500 字', 'Full question including names, dates and negation, up to 500 characters')), context: str(say('可选，同一会话上轮话题，用于省略主语的结果追问', 'Optional: the previous topic in the same conversation, for follow-ups that leave out the subject')), asOf: ASOF }, ['query']),
+      inputSchema: S({ query: str(say('完整问题，保留人物、时间和否定，最多 500 个 UTF-16 码元', 'Full question including names, dates and negation, up to 500 UTF-16 code units')), context: str(say('可选，同一会话上轮话题，用于省略主语的结果追问', 'Optional: the previous topic in the same conversation, for follow-ups that leave out the subject')), asOf: ASOF }, ['query']),
       run: (a) => recallDetail(M, a.query, { asOf: a.asOf || null, context: a.context })
     },
     {
       name: 'memory_recall', title: say('想起', 'Recall'), annotations: READ,
-      description: recallIs.en + ' For paraphrases choose hybrid. For follow-ups supply the previous topic as context. An empty result means this search found nothing: you can say you are unsure or ask for more context, but do not invent details. Sealed experiences are never recalled. Empty queries list recent experiences only with the literal ranker. Optional candidates are unconfirmed textual matches; read their sources before using them.（' + recallIs.zh + '换说法可用 hybrid，追问可带上一轮的话题。查空只说明这次没找到：可以说不确定或请对方补充，但不要编。封存的经历不召回。字面检索时空查询列出最近几条。可选候选只表示字面相关，使用前请翻原文核实。）',
+      description: recallIs.en + ' For paraphrases choose hybrid. For follow-ups supply the previous topic as context. An empty result means this search found nothing: you can say you are unsure or ask for more context, but do not invent details. Sealed experiences are never recalled. Without who, only literal lists recent entries for an empty query. Optional candidates are unconfirmed textual matches; read their sources before using them.（' + recallIs.zh + '换说法可用 hybrid，追问可带上一轮的话题。查空只说明这次没找到：可以说不确定或请对方补充，但不要编。封存的经历不召回。不带 who 时，只有字面检索会在空查询时列出最近几条。可选候选只表示字面相关，使用前请翻原文核实。）',
       inputSchema: S({
         query: str(say('写两三个词，别写整句问话，比如：小周 搬家', 'Two or three keywords, not a full question. For example: Zhou moving')),
-        who: strs(say('可选：只在这个人在场的里头找，名字跟写下时一样；写几个就要他们都在场。在场的不一定是说话的人。对得上的不够数，拿最近的几件补上，标着 latest。带了它就按事情的先后排，最新的在最后', 'Optional: look only within your times with this person, spelled as when written; with several names, all of them were there. Being there does not mean they are the one speaking. If too few match, your most recent times with them fill in, marked latest. Results then run from old to new')),
+        who: strs(say('可选：只在这个人在场的里头找，名字跟写下时一样；写几个就要他们都在场。在场的不一定是说话的人。对得上的不够数，拿最近的几件补上，标着 latest。开了 candidates 又有候选时不补。带 who 就按事情的先后排，最新的在最后', 'Optional: look only within your times with this person, spelled as when written; with several names, all of them were there. Being there does not mean they are the one speaking. If too few match, recent entries marked latest fill the gaps unless you requested candidates and got some. Results then run from old to new')),
         candidates: { type: 'boolean', description: say('附上字面相关、尚待查证的记录', 'Also return records that only share wording and still need checking') }, excerptChars: { type: 'integer', minimum: 80, maximum: Number.MAX_SAFE_INTEGER, description: say('每段原文的节选字数', 'Characters to excerpt from each original') }, limit: atMost(say('最多几条，默认 3，超过 50 按 50 算', 'At most how many, default 3. Anything over 50 counts as 50')),
         mode: { type: 'string', enum: ['strict', 'loose'], description: say('字面检索的门槛，默认 strict', 'Threshold for literal search, default strict') },
-        ranker: { type: 'string', enum: ['literal', 'hybrid', 'verified', 'related'], description: say('related 按主动搜索的顺序找，空查询或头一件不够像就不交。可选 verified 实验模式，用原文核对额外候选。hybrid 和 verified 遇空查询返回空。', 'related uses search ranking and returns nothing for an empty query or a weak first match. verified is experimental and checks extra candidates against the originals. hybrid and verified return nothing for an empty query.') },
+        ranker: { type: 'string', enum: ['literal', 'hybrid', 'verified', 'related'], description: say('related 按主动搜索的顺序找，头一件不够像就不算命中。verified 是实验选项，用原文核对额外候选。带 who 时各档都可能补上最近几件（latest）。', 'related uses search ranking and requires a strong first match. verified (experimental) checks extra candidates against the originals. With who, any ranker may add recent entries marked latest.') },
         context: str(say('可选，同一会话上一轮的话题。只配合 hybrid（默认）、verified 或 related。', 'Optional: the previous topic. Use with hybrid (default), verified or related.')), asOf: ASOF
       }),
       run: (a) => {
@@ -459,10 +459,10 @@ export function buildTools(cfg) {
   if (!cfg.readonly) tools.push(
     {
       name: 'memory_write', title: say('记下一段经历', 'Write down an experience'), annotations: WRITE,
-      description: 'Record what happened in your own time: what you read, thought or did. First person, written to yourself. One thing is written once; once written, the original text never changes, and if your view changes, append with memory_revise. If something similar was written in the last few minutes, the reply shows it and nothing is written yet; call again with confirm: true if it really is a separate thing or you want it twice.（把自己时间里发生的事记下来：读了什么、想了什么、做了什么。第一人称，写给自己。一件事记一次；写下以后原文永远不改，想法变了用 memory_revise 追加。最近几分钟记过相近的一条时，回执会把它摆出来、这次先不写；确实是另一件事或就想再记一次，带 confirm: true 再调。）',
+      description: 'Record what happened in your own time: what you read, thought or did. First person, written to yourself. One thing is written once; once written, the original text never changes, and if your view changes, append with memory_revise. MCP checks recent entries by default, skipping those tagged with different people. If it finds a similar one, it shows it without writing. Call again with confirm: true if it really is a separate thing or you want it twice.（把自己时间里发生的事记下来：读了什么、想了什么、做了什么。第一人称，写给自己。一件事记一次；写下以后原文永远不改，想法变了用 memory_revise 追加。MCP 默认先查最近几分钟记过的，标了不同人的不比。有相近的，回执会摆出来，这次先不写。确实是另一件事或就想再记一次，带 confirm: true 再调。）',
       inputSchema: S({
-        text: str(say('做了什么、读了什么、想了什么，最多 2000 字', 'What was done, read or thought, up to 2000 characters')),
-        who: strs(say('跟谁，写名字，同一个人每次写成一样的；几个人都在场就都写上。以后再碰见，才翻得出跟对方的上几回。没有别人就不填', 'Optional: who it was with. Use the same name for the same person every time, and list everyone who was there. This is how you find your last times with them when you meet again')), scene: str(say('当时的场景，可不填', 'Optional: the scene at the time')), thought: str(say('当时的想法，可不填', 'Optional: the thought at the time')),
+        text: str(say('做了什么、读了什么、想了什么，最多 2000 个 UTF-16 码元', 'What was done, read or thought, up to 2000 UTF-16 code units')),
+        who: strs(say('跟谁，每个名字最多 100 个 UTF-16 码元，同一个人每次写成一样的；几个人都在场就都写上。以后再碰见，才翻得出跟对方的上几回。没有别人就不填', 'Optional: who it was with, up to 100 UTF-16 code units per name. Use the same name for the same person every time, and list everyone who was there. This is how you find your last times with them when you meet again')), scene: str(say('当时的场景，可不填', 'Optional: the scene at the time')), thought: str(say('当时的想法，可不填', 'Optional: the thought at the time')),
         feeling: strs(say('当时的感觉词，建议 1–3 个，最多 8 个', 'Feelings at the time, ideally 1–3 words, up to 8')), unfinished: str(say('还没弄完的事，可不填', 'Optional: something not finished yet')),
         remindOn: str(say('可选：哪天想起没弄完的这件，YYYY-MM-DD，要连 unfinished 一起写。到那天醒来时会看到。改日子就把这件结掉、另写一件，写的时候带 confirm: true', 'Optional: the day to come back to the unfinished thing, YYYY-MM-DD, together with unfinished. You will see it when you wake up that day. To change the day, mark this one done and write another with confirm: true')),
         remindWhen: strs(say('可选：碰到哪几个词想起没弄完的这件，最多 3 个，写具体的，要连 unfinished 一起写。以后拿来找的话里有这个词，就会附上这件', 'Optional: up to 3 specific words that should bring the unfinished thing back, together with unfinished. When a later search contains one of them, this comes with the result')),
@@ -482,7 +482,7 @@ export function buildTools(cfg) {
         if (a.confirm !== undefined && typeof a.confirm !== 'boolean') throw new Error('confirm must be true or false（confirm 只能是 true 或 false）')
         const who = peopleOf(a.who)
         // 写成一句话的，以后按名字翻不到
-        if (who.some((one) => one.length > 100)) throw inputError('who takes names, up to 100 characters each（who 写名字，每个最多 100 字）')
+        if (who.some((one) => one.length > 100)) throw inputError('who takes names, up to 100 UTF-16 code units each（who 写名字，每个最多 100 个 UTF-16 码元）')
         const input = {
           text: need(a.text, 'text'), scene: a.scene || '', thought: a.thought || '', feeling: a.feeling, unfinished: a.unfinished || '', remindOn: a.remindOn === '' ? undefined : a.remindOn, remindWhen: a.remindWhen,
           quote: a.quote && a.quote.text ? { text: String(a.quote.text), source: String(a.quote.source || '') } : null,
@@ -889,14 +889,14 @@ export function startHttp(cfg, token) {
 
 const USAGE_EN = `then-later-mcp ${VERSION} — MCP server (stdio or local HTTP)
 
-  --data <data-root>     Contains plugin-data/. Defaults to THEN_LATER_DATA_DIR, an existing ./data or ~/.then-later/data.
+  --data <data-root>     Contains plugin-data/. Checks THEN_LATER_DATA_DIR or WHALE_DATA_DIR first (conflicts fail), then ./data if it contains plugin-data/, then ~/.then-later/data or the old ~/.whale-memory/data.
   --readonly true        Offer read tools only.
   --owner true           Enable the private unsaid drawer for the local owner.
   --imagined true        Enable the experimental imagined drawer. Requires --owner true.
   --similar-check false  Skip the recent-entry check before memory_write.
   --profile compact|full Limit tools to everyday tasks or use the full set (default).
   --search-extensions true  Allow basisChars in memory_search.
-  --lang zh|en           Language for help and model text. Defaults to THEN_LATER_LANG or system locale.
+  --lang zh|en           Language for help and model text. Checks THEN_LATER_LANG, then WHALE_LANG, then the system locale.
   --http [host:]port     Use local HTTP on a loopback address, e.g. --http 7412.
   --token-file <file>    Read or create an HTTP token file, or set THEN_LATER_MCP_TOKEN.
   --help, -h             Show help.
@@ -910,7 +910,7 @@ export const USAGE = [
   '                   [--similar-check false] [--profile full|compact] [--lang zh|en]',
   '                   [--http [主机:]端口] [--token-file <文件>]',
   '',
-  '  --data        数据根目录（下面有 plugin-data/）；不给用 THEN_LATER_DATA_DIR，再不给沿用已有的 ./data，否则用 ~/.then-later/data',
+  '  --data        数据根目录（下面有 plugin-data/）；不给先看 THEN_LATER_DATA_DIR 或旧名 WHALE_DATA_DIR（冲突时报错）。都没设时，有 ./data/plugin-data/ 才沿用 ./data，否则用 ~/.then-later/data 或旧库 ~/.whale-memory/data',
   '  --readonly    true = 只给读的工具',
   '  --owner       true = 打开「没说出口的抽屉」（只有她自己在本机用时才开）',
   '  --imagined    true = 打开想象的抽屉（测试功能），要和 --owner true 一起用',
@@ -919,7 +919,7 @@ export const USAGE = [
   '  --profile     compact = 只给日常的几个工具；默认 full',
   '  --search-extensions',
   '                true = memory_search 可以连引用的原文一起要（basisChars，默认不开）',
-  '  --lang        给模型看的文字用中文还是英文；不给看 THEN_LATER_LANG，再看系统语言',
+  '  --lang        给模型看的文字用中文还是英文；不给依次看 THEN_LATER_LANG、WHALE_LANG 和系统语言',
   '  --http        改用本机 HTTP，比如 --http 7412；只接受回环地址',
   '  --token-file  HTTP 方式的令牌文件；不存在就生成一个，也可以用环境变量 THEN_LATER_MCP_TOKEN',
   '  --help, -h    打印这一页',

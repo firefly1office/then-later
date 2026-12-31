@@ -2,7 +2,7 @@
 import { selfExperience, evidencePolicy, evidenceFromExperience, selfPrompt, waking, unfinishedEvents, sealEvents, recap, linkEvents, chapterEvents, book, unsaid, imagined, archive, hybridRecall } from '../packages/core/index.js'
 
 import { recallDetail, timeSense, relativeWindow, personCard } from '../packages/core/index.js'
-// 包入口上其余的模块：每个都要 import 一次，缺任何一个导出都会让这条冒烟测编译失败
+// 包入口只查这里导入的模块
 import { scopeKey, conversationPrivacy, factCard, factStore, factJudge, changed, injection } from '../packages/core/index.js'
 // file-lock 只在子路径导出（包入口没有），单独按相对路径验声明
 import { writeFileAtomic } from '../packages/core/lib/file-lock.js'
@@ -89,7 +89,7 @@ const broughtNote: string | undefined = brought.manifestMismatch ? brought.warni
 console.log(broughtNote, restoredDir, keptSealed)
 console.log(firstDrawer, spokenRes.ok, unsaid.badLines('/tmp/whale'), mf.files.length, archive.inside('/a/b', '/a'))
 
-// 0.40：想象的抽屉（只在一对一里开；结果顶层和每一条都带 imagined: true）
+// 0.40：想象的抽屉（只在一对一里开；list 的结果顶层和每一条都带 imagined: true）
 const imagLeft = imagined.leaveImagined('/tmp/whale', { chatKey: 'local:owner', text: '想明年春天去看海' })
 const imagList = imagined.listImagined('/tmp/whale', { chatKey: 'local:owner', all: true })
 const firstImagined: string = imagList.ok ? (imagList.items[0]?.text ?? '') : imagList.error
@@ -197,7 +197,7 @@ const resignedCopy: string | undefined = resigned.backup
 const resignCode: 0 | 1 | 2 = await resignMain(['/tmp/whale/plugin-data/biomimetic-memory'])
 console.log(doctorText.length, doctorFirst, doctorCode, FILES.length, RECORDS_FILE, DOCTOR_VERSION, keptBackups.length, backupCode, drill.verdict, drillDiffs?.length, drillCode, resigned.write, resignedCopy, resignCode)
 
-// 子路径导出（then-later/manners、ledger、trust、graph-expand、metrics）：默认关，包入口不登记；各 import 一次验声明
+// 子路径导出（then-later/manners、ledger、trust、graph-expand、metrics）：各 import 一次验声明。graphExpand 也从包入口导出
 import { decideManners, renderMannersHint } from '../packages/core/lib/manners.js'
 import { foldLedger, summarize as summarizeLedger } from '../packages/core/lib/ledger.js'
 import { createTrustState, advanceTrust } from '../packages/core/lib/trust.js'

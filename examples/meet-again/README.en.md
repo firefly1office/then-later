@@ -59,7 +59,7 @@ The library can tell one-to-one chats from group chats. It cannot tell whose one
 
 - The safest choice is one directory per person.
 - To share one, note who every event was with, and pass `onlyWith('zhou')` as `allows` to `searchMemory`. Events with nobody noted are given to no one.
-- `recall`, `surface` and the waking block have no such gate. They return events from the whole directory, so do not use them to fetch memories from a store several people share. `personId` is not such a gate either: it only selects, and an entry that cites someone else's event comes with the opening of that event.
+- `recall`, `surface` and the waking block have no such gate. They return events from the whole directory, so do not use them to fetch memories from a store several people share. `personId` filters references too. Check permissions separately.
 - Checking that it really is Zhou is the host's job.
 
 ## What it does not do

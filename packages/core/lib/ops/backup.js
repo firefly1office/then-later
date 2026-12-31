@@ -396,7 +396,7 @@ export function main(argv) {
   try {
     const args = parseFlags(languageArgs(argv).args, { values: ['data', 'out', 'keep'], switches: ['json'] })   // 输出本来就是 JSON，写不写 --json 都一样
     if (args.help) {
-      console.log(lang === 'en' ? 'Usage: then-later backup --data <data-root> --out <backup-dir> [--keep 7] [--lang en|zh]\nCreates a backup and rotates older copies. Use --keep 0 to keep all. To verify one, run restore-check --from <export-dir>.' : '用法：then-later backup --data <数据根目录> --out <备份目录> [--keep 7]\n每次都会真打一份；超过 --keep 份的旧备份会删掉，--keep 0 一份都不删，旧备份只按名字列，不校验。要核对某一份，跑 restore-check --from <备份包目录>。')
+      console.log(lang === 'en' ? 'Usage: then-later backup --data <data-root> --out <backup-dir> [--keep 7] [--lang en|zh]\n--keep N normally keeps the latest N backups. Failed checks can leave older copies in place. Use --keep 0 to keep all. To verify one, run restore-check --from <export-dir>.' : '用法：then-later backup --data <数据根目录> --out <备份目录> [--keep 7]\n每次都打一份。--keep N 通常留最近 N 份，核对不过会保留旧包。--keep 0 一份都不删，旧备份只按名字列，不校验。要核对某一份，跑 restore-check --from <备份包目录>。')
       return 0
     }
     console.log(JSON.stringify(backup({ data: args.data || envDataDir() || '', out: args.out, keep: Number(args.keep ?? 7) }), null, 2))

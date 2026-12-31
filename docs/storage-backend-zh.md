@@ -105,16 +105,16 @@ When the JSONL reader checks seal history against SQLite, it waits briefly for a
 ```js
 addExperience(dir, { text: '海边' }, { backend: 'sqlite' })   // 同一行先写 JSONL，再写库
 reviseExperience(dir, { id, thought }, { backend: 'sqlite' })
-setSealed(dir, { id, sealed: true }, { backend: 'sqlite' })
 markRecalled(dir, id, { backend: 'sqlite', query: '码头' })
 recall(dir, '码头', { backend: 'sqlite', mark: true })                          // sqlite 下也可以 mark
+setSealed(dir, { id, sealed: true }, { backend: 'sqlite' })
 ```
 
 - **JSONL 为准。** 先写 JSONL，再写库。库写失败时 JSONL 已经生效，回 `{ ok: true, storeStale: true }`（新增经历的回执是在原行上带 `storeStale: true`）；库按过期处理，重新迁移前拒绝 sqlite 读取。
 - **`dualWrite: false` 已删除。** 写入口和 `recall` 一收到这个选项就抛 `DUAL_WRITE_REMOVED`，一个字节都不写。
 - **库内写入是一个事务。** 记录、事件和 `sources` 刷新一起提交；这不回滚已经写成的 JSONL。
 - **先对账再写。** 库没迁移、表不全、JSONL 迁移后又变过，都直接拒绝（`STORAGE_NOT_MIGRATED`、`STORAGE_INCOMPLETE`、`STORAGE_STALE`），JSONL 也不写。
-- **封存的重复动作**（已封存又封存、没封存却解封）仍返回 `noop: true`，不写第二条。
+- **重复封存或解封**返回 `noop: true`。只有旧的行内封存标记时，再封存会补一条事件。
 - `markRecalled` 遇到不存在或已封存的经历会抛 `EXPERIENCE_NOT_FOUND`。召回和记想起之间可能发生封存，宿主要处理这个错误。返回 `false` 表示没记上。单独调用 `markRecalled` 遇到 `LOCK_TIMEOUT` 或 `STORE_BUSY` 可稍后重试。带 `mark: true` 的 `recall` 在记想起时等不到锁，仍返回召回结果，次数不增加。
 - **库被别的写者锁住时**，`BEGIN IMMEDIATE` 最多尝试 3 次（含首次），每次最多等 5 秒（`busy_timeout`），仍然锁不上就报 `STORE_BUSY`。
 

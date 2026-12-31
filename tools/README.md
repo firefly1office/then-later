@@ -13,7 +13,7 @@
 | `eval-recall.mjs` | 召回小评测：命中率 + 无关查询是否真的返回空 |
 | `preflight.mjs` | 外发预检：扫路径/用户名/账号样式数字/长哈希/私钥头；命中退出码 1 |
 
-`npm run check` 会依次跑以上五项。
+`npm run check` 依次查语法、核对副本、跑测试和隐私金丝雀，再跑 `eval-recall`、`eval-v2` 和 `whale-eval`。
 
 ## 公开：打包
 

@@ -28,7 +28,7 @@ See the [v1 contract §7-1](contract-v1.md#7-host-responsibilities), [Erase and 
 | **When and what to write** | Which parts of the conversation to keep and when to write them. |
 | **Prompt assembly and size** | How many results to include, where they go and how to phrase them. |
 | **Visibility** | Who can see which records in a one-to-one chat, group chat or public channel. The library has helpers such as `scope-key`. |
-| **Backup schedules** | When to call `exportArchive`, how many copies to keep and where to store them. |
+| **Backup schedules** | When to run `exportArchive` or `backup`, how many copies to keep and where to store them. |
 | **Disk encryption and file permissions** | Control access to plaintext JSONL and SQLite (§6-3). |
 | **Concurrency** | Serialize writes to a directory across processes. The library uses `.write.lock` for local writes on the same machine and directory. The contract makes no multi-writer guarantee (§6-2, §4-4). |
 | **When and who may erase** | Decide when to call `eraseExperience` and supply the current `id`, `reason` and `actor`. The library does not withdraw experiences automatically. See [Erasure and audit](erase-audit.md). |

@@ -199,7 +199,7 @@ exportMemory(dir, { personId: 'p_2' })                      // 只导这个人�
 ```
 
 - 按同一后端和封存范围读 `loadAll`，再过滤。封存状态记成 `true`（不导出封存理由）。撤回过的一律不导，删到一半、行还在盘上的也一样。
-- `personId`：v1 记录本身没有 person 字段，过滤时依次取 `then.state.personId`、`then.state.person`、顶层 `personId` 中第一个真值，写成一列的，里头有这个人就算。都没有就匹配不上。给一列人，只导他们都在场的。不传、`null`、`''` 是整份；空白的字、空的一列、一列里夹着空白的，都会报 `INVALID_INPUT`，不会当成整份、也不会少认一个人多导出去。
+- `personId`：v1 记录本身没有 person 字段，过滤时依次取 `then.state.personId`、`then.state.person`、顶层 `personId` 中第一个能读出人名或编号的字段，写成一列的，里头有这个人就算。都没有就匹配不上。给一列人，只导他们都在场的。不传、`null`、`''` 是整份；空白的字、空的一列、一列里夹着空白的，都会报 `INVALID_INPUT`，不会当成整份、也不会少认一个人多导出去。
 - 只读：不写任何数据文件，不建目录，不追加审计或墓碑。
 - 整份导出会把全部记录读进内存。条数很多时，可用 `self-experience.iterate` 异步逐条写。默认不含封存，整份读取需 `includeSealed: true` 和非空 `reason`，并自行过滤 `retired`、处理封存标记和日期、人员条件，见 [规模与观测](scale-zh.md)。
 

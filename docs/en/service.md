@@ -148,7 +148,7 @@ A completed `GET /v1/doctor` also returns 200. Its `ok` follows `report.ok` and 
 | Status | Code | When you will see it / what to do |
 | --- | --- | --- |
 | 400 | `invalid_json` | The request body is not valid JSON, or is not encoded as UTF-8. Send valid JSON in UTF-8; non-ASCII text typed into a Windows command line is often not UTF-8. |
-| 400 | `invalid_arguments` | Arguments failed the tool `inputSchema`: misspelled field, missing required field, wrong type, extra field; or a string is too long, or `asOf` has the wrong format (see “Argument validation”). Fix them against `GET /v1/tools`. Invalid `limit` or `maxChars` on `memory_search` returns `rejected`. |
+| 400 | `invalid_arguments` | Arguments failed the tool `inputSchema`: misspelled field, missing required field, wrong type, extra field; or a string is too long, or `asOf` has the wrong format (see “Argument validation”). Fix them against `GET /v1/tools`. `memory_search` returns `rejected` for invalid `limit` or `maxChars` values. So do `memory_read` and `memory_recall` for out-of-range numeric limits. |
 | 400 | `rejected` | The library rejected the arguments, such as empty text, too long, or a missing reference. Change the content according to `message`; do not retry unchanged. |
 | 400 | `invalid_idempotency_key` | A write tool got an `Idempotency-Key` that is not 1–128 characters of `A-Z a-z 0-9 _ . : -`. Use a valid key or omit it. |
 | 401 | `unauthorized` | Missing or wrong token. Send `Authorization: Bearer $TOKEN`. The response carries `WWW-Authenticate: Bearer`. |
@@ -174,7 +174,7 @@ Extra fields are not ignored. They return `400 invalid_arguments`. For example, 
 
 Required fields, types, and enums are checked the same way.
 
-Strings have a length limit, counted in characters: `query` of `memory_recall` and `memory_detail` is at most 500; every other string without its own limit is at most 2000 (including strings in arrays and nested objects). `memory_search` itself caps `query` at 500 characters. `GET /v1/tools` does not include the extra HTTP limits. See `limits.stringChars` and `limits.fieldChars` in `GET /v1/info`.
+`memory_recall` and `memory_search` allow up to 500 Unicode code points in `query`. `memory_detail` allows 500 UTF-16 code units. Other strings without a specific limit allow up to 2000 code points, including those in arrays and nested objects. `GET /v1/tools` does not include the extra HTTP limits. See `limits.stringChars` and `limits.fieldChars` in `GET /v1/info`.
 
 On write, the library also limits `text` to 2000 UTF-16 code units. In Python, count them with `len(text.encode('utf-16-le')) // 2`. The string `'😀' * 1000` fits exactly. Adding one more emoji gives `400 rejected`.
 

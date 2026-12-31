@@ -103,16 +103,16 @@ These four write operations also accept `backend`:
 ```js
 addExperience(dir, { text: 'by the sea' }, { backend: 'sqlite' }) // write the same row to JSONL first, then SQLite
 reviseExperience(dir, { id, thought }, { backend: 'sqlite' })
-setSealed(dir, { id, sealed: true }, { backend: 'sqlite' })
 markRecalled(dir, id, { backend: 'sqlite', query: 'pier' })
 recall(dir, 'pier', { backend: 'sqlite', mark: true }) // marking is supported with SQLite
+setSealed(dir, { id, sealed: true }, { backend: 'sqlite' })
 ```
 
 - **JSONL is authoritative.** It is written first, then SQLite. If the database write fails, JSONL has already changed and the result is `{ ok: true, storeStale: true }` (for a new experience, `storeStale: true` is added to the usual returned row). SQLite is treated as stale and refuses reads until migration.
 - **`dualWrite: false` was removed.** A write operation or `recall` given this option throws `DUAL_WRITE_REMOVED` without writing a byte.
 - **A database write is one transaction.** Records, events, and the `sources` refresh commit together. This cannot roll back JSONL already written.
 - **Check freshness before writing.** An unmigrated database, incomplete tables, or JSONL changed since migration is rejected (`STORAGE_NOT_MIGRATED`, `STORAGE_INCOMPLETE`, or `STORAGE_STALE`). JSONL is not written either.
-- **Repeated seal actions** (sealing an already sealed record or unsealing an unsealed one) still return `noop: true`; no second event is written.
+- **Repeated seals and unseals** return `noop: true`. Sealing a record with only a legacy inline flag writes its first seal event.
 - `markRecalled` throws `EXPERIENCE_NOT_FOUND` for a missing or sealed experience. A seal can happen between recall and recording the recall; the host must handle that error. `false` means it was not recorded. A direct `markRecalled` call can be retried later after `LOCK_TIMEOUT` or `STORE_BUSY`. With `mark: true`, `recall` still returns its recall result if it cannot get the lock to record the recall count; the count is not incremented.
 - **If another writer locks the database**, `BEGIN IMMEDIATE` makes up to 3 attempts in total, each with a 5-second `busy_timeout`. If it remains locked, it throws `STORE_BUSY`.
 

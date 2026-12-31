@@ -36,7 +36,7 @@ const HELP = `then-later ${VERSION}：给 AI 角色用的自传体记忆（then 
 用法：then-later <子命令> [参数]
 
 记忆（原样交给记忆 CLI，输出 JSON；--data <数据根> 是下面有 plugin-data/ 的那一层，
-不给就用 THEN_LATER_DATA_DIR，再不给用 ./data）：
+不给就看 THEN_LATER_DATA_DIR 或旧名 WHALE_DATA_DIR，指向不同目录时报错，都没设用 ./data）：
   write  detail  recall  recall-dual  recall-local  memory-layers  read  changed  revise
   unfinished  seal  unseal  recap  link
   chapter  book  unsaid  imagined  waking  memory  prompt  settings  export  import  purge
@@ -71,7 +71,7 @@ Usage: then-later <command> [options]
 Memory commands (JSON):
   ${MEMORY_COMMANDS.join(' ')}
   --data <data-root> points to the directory containing plugin-data/.
-  Defaults to THEN_LATER_DATA_DIR, then ./data. Unknown options are rejected.
+  Defaults to THEN_LATER_DATA_DIR or WHALE_DATA_DIR, then ./data. Conflicting paths cause an error. Unknown options are rejected.
   then-later write --data ./data --text "I finished the lighthouse chapter"
   then-later recall --data ./data --query lighthouse
   then-later cli --help lists all memory options.
