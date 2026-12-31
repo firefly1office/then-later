@@ -1,11 +1,29 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { rec, sandbox, search } from './_dialogue-neighbor-helpers.mjs'
 
 const read = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8')
 
 for (const en of [false, true]) {
   const guide = en ? 'README.en.md' : 'README.md'
+  test(guide + ' 用同一个 episode 查到改期和取消通知', t => {
+    const lines = en
+      ? ['Lighthouse tour on Monday.', 'Moved to Tuesday.', 'Cancelled.']
+      : ['灯塔参观定在周一。', '改到周二。', '取消了。']
+    const query = en ? 'lighthouse tour' : '灯塔参观'
+    const rows = lines.map((text, i) => rec('exp_notice' + i, text, i * 600))
+    const find = () => search(sandbox(t, rows), query, { lang: en ? 'en' : 'zh' }).text
+    const separate = find()
+    assert.ok(separate.includes(lines[0]))
+    assert.ok(!separate.includes(lines[2]))
+    for (const row of rows) row.then.state.episode = 'tour'
+    const together = find()
+    for (const line of lines) assert.ok(together.includes(line), line)
+    const advice = read(guide).split('\n').find(line => line.includes('then.state.episode'))
+    assert.match(advice, en ? /reschedul.*cancel/i : /改期.*取消/)
+  })
+
   const limits = en ? 'docs/en/limits.md' : 'docs/limits.md'
   test(guide + ' 和并发说明区分同机多窗口与跨机同步，保留维护前停写的要求', () => {
     const service = en ? 'docs/en/service.md' : 'adapters/http/README.md'
