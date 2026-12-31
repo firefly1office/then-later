@@ -181,7 +181,7 @@ test('旧包里只写进 SQLite 的结案也要核对', { skip: !sqliteAvailable
 })
 
 const line = row => JSON.stringify(row) + '\n'
-test('轮换抽屉：两份都少，分别报数；旧包里的坏行不算', t => {
+test('轮换抽屉：两份都少，都点名，不报少了几条；旧包里的坏行不算', t => {
   const { data, out, mem, id } = setup(t)
   const file = kind => path.join(mem, kind + '-events.jsonl')
   const row = { id: 'imag_secret', day: '2026-01-01', at: '2026-01-01T00:00:00Z' }
@@ -195,8 +195,7 @@ test('轮换抽屉：两份都少，分别报数；旧包里的坏行不算', t 
   const result = backup({ data, out, keep: 1 })
   assert.equal(result.keptForEvents, 1)
   assert.match(result.warning, /经历/)
-  assert.match(result.warning, /unsaid-events\.jsonl 少 1 条/)
-  assert.match(result.warning, /imagined-events\.jsonl 少 2 条/)
+  assert.match(result.warning, /Records missing from）：unsaid-events\.jsonl、imagined-events\.jsonl。/)
   assert.doesNotMatch(JSON.stringify(result), /imag_secret|纸船/)
 })
 
@@ -210,13 +209,13 @@ for (const kind of ['unsaid', 'imagined']) test('轮换抽屉：重复、改字�
   const full = open + close + close
   fs.writeFileSync(file, full)
   const old = backup({ data, out })
-  for (const [next, count] of [[open + close, 1], [full.replace('暗蓝', '深红'), 1], ['', 3]]) {
+  for (const next of [open + close, full.replace('暗蓝', '深红'), '']) {
     if (next) fs.writeFileSync(file, next)
     else safeRemove(file)
     const result = backup({ data, out, keep: 1 })
     assert.ok(fs.existsSync(old.dir))
     assert.ok(result.keptForEvents > 0)
-    assert.ok(result.warning.includes(name + ' 少 ' + count + ' 条'), result.warning)
+    assert.ok(result.warning.includes('Records missing from）：' + name + '。'), result.warning)
     assert.doesNotMatch(JSON.stringify(result), /暗蓝|深红|imag_private/)
   }
   fs.writeFileSync(file, full)

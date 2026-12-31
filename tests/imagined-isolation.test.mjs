@@ -241,6 +241,7 @@ const ALLOWED = [
   'packages/core/lib/storage-files.js', // 只登记名字和类别
   'packages/core/lib/ops/doctor.js', // 体检：坏行个数
   'packages/core/lib/ops/damage.js', // 恢复演练、备份打完那一眼：坏行个数、坏字节在第几行
+  'packages/core/lib/ops/backup.js', // 轮换：逐行对指纹，少了只点文件名，不带内容、编号和条数
   'packages/core/bin/mcp.mjs', // memory_imagined
   'packages/core/bin/memory-cli.mjs', // imagined 子命令、能力自检
   'packages/core/index.js',

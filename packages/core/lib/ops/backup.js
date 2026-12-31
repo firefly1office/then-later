@@ -309,7 +309,7 @@ function packAndRotate(memDir, outDir, name, keep, previous) {
   const hold = Boolean(places || torn.length)
   let sealWarning = false, uncertain = false
   let events, keptForEvents = 0, spared = 0
-  const missing = new Set(), gaps = []
+  const missing = new Set(), gaps = new Set()
   const unchecked = hold || !expired.length ? [] : Object.entries(REWRITABLE)
     .filter(([name, valid]) => !readableOrEmpty(path.join(made.dir, name), valid))
   const replaceable = (n) => {
@@ -317,7 +317,7 @@ function packAndRotate(memDir, outDir, name, keep, previous) {
     for (const [name] of lost) missing.add(name)
     const old = covered(path.join(outDir, n))
     if (!now || !old) { spared++; return false }
-    // 同一份旧包可能有几样都缺，经历少了也要报出抽屉各少几条。
+    // 同一份旧包可能有几样都缺，经历少了也要点出是哪个抽屉少了。
     const seals = coversSeals(now, old)
     if (!seals) sealWarning = true
     try {
@@ -329,16 +329,12 @@ function packAndRotate(memDir, outDir, name, keep, previous) {
       }
       events ??= eventCounts(made.dir, now.records)
       const before = eventCounts(path.join(outDir, n), old.records, erased)
-      const details = []
       let coveredAll = coversMarks(now, old)
       for (const { file, drawer } of COUNTED) {
-        let deficit = 0
-        for (const [key, count] of before.get(file)) deficit += Math.max(0, count - (events.get(file).get(key) || 0))
-        if (!deficit) continue
+        if (![...before.get(file)].some(([key, count]) => (events.get(file).get(key) || 0) < count)) continue
         coveredAll = false
-        if (drawer) details.push(file + ' 少 ' + deficit + ' 条 (' + deficit + ' missing)')
+        if (drawer) gaps.add(file) // 抽屉只点文件名，少了几条也不说
       }
-      if (details.length) gaps.push(details.join('、'))
       if (coveredAll) return same && seals && !orphaned.length && !keepCopies.has(n) && !lost.length
     } catch { /* 核不清的也留下 */ }
     keptForEvents++
@@ -375,7 +371,7 @@ function packAndRotate(memDir, outDir, name, keep, previous) {
   }
   if (keptForEvents) warning += ' 有 ' + keptForEvents + ' 份旧备份没删。新包里的撤回记录或事件有缺失，或无法核对。请先核对搬家前后的库。'
     + '（Kept ' + keptForEvents + ' older backup(s) because withdrawal records or events were missing or could not be verified. Compare both libraries before deleting them.）'
-  if (gaps.length) warning += ' 各旧包里新包缺的记录（Missing per backup）：' + gaps.join('；') + '。'
+  if (gaps.size) warning += ' 旧包里有、新包里没有的记录在（Records missing from）：' + [...gaps].join('、') + '。'
   if (missing.size) warning += ' 新包里缺少或读不出以下文件，已保留相关旧包（Missing or unreadable files, older copies kept）：' + [...missing].join('、') + '。'
   if (expired.some(n => keepCopies.has(n))) warning += ' 旧包里的冲突副本在新包里缺失或不同，已保留旧包。请先核对。（Older backups with missing or changed conflict copies were kept.）'
   if (copies.size) warning += ' 疑似冲突副本已备份，未计入经历。请用 doctor 查看文件名，逐份核对。（Possible conflict copies backed up but not counted. Check them with doctor.）'

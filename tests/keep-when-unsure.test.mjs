@@ -397,7 +397,7 @@ test('撤回：同一个 id、内容却不一样的行，也算没着落；读�
   fs.writeFileSync(temp, fs.readFileSync(main, 'utf8').replace('要留的', '别的内容'))
   assert.deepEqual(erase(mem, a.id).leftoverCopies, [path.basename(temp)])
   fs.copyFileSync(main, temp)
-  const res = patched('readFileSync', (real) => (p, ...rest) => (String(p) === temp ? fail('EACCES') : real(p, ...rest)), () => erase(mem, a.id))
+  const res = patched('openSync', (real) => (p, ...rest) => (String(p) === temp ? fail('EACCES') : real(p, ...rest)), () => erase(mem, a.id))
   assert.deepEqual(res.leftoverCopies, [path.basename(temp)])
   assert.equal('leftoverCopies' in erase(mem, a.id), false)
 })
