@@ -250,6 +250,7 @@ function drill({ from, data, lang }) {
   if (!from) throw new Error('Provide --from <export-dir>.（需要 --from <备份包目录>）')
   const report = { ok: false, verdict: say(LOST.zh, LOST.en), from: path.resolve(from), checks: [] }
   // fatal: false 的检查没通过时不判「不可恢复」，只在结论里提醒
+  let refused = ''
   const check = (name, ok, detail, { fatal = true } = {}) => report.checks.push({ name, ok: Boolean(ok), detail, ...(fatal ? {} : { fatal: false }) })
   const unreadable = (back) => DB_FILE + say(' 按 sqlite 后端读不了（' + back.code + '）：', ' cannot be read through the sqlite backend (' + back.code + '): ') + back.message
 
@@ -308,10 +309,8 @@ function drill({ from, data, lang }) {
     // 坏了几处，不等于整份没用：真的导进去过一遍，才说这一句
     const blocked = (data || edited || torn.length || damaged.length)
       ? checkInto(from, origMem || null, tmp, Boolean(edited), say) : ''
-    if (blocked) {
-      report.notes = [blocked]
-      check('另存未通过', false, blocked, { fatal: false })
-    } else intoReady = true
+    if (blocked) report.notes = [refused = blocked]
+    else intoReady = true
     for (const c of report.checks) if (!blocked && c.name === '文件内容') c.detail += say(' 这一份照样能导入，别整份扔了。 This package can still be imported; do not throw it away.', ' This package can still be imported; do not throw it away.')
     // 撤回过的：墓碑里的 id，加上导入按墓碑确认后剔掉的经历的当前 id（只靠旧 id 撤回的，墓碑里没有当前 id）
     const withdrawn = withdrawnIds(tombstones.readAll(restored).rows)
@@ -597,6 +596,8 @@ function drill({ from, data, lang }) {
         + 'The temporary copy may contain private text. Once released, remove this directory. ' + tmp, { fatal: false })
     }
   }
+  // 别的检查已经点出毛病的，那几条里写了怎么办，不再多报一项
+  if (refused && report.checks.every((c) => c.ok)) check('另存未通过', false, refused, { fatal: false })
   report.ok = report.checks.every((c) => c.ok)
   const fatalOk = report.checks.filter((c) => c.name !== '与原数据一致' && c.fatal !== false).every((c) => c.ok)
   const caution = [...new Set(report.checks.filter((c) => c.fatal === false && !c.ok && c.name !== '备份包完整').map((c) => c.name))]
