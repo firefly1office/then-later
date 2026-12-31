@@ -17,7 +17,8 @@ export interface Recap {
   settled: Array<RecapItem & { unfinished: string; choice: 'done' | 'shelved'; stateDay: string }>
   reopened: Array<RecapItem & { unfinished: string; choice: 'reopen'; stateDay: string }>
   /** 最新的五件 */
-  stillOpen: Array<RecapItem & { unfinished: string }>
+  /** laterNotes：这件事后来的想法，不限这几天，没有就没有这一项 */
+  stillOpen: Array<RecapItem & { unfinished: string; laterNotes?: string[] }>
   /** 没列进 stillOpen 的还有几件；都列出来了就没有这一项 */
   stillOpenMore?: number
 }

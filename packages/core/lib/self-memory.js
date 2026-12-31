@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { loadAll } from './self-experience.js'
 import { queryTerms, requiredOverlap, matchedTerms, contentUnits, coverage, MIN_COVER } from './query-match.js'
-import { joinLines, laterHint } from './stored-lines.js'
+import { afterwards, joinLines, laterHint } from './stored-lines.js'
 
 function readJsonl(file) {
   try {
@@ -21,10 +21,9 @@ export function loadExperiences(dir) {
 }
 
 const openRows = (dir) => loadAll(dir).filter((r) => !r.sealed)
-const notesOf = (r) => (r.later || []).filter((l) => typeof l.thought === 'string' && l.thought.trim())
 
 function itemOf(r) {
-  const notes = notesOf(r).map((l) => l.thought)
+  const notes = afterwards(r).map((l) => l.thought)
   return {
     id: r.id,
     at: r.at || r.day || '',
@@ -79,11 +78,11 @@ function withTwin(item, rowOf) {
   let twin = null, last = null
   for (const row of rowOf.values()) {
     if (row === own || row.then.text !== own.then.text) continue
-    const note = notesOf(row).at(-1)
-    if (note && (!last || (Date.parse(note.at) || 0) >= (Date.parse(last.at) || 0))) { twin = row; last = note }
+    const note = afterwards(row).at(-1)
+    if (note && (!last || note.at >= last.at)) { twin = row; last = note }
   }
-  if (!twin || last.thought === notesOf(own).at(-1)?.thought) return item
-  return { ...item, sameTextLater: { id: twin.id, day: twin.day || localDay(twin.at), laterNotes: notesOf(twin).map((l) => l.thought) } }
+  if (!twin || last.thought === afterwards(own).at(-1)?.thought) return item
+  return { ...item, sameTextLater: { id: twin.id, day: twin.day || localDay(twin.at), laterNotes: afterwards(twin).map((l) => l.thought) } }
 }
 
 function twinHint(twin, lang, maxChars) {

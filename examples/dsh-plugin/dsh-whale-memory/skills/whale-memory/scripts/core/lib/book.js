@@ -18,7 +18,7 @@ const TEXT = {
     noDay: '没有日期', important: ' · 重要', refs: '是从这些事想到的：', feeling: '当时的感觉：', thought: '当时的想法：', unfinished: '还没完的：',
     later: '**后来**', laterLine: (d, thought) => d + '：' + thought, felt: (f) => '（再想起时：' + f + '）',
     updated: '- 依据后来有更新：', updatedRef: (r, s) => r + '，在这条写下之后又添了 ' + s.count + ' 条后记（最近一条 ' + s.day + '）', through: (r, p) => r + '（隔着' + p + '引用到的）',
-    choice: { done: '想通了', shelved: '先放下了', reopen: '又接着想' }, state: (u, word, d) => '- 「' + u + '」' + word + '（' + d + '）',
+    choice: { done: '想通了', shelved: '先放下了', reopen: '又接着想' }, state: (u, word, d, note) => '- 「' + u + '」' + word + '（' + d + '）' + (note ? '，写了一句「' + note + '」' : ''),
     links: '- 后来连在一起的：', reason: (r) => '——' + r, sealed: (s) => '- （这件事她' + (s.afterAsOf ? '后来' : '') + '封存了：' + s.day + '）',
     openEnd: '至今', formerly: (list) => '，以前叫' + list, outside: '没有归进章节的日子', also: '- 也在这段日子里：',
     asOf: (d) => '截至 ' + d + ' 的样子，那之后写下的不在这本里。', exported: (d) => '导出于 ' + d + '。', locale: 'zh-CN',
@@ -31,7 +31,7 @@ const TEXT = {
     noDay: 'no date', important: ' · important', refs: 'Thought of from: ', feeling: 'Felt then: ', thought: 'Thought then: ', unfinished: 'Left unfinished: ',
     later: '**Later**', laterLine: (d, thought) => d + ': ' + thought, felt: (f) => ' (when recalled: ' + f + ')',
     updated: '- What it was based on has newer notes: ', updatedRef: (r, s) => r + ' got ' + s.count + ' later note' + (s.count === 1 ? '' : 's') + ' after this was written (latest ' + s.day + ')', through: (r, p) => r + ' (reached through ' + p + ')',
-    choice: { done: 'figured out', shelved: 'set aside', reopen: 'picked up again' }, state: (u, word, d) => '- "' + u + '" ' + word + ' (' + d + ')',
+    choice: { done: 'figured out', shelved: 'set aside', reopen: 'picked up again' }, state: (u, word, d, note) => '- "' + u + '" ' + word + ' (' + d + ')' + (note ? ', with a note: "' + note + '"' : ''),
     links: '- Later linked with: ', reason: (r) => ' — ' + r, sealed: (s) => '- (She ' + (s.afterAsOf ? 'later ' : '') + 'sealed this: ' + s.day + ')',
     openEnd: 'now', formerly: (list) => ', formerly ' + list, outside: 'Days outside any chapter', also: '- Also part of: ',
     asOf: (d) => 'As of ' + d + '; nothing written after that is in this book. ', exported: (d) => 'Exported ' + d + '. ', locale: 'en-CA',
@@ -82,7 +82,7 @@ function entry(r, L) {
   if (updated.length || through.length) out.push(L.updated + [...updated.map((p) => L.updatedRef(ptr(p), p.laterSince)), ...through].join(L.sep), '')
   const st = r.unfinishedState
   if (st && t.unfinished) {
-    out.push(L.state(t.unfinished, L.choice[st.choice] || st.choice, st.day), '')
+    out.push(L.state(t.unfinished, L.choice[st.choice] || st.choice, st.day, String(st.note || '').trim()), '')
   }
   if (Array.isArray(r.links) && r.links.length) out.push(L.links + r.links.map((l) => l.sealed ? ptr(l) : ptr(l) + (l.reason ? L.reason(l.reason) : '')).join(L.sep), '')
   if (r.sealed) out.push(L.sealed(r.sealed), '')

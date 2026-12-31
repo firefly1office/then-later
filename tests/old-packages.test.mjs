@@ -126,7 +126,7 @@ const STILL_WHALE = [
   [/whale-memory-(?:export|import-journal)/g, '备份包、导入记录的格式记号：改了，旧版本就读不了新的备份'],
   [/firefly1office\/whale-memory\/schemas\//g, '记录 schema 的 $id，也是格式记号'],
   [/WHALE_DATA_DIR|WHALE_LANG|'WHALE_'|以前 WHALE_ 开头的/g, '以前的环境变量一直认'],
-  [/'\.whale-memory'/g, '以前的默认目录一直认'],
+  [/'\.whale-memory'|~\/\.whale-memory\/data/g, '以前的默认目录一直认'],
   [/(?:以前叫|Formerly) whale-memory(?:-core|-mcp)?/g, '「以前叫 whale-memory」这一句'],
   [/name: 'whale-memory', version: VERSION/g, '本机 HTTP 服务自报的名字：接它的程序可能靠这个认'],
   [/whale-memory contributors/g, '许可证的版权行'],

@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import * as core from '../packages/core/index.js'
 
-const { selfExperience: exp, selfMemory: memory, waking, activeMemory } = core
+const { selfExperience: exp, selfMemory: memory, waking, activeMemory, recap, factStore, book } = core
 const NOW = new Date(2026, 2, 5, 9)
 const ID = 'exp_later_a1'
 const PLAN = '跟小林说好周六去看灯会。'
@@ -32,12 +32,42 @@ test('memory：靠后来那笔找到的，后来那笔也摆出来', t => {
   assert.match(memory.renderBlock(memory.recall(dir, ''), { lang: 'en' }), /\(thought later: 小林家里有事，周六的灯会取消了。\)/)
 })
 
-test('想过好几次的：摆最近一次，说清一共几次；只写了感觉的那笔不算', t => {
-  const { data, dir } = vault(t, ['小林说可能要改天。', OFF, ''])
-  const want = '（后来想过 2 次，最近一次：' + OFF + '）'
-  assert.ok(memory.renderBlock(memory.recall(dir, '')).includes(want))
+test('想过好几次的：摆得下就都摆，后来补的闲话盖不住「取消了」；只写了感觉的那笔不算', t => {
+  const { data, dir } = vault(t, ['小林说可能要改天。', '取消了', '照片存进相册了。', ''])
+  const want = '（后来想：小林说可能要改天。取消了；照片存进相册了。）'
+  assert.ok(memory.renderBlock(memory.recall(dir, '取消')).includes(want), memory.renderBlock(memory.recall(dir, '取消')))
   assert.equal(waking.buildWakingBlock(data, 'private_1', { now: NOW }).split(want).length, 3)
-  assert.match(memory.renderBlock(memory.recall(dir, ''), { lang: 'en' }), /\(2 later thoughts, latest: /)
+  assert.match(memory.renderBlock(memory.recall(dir, ''), { lang: 'en' }), /\(thought later: 小林说可能要改天。 取消了; 照片存进相册了。\)/)
+  const many = vault(t, ['一'.repeat(50), '二'.repeat(50), '三'.repeat(50)])
+  assert.ok(memory.renderBlock(memory.recall(many.dir, '')).includes('（后来想过 3 次，最近 2 次：' + '二'.repeat(50) + '；' + '三'.repeat(50) + '）'))
+  assert.match(memory.renderBlock(memory.recall(many.dir, ''), { lang: 'en' }), /\(3 later thoughts, latest 2: 二/)
+})
+
+test('只在想通、先放下时顺手写了一句「取消了」的，也带出来；又拾起来的不带', t => {
+  const { data, dir } = vault(t, [])
+  exp.setUnfinishedState(dir, { id: ID, choice: 'done', note: '取消了，不用去' })
+  for (const block of [memory.renderBlock(memory.recall(dir, '')), waking.buildWakingBlock(data, 'private_1', { now: NOW })]) assert.ok(block.includes(PLAN + '（后来想：取消了，不用去）'), block)
+  assert.match(exp.renderTwoPart(exp.loadAll(dir)[0]), /想通了（.*），写了一句「取消了，不用去」/)
+  assert.match(exp.renderTwoPart(exp.loadAll(dir)[0], { lang: 'en' }), /, with a note: "取消了，不用去"/)
+  assert.match(book.renderBook(dir), /想通了（.*），写了一句「取消了，不用去」/)
+  exp.setUnfinishedState(dir, { id: ID, choice: 'reopen', note: '又想去了' })
+  assert.doesNotMatch(memory.renderBlock(memory.recall(dir, '')), /后来想/)
+})
+
+test('回顾：早就写过「取消了」、还没结掉的，列进没弄完的时候跟着说', t => {
+  const { dir } = vault(t)
+  const rc = recap.recap(dir, { days: 3, now: new Date(2026, 2, 20, 9) })
+  assert.equal(rc.revised.length, 0)
+  assert.ok(recap.renderRecap(rc).includes(OPEN) && recap.renderRecap(rc).includes('（后来想：' + OFF + '）'))
+  assert.equal('laterNotes' in recap.recap(vault(t, []).dir, { days: 3, now: new Date(2026, 2, 20, 9) }).stillOpen[0], false)
+})
+
+test('事实那一行不念已经被换掉的旧值，旧的再多也挤不掉现在的', () => {
+  const card = (value, extra = {}) => ({ kind: 'place', value, subject: '小禾', ...extra })
+  const old = ['南城', '西城', '东城'].map(v => card(v, { supersededBy: 'x' }))
+  const line = factStore.renderFactsLine([...old, card('北城')])
+  assert.ok(line.includes('北城') && !/南城|西城|东城/.test(line), line)
+  assert.equal(factStore.renderFactsLine(old), '')
 })
 
 test('memory：放不下后来那笔就整条不递，每一档字数都不只剩前半句', t => {

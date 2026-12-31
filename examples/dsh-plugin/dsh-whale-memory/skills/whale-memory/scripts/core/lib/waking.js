@@ -10,7 +10,7 @@ import { assertSealReadable } from './visibility.js'
 import { isPrivateScope } from './scope-key.js'
 import { withConsistentRead } from './consistent-read.js'
 import { sourcedVisibleRows } from './memory-layers.js'
-import { joinLines, laterHint, quoteHint } from './stored-lines.js'
+import { afterwards, joinLines, laterHint, quoteHint } from './stored-lines.js'
 import { REMIND_LIMITS, remindDay, sortByDay, stillOpen } from './remind.js'
 
 function readJsonl(file) {
@@ -97,7 +97,7 @@ export function buildWakingBlock(dataDir, chatKey, { now = new Date(), allowGrou
         wrote: r.day || localDay(r.at),
         text: r.then.text,
         then: r.then,
-        later: laterHint((r.later || []).map((l) => l.thought), lang),
+        later: laterHint(afterwards(r).map((l) => l.thought), lang),
         unfinishedState: r.unfinishedState || null
       })).filter((r) => r.text)
       const y = dayStr(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))

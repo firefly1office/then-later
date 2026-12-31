@@ -346,7 +346,7 @@ export function relevantFacts(facts, query, { limit = 3, includeInferred = false
 
 /** 渲染成一行提示词；没有事实返回空串。 */
 export function renderFactsLine(facts, { lang = 'zh' } = {}) {
-  const list = (Array.isArray(facts) ? facts : []).filter((f) => f?.kind && f?.value && f.provenance !== 'roleplay');
+  const list = (Array.isArray(facts) ? facts : []).filter((f) => f?.kind && f?.value && !f.supersededBy && f.provenance !== 'roleplay');
   if (!list.length) return '';
   const en = lang === 'en';
   const parts = list.slice(0, 3).map(fact => {

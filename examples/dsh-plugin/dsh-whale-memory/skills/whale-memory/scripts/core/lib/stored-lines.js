@@ -36,17 +36,35 @@ export function jsonText(value, space) {
   return text === undefined ? text : text.replace(/[\u0085\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))
 }
 
-// 短的那几处（memory、醒来、自动递的）跟在原话后面的一句：约好的事后来取消了，不能只递出约好那半句。
-// thoughts 按写下的先后；只摆最近一次，不止一次就说清几次。没有后来的想法时是空的
+// 短的那几处（memory、醒来、回顾、自动递的）跟在原话后面的一句：约好的事后来取消了，不能只递出约好那半句。
+// thoughts 按写下的先后。从最近一笔往前摆，摆得下几笔摆几笔，没摆全就说清一共几次。没有后来的想法时是空的
 // 标了想象的不算后来：最近一笔是想象的，不能盖住前一笔「取消了」
-// 太长时两头都留：「取消了」常写在末尾，只留开头又会漏掉
+// 最近一笔太长时两头都留：「取消了」常写在末尾，只留开头又会漏掉
 export function laterHint(thoughts, lang, maxChars = 120) {
-  const all = Array.isArray(thoughts) ? thoughts.filter((s) => typeof s === 'string').map((s) => beforeImaginedLabel(s).trim()).filter(Boolean) : []
+  const all = Array.isArray(thoughts) ? thoughts.filter((s) => typeof s === 'string').map((s) => oneLine(beforeImaginedLabel(s)).trim()).filter(Boolean) : []
   if (!all.length) return ''
-  const last = oneLine(all[all.length - 1]), head = Math.ceil(maxChars * 0.6)
-  const text = last.length <= maxChars ? last : clipText(last, head) + '……' + wholeRange(last, last.length - (maxChars - head), last.length).text
-  if (lang === 'en') return (all.length > 1 ? ' (' + all.length + ' later thoughts, latest: ' : ' (thought later: ') + text + ')'
-  return (all.length > 1 ? '（后来想过 ' + all.length + ' 次，最近一次：' : '（后来想：') + text + '）'
+  const en = lang === 'en', gap = (before) => /[。！？!?.…]$/.test(before) ? (en ? ' ' : '') : en ? '; ' : '；'
+  let text = all[all.length - 1], shown = 1
+  if (text.length > maxChars) {
+    const head = Math.ceil(maxChars * 0.6)
+    text = clipText(text, head) + '……' + wholeRange(text, text.length - (maxChars - head), text.length).text
+  }
+  for (; shown < all.length; shown++) {
+    const before = all[all.length - 1 - shown], more = before + gap(before) + text
+    if (more.length > maxChars) break
+    text = more
+  }
+  const whole = shown === all.length
+  if (en) return (whole ? ' (thought later: ' : ' (' + all.length + ' later thoughts, latest' + (shown > 1 ? ' ' + shown : '') + ': ') + text + ')'
+  return (whole ? '（后来想：' : '（后来想过 ' + all.length + ' 次，最近' + (shown > 1 ? ' ' + shown + ' 次' : '一次') + '：') + text + '）'
+}
+
+// 一条经历后来的话：后来的想法，加上想通、先放下时顺手写的那句备注，按先后
+export function afterwards(row) {
+  const st = row?.unfinishedState
+  const note = st && ['done', 'shelved'].includes(st.choice) && row.then?.unfinished ? [{ at: st.at, thought: st.note }] : []
+  return [...(Array.isArray(row?.later) ? row.later : []), ...note].filter((l) => typeof l?.thought === 'string' && l.thought.trim())
+    .map((l, n) => ({ at: Date.parse(l.at) || 0, n, thought: l.thought, raw: l })).sort((a, b) => a.at - b.at || a.n - b.n)
 }
 
 // 正文写着「他说了下面这句」，原话在 quote 里：摘要里提一声，按 id 另读

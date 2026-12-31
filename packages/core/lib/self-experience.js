@@ -1741,7 +1741,7 @@ const TEXT = {
     done: (prev) => (prev === 'shelved' ? '放下过，后来想通了' : '后来想通了'),
     shelved: (prev) => (prev === 'done' ? '想通过一次，后来又决定先放下' : '先放下了，还没想通'),
     reopen: (prev) => (prev === 'done' ? '想通过一次，后来又决定接着想' : '放下过，后来又决定接着想'),
-    unfinishedState: (u, p, d) => '- 当时没弄完的「' + u + '」：' + p + '（' + d + '）',
+    unfinishedState: (u, p, d, note) => '- 当时没弄完的「' + u + '」：' + p + '（' + d + '）' + (note ? '，写了一句「' + note + '」' : ''),
     end: '以上是那天留下的全部；没留下的，我不记得。'
   },
   en: {
@@ -1764,7 +1764,7 @@ const TEXT = {
     done: (prev) => (prev === 'shelved' ? 'set aside once, then resolved' : 'resolved later'),
     shelved: (prev) => (prev === 'done' ? 'resolved once, then set aside again' : 'set aside, not resolved yet'),
     reopen: (prev) => (prev === 'done' ? 'resolved once, then picked up again' : 'set aside once, then picked up again'),
-    unfinishedState: (u, p, d) => '- The unfinished "' + u + '": ' + p + ' (' + d + ')',
+    unfinishedState: (u, p, d, note) => '- The unfinished "' + u + '": ' + p + ' (' + d + ')' + (note ? ', with a note: "' + note + '"' : ''),
     end: 'That is everything left from that day; what was not written down, I do not remember.'
   }
 }
@@ -1877,7 +1877,7 @@ export function renderTwoPart(entry, { now = new Date(), lang = 'zh', excerpt, i
     // 只看最近一次决定之前的那一次，不用 includes 猜
     const prev = history.length >= 2 ? history[history.length - 2] : ''
     const phrase = L[st.choice] ? L[st.choice](prev) : ''
-    if (phrase) lines.push(L.unfinishedState(t.unfinished, phrase, when2))
+    if (phrase) lines.push(L.unfinishedState(t.unfinished, phrase, when2, String(st.note || '').trim()))
   }
   const end = lang === 'en' ? 'This is an excerpt. Read the full text by id for the rest.' : '这是节选；没列出的部分可以按 id 翻全文。'
   lines.push('', shortened ? end : L.end)
