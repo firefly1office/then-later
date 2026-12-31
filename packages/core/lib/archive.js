@@ -1464,26 +1464,27 @@ function stageImport(fromDir, memDir, target, { force = false, allowRestoringWit
           'Imported although the package manifest does not match its own checksum. ' + DOUBT.en(manifest.files.length, doubt) + (doubt.length ? ' Those were not imported.' : '') + ' Run the health check, look at the counts, and make a new backup.')
       } : {})
     }
+    const warn = (zh, en) => { receipt.warning = (receipt.warning ? receipt.warning + ' ' : '') + say(zh, en) }
     if (fresh || exists) receipt.keptSealed = keptSealed
     if (keptSealed) receipt.note = say(keptSealed + ' 条经历仍按现库封存。', 'Kept ' + keptSealed + ' experience(s) sealed.')
     if (unsigned) {
       receipt.needsResign = true
-      receipt.warning = (receipt.warning ? receipt.warning + ' ' : '')
-        + say('备份里的 memory.sqlite 和 JSONL 对不上，多半是迁移以后又写过东西。文件都恢复了，按文件读写不受影响；要按 SQLite 读，先把库另存一份，再重新迁移。',
-          'memory.sqlite in this backup does not match the JSONL files, most likely because something was written after the migration. All files were restored and the file backend works as usual. To read through SQLite, save a copy of the database, then migrate again.')
+      warn('备份里的 memory.sqlite 和 JSONL 对不上，多半是迁移以后又写过东西。文件都恢复了，按文件读写不受影响；要按 SQLite 读，先把库另存一份，再重新迁移。',
+        'memory.sqlite in this backup does not match the JSONL files, most likely because something was written after the migration. All files were restored and the file backend works as usual. To read through SQLite, save a copy of the database, then migrate again.')
     }
-    if (learning) receipt.warning = (receipt.warning ? receipt.warning + ' ' : '')
-      + say('学习账本回到备份当天。后来撤回的结果可能重新计数，请再撤回一次。',
-        'The learning ledger was restored to its state at backup. Results withdrawn since then may count again. Withdraw them again.')
+    if (learning) warn('学习账本回到备份当天。后来撤回的结果可能重新计数，请再撤回一次。',
+      'The learning ledger was restored to its state at backup. Results withdrawn since then may count again. Withdraw them again.')
+    if (manifest.files.some(f => /(^|\/)(control-plane\/trust|sched\/slots)\.sqlite$/i.test(f.name))) {
+      warn('书桌的授权会回到备份那天，后来撤销过的要再撤一次。已取消的时段也可能重新开放，请再取消。',
+        'Desk grants revert to the backup date. Revoke any grants you revoked since then. Cancel any slots that reopened.')
+    }
     if (fresh) {
       receipt.into = target
       receipt.note = (receipt.note ? receipt.note + ' ' : '') + say('把你程序里的记忆目录改成这个路径：', 'Point your program’s memory directory here: ') + target
-      if (!liveDir) receipt.warning = (receipt.warning ? receipt.warning + ' ' : '')
-        + say((looked ? '没在这里找到现在的库：' + looked + '。' : '') + '备份以后撤回过、封存过什么，这份里不知道，可能又看得见，请自己过一遍。',
-          (looked ? 'No current library was found at ' + looked + '. ' : '') + 'Review this copy. Anything withdrawn or sealed after the backup may be visible again.')
-      if (extra.count) receipt.warning = (receipt.warning ? receipt.warning + ' ' : '')
-        + say((extra.containsBackup ? '这份里的，现库都有。' : '') + '现库里有 ' + extra.count + ' 条这份里没有，' + (extra.newest ? '最近一条在 ' + extra.newest : '日期不明') + '。换过去就看不到它们了，原来的文件夹别删。',
-          (extra.containsBackup ? 'The current library already has everything in this copy. ' : '') + 'This copy lacks ' + extra.count + ' record(s) found in the current library, latest date ' + (extra.newest || 'unknown') + '. Keep the old folder.')
+      if (!liveDir) warn((looked ? '没在这里找到现在的库：' + looked + '。' : '') + '备份以后撤回过、封存过什么，这份里不知道，可能又看得见，请自己过一遍。',
+        (looked ? 'No current library was found at ' + looked + '. ' : '') + 'Review this copy. Anything withdrawn or sealed after the backup may be visible again.')
+      if (extra.count) warn((extra.containsBackup ? '这份里的，现库都有。' : '') + '现库里有 ' + extra.count + ' 条这份里没有，' + (extra.newest ? '最近一条在 ' + extra.newest : '日期不明') + '。换过去就看不到它们了，原来的文件夹别删。',
+        (extra.containsBackup ? 'The current library already has everything in this copy. ' : '') + 'This copy lacks ' + extra.count + ' record(s) found in the current library, latest date ' + (extra.newest || 'unknown') + '. Keep the old folder.')
       return receipt
     }
     // 老用法导入空目录仍然只报告过期，供恢复演练检查备份原貌。
@@ -1491,9 +1492,8 @@ function stageImport(fromDir, memDir, target, { force = false, allowRestoringWit
       try { readSnapshot(target) } catch (error) {
         if (error.code === 'STORAGE_STALE') {
           receipt.needsResign = true
-          receipt.warning = (receipt.warning ? receipt.warning + ' ' : '')
-            + say('SQLite 读取会报过期（STORAGE_STALE）。停写后对恢复的记忆目录运行 then-later resign-storage <新的记忆目录> --write，逐行一致才重签。',
-              'SQLite reads will report stale data. Stop writers and run then-later resign-storage <new-memory-dir> --write on the restored memory directory. Only matching rows can be re-signed.')
+          warn('SQLite 读取会报过期（STORAGE_STALE）。停写后对恢复的记忆目录运行 then-later resign-storage <新的记忆目录> --write，逐行一致才重签。',
+            'SQLite reads will report stale data. Stop writers and run then-later resign-storage <new-memory-dir> --write on the restored memory directory. Only matching rows can be re-signed.')
         }
       }
     }

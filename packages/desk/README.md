@@ -52,6 +52,8 @@ env.close()
 
 `createEnvironment` 是合成测试驱动，不提供真实身份授权。正式宿主应使用 `createHostEnvironment`、`createInteractiveFixture` 或底层 `Scheduler` / `privateDesk`，并自行完成本人授权、密钥保管、存储位置、备份期限和模型权限设计。
 
+**恢复书桌旧备份后，先核对授权和预约。** 授权会回到备份那天，后来撤销过的要再撤一次。已取消的时段可能重新开放，重新启用书桌前请再取消。
+
 主要出口：
 
 - 高层：`createInteractiveFixture`、`openFrontFixture`
