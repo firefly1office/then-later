@@ -90,6 +90,7 @@ test('醒来和回顾标出另有原话，不能从摘要或列表看到封存�
   assert.doesNotMatch(JSON.stringify([call('memory_read'), recap, waking]), /隐去|暗号|阁楼/)
   for (const text of [recap.text, waking.block]) {
     assert.match(text, /另有引文/)
+    assert.doesNotMatch(text, /场景/)
     assert.ok(text.includes(row.id))
   }
 })

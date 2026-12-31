@@ -55,6 +55,15 @@ test('坏行时恢复演练：判可恢复，并明确报告封存日志需要�
   assert.ok((r.notes || []).some((n) => String(n).includes('封存日志')), JSON.stringify(r.notes))
 })
 
+test('坏行加上别的差异：结论里照样说另存会被拒绝', () => {
+  const { data, mem } = seedCorrupt()
+  const bk = backup({ data, out: tmpDir('seal-corrupt-out-') })
+  fs.writeFileSync(path.join(mem, 'notes-to-tomorrow.jsonl'), '{"text":"明天再来"}\n')
+  const r = restoreCheck({ from: bk.dir, data })
+  assert.equal(r.ok, false)
+  assert.match(r.verdict, /另存未通过/)
+})
+
 test('坏行时导入隔离目录：字节一致，严格读取仍被挡住', () => {
   const { data, mem } = seedCorrupt()
   const out = tmpDir('seal-corrupt-out-')

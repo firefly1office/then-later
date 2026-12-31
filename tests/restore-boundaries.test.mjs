@@ -85,6 +85,42 @@ test('现库旁边写不进东西（只读的盘），另存照样装好，不�
   assert.equal(loadAll(into).length, 1)
 })
 
+for (const [where, code] of [['mkdtempSync', 'EBUSY'], ['rmdirSync', 'EBUSY']]) test('试着建锁那一下碰巧被占着（' + where + '）：照旧去等锁，不能当成只读的盘', t => {
+  const { mem, id, pack, into } = setup(t)
+  const from = pack()
+  const real = fs[where]
+  t.mock.method(fs, where, (p, ...args) => {
+    if (String(p).includes('.probe-')) throw Object.assign(Error('busy'), { code })
+    return real(p, ...args)
+  })
+  const { renameSync } = fs
+  let held = 0
+  t.mock.method(fs, 'renameSync', (src, dst) => {
+    if (dst === into) { held++; assert.throws(() => withWriteLock(mem, () => {}, { timeoutMs: 0 }), { code: 'LOCK_TIMEOUT' }) }
+    return renameSync(src, dst)
+  })
+  assert.ok(importArchive(from, mem, { into }).ok)
+  assert.equal(held, 1)
+  assert.equal(loadAll(into)[0].id, id)
+})
+
+test('没法加锁又正好有人撤回：装好以后再核一眼，变了就撤下来重做', t => {
+  const { mem, id, pack, into } = setup(t)
+  const from = pack()
+  const { mkdtempSync, renameSync } = fs
+  t.mock.method(fs, 'mkdtempSync', (p, ...args) => {
+    if (String(p).includes('.probe-')) throw Object.assign(Error('read-only'), { code: 'EROFS' })
+    return mkdtempSync(p, ...args)
+  })
+  let done = false
+  t.mock.method(fs, 'renameSync', (src, dst) => {
+    if (dst === into && !done) { done = true; assert.ok(eraseExperience(mem, { id, actor: 'self', reason: '测试' }).ok) }
+    return renameSync(src, dst)
+  })
+  assert.ok(importArchive(from, mem, { into }).ok)
+  assert.deepEqual(loadAll(into), [])
+})
+
 test('现库没变时按原样另存，随后仍能写', t => {
   const { mem, id, pack, into } = setup(t)
   const r = importArchive(pack(), mem, { into })

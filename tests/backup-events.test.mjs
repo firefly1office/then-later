@@ -216,6 +216,7 @@ for (const kind of ['unsaid', 'imagined']) test('轮换抽屉：重复、改字�
     assert.ok(fs.existsSync(old.dir))
     assert.ok(result.keptForEvents > 0)
     assert.ok(result.warning.includes('Records missing from）：' + name + '。'), result.warning)
+    assert.doesNotMatch(result.warning, /events\.jsonl[^、。]*\d/) // 少了几条也不说
     assert.doesNotMatch(JSON.stringify(result), /暗蓝|深红|imag_private/)
   }
   fs.writeFileSync(file, full)

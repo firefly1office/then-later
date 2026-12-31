@@ -1159,18 +1159,27 @@ export function importArchive(fromDir, memDir, opts = {}) {
         }
         if (original && (inside(entry, memDir) || inside(memDir, entry))) throw archiveArgument('--into', '--into and the current library must not overlap.（新目录与现库不能互相包含。）')
         const changed = () => version() !== before
-        // 现库在只读的盘上：旁边建不了锁，写者也一样建不了。不等那三十秒，核对完直接装。
+        // 现库在只读的盘上：旁边建不了锁，不等那三十秒。明说没权限、只读才算；碰巧占着的（EBUSY 之类）照旧去等锁。
         const lockable = () => {
-          try { fs.rmdirSync(fs.mkdtempSync(outerWriteLockPath(memDir) + '.probe-')); return true } catch { return false }
+          let probe
+          try { probe = fs.mkdtempSync(outerWriteLockPath(memDir) + '.probe-') } catch (error) {
+            return !['EROFS', 'EACCES', 'EPERM'].includes(error?.code)
+          }
+          try { fs.rmdirSync(probe) } catch { /* 空目录，留下也不碍事 */ }
+          return true
         }
         // 只在最后核对到改名之间挡住写者。锁在现库旁，现库为空时也要拿。
         const publish = stage => {
+          const same = () => { if (changed()) throw new Error('Current library changed.（现库变了。）') }
           const install = () => {
             requireNew(target)
-            if (changed()) throw new Error('Current library changed.（现库变了。）')
+            same()
             fs.renameSync(stage, target)
           }
-          return original && lockable() ? withOuterWriteLock(memDir, install) : install()
+          if (original && lockable()) return withOuterWriteLock(memDir, install)
+          install()
+          // 没锁着装的，装完再核一眼：换了别的账号还能写的，变了就撤下来重做
+          try { same() } catch (error) { fs.renameSync(target, stage); throw error }
         }
         try { return stageImport(fromDir, live, target, { ...opts, looked: live || !memDir ? '' : path.resolve(memDir) }, publish) } catch (error) {
           if (!changed()) throw error

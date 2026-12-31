@@ -261,21 +261,26 @@ export function backup({ data, out, keep = 7 }) {
   const name = PREFIX + new Date().toISOString().replace(/[:.]/g, '-')
   // 只轮换开工前已完成的包。清单写完就可能通过校验，直到轮换结束也要让别人知道还在用。
   const busy = n => path.join(outDir, '.' + n + '.busy')
-  // 被强行停掉的会留下标记。满一天就不算数，不然那一份永远轮换不掉
+  // 被强行停掉的会留下标记。说不准那一份是不是真停了（可能只是慢、电脑睡过去、改过时间），一直留着，满一天就在回执里说一声
+  const stale = []
   const working = n => {
-    if (!present(busy(n))) return false
-    if (Date.now() - fs.statSync(busy(n)).mtimeMs < 86400000) return true
-    try { fs.rmdirSync(busy(n)) } catch { /* 清不掉也不拦 */ }
-    return false
+    let mark
+    try { mark = fs.statSync(busy(n)) } catch (error) { if (error?.code === 'ENOENT') return false; throw error }
+    if (Date.now() - mark.mtimeMs > 86400000) stale.push('.' + n + '.busy')
+    return true
   }
   fs.mkdirSync(busy(name))
   try {
     const previous = fs.readdirSync(outDir, { withFileTypes: true })
       .filter(e => e.isDirectory() && !e.isSymbolicLink() && OURS.test(e.name) && !working(e.name))
-    return packAndRotate(memDir, outDir, name, keep, previous)
+    const result = packAndRotate(memDir, outDir, name, keep, previous)
+    if (stale.length) {
+      result.warning = [result.warning, '这几份一天前就在打，还没收尾，没有轮换：' + stale.join('、') + '。确认没有备份在跑，就把这几个空文件夹删掉。（Started over a day ago and never finished, so not rotated. If no backup is running, delete these empty folders.）'].filter(Boolean).join(' ')
+    }
+    return result
   } finally {
     // 包已经打好了，标记一时删不掉（杀毒软件占着），不能报成备份失败
-    try { fs.rmdirSync(busy(name)) } catch { /* 满一天自己失效 */ }
+    try { fs.rmdirSync(busy(name)) } catch { /* 留着就是那一份不轮换，满一天回执会提 */ }
   }
 }
 

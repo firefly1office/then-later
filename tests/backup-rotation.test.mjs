@@ -50,7 +50,7 @@ test('单独跑 keep=1 照常轮换，旧包名字里的时间更晚也一样', 
   verifyArchive(r.dir)
 })
 
-for (const hours of [1, 25]) test('强行停掉留下的标记：' + hours + ' 小时前的' + (hours < 24 ? '还当别人在打' : '不算数，照常轮换'), t => {
+for (const hours of [1, 25]) test('强行停掉留下的标记：' + hours + ' 小时前的也不删那一份' + (hours < 24 ? '' : '，回执说一声'), t => {
   const { pack, out } = setup(t)
   const old = path.basename(pack().dir)
   const mark = path.join(out, '.' + old + '.busy')
@@ -58,8 +58,24 @@ for (const hours of [1, 25]) test('强行停掉留下的标记：' + hours + ' �
   const at = new Date(Date.now() - hours * 3600000)
   fs.utimesSync(mark, at, at)
   const r = pack()
-  assert.deepEqual(r.removed, hours < 24 ? [] : [old])
-  assert.equal(fs.existsSync(mark), hours < 24)
+  assert.deepEqual(r.removed, [])
+  assert.ok(fs.existsSync(mark))
+  verifyArchive(path.join(out, old))
+  if (hours < 24) assert.equal(r.warning, undefined)
+  else assert.ok(r.warning.includes(path.basename(mark)), r.warning)
+})
+
+test('刚看见标记，对方正好收尾删掉：这一次备份照样打完', t => {
+  const { pack, out } = setup(t)
+  const old = path.basename(pack().dir)
+  const mark = path.join(out, '.' + old + '.busy')
+  fs.mkdirSync(mark)
+  const { statSync } = fs
+  t.mock.method(fs, 'statSync', (p, ...args) => {
+    if (p === mark && fs.existsSync(mark)) fs.rmdirSync(mark)
+    return statSync(p, ...args)
+  })
+  assert.deepEqual(pack().removed, [old])
 })
 
 test('标记一时删不掉，备份照样算成功', t => {

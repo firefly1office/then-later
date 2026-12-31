@@ -510,3 +510,12 @@ test('按人翻的时候，依据里没写跟谁的留着，写明是别人的�
   assert.doesNotMatch(JSON.stringify(exportMemory(dir, { personId: 'zhou' })), /草稿|悄悄话/)
   assert.deepEqual(loadAll(dir).find((row) => row.id === id).then.refs, [draft, other])
 })
+
+test('旧格式的行换过来没留人名：说不准是谁的，按人翻时不附带', (t) => {
+  const { dir, put } = store(t)
+  fs.writeFileSync(path.join(dir, 'self-experience.jsonl'), JSON.stringify({ id: 'other_id', at: '2026-01-01T01:00:00Z', day: '2026-01-01', source: 'own-time', author: 'self', personId: 'fang', text: '紫色雨伞' }) + '\n')
+  const old = loadAll(dir)[0].id
+  put('跟小周说起河边的灯', 'zhou', null, { refs: [old] })
+  for (const got of [readTimeline(dir, { personId: 'zhou' }), recall(dir, '河边的灯', { personId: 'zhou' })]) assert.doesNotMatch(JSON.stringify(got), /紫色雨伞/)
+  assert.match(JSON.stringify(readTimeline(dir)), /紫色雨伞/)
+})

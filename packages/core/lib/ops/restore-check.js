@@ -596,8 +596,8 @@ function drill({ from, data, lang }) {
         + 'The temporary copy may contain private text. Once released, remove this directory. ' + tmp, { fatal: false })
     }
   }
-  // 别的检查已经点出毛病的，那几条里写了怎么办，不再多报一项
-  if (refused && report.checks.every((c) => c.ok)) check('另存未通过', false, refused, { fatal: false })
+  // 别的检查里已经写了这句的，不再多报一项
+  if (refused && !report.checks.some((c) => !c.ok && String(c.detail).includes(refused))) check('另存未通过', false, refused, { fatal: false })
   report.ok = report.checks.every((c) => c.ok)
   const fatalOk = report.checks.filter((c) => c.name !== '与原数据一致' && c.fatal !== false).every((c) => c.ok)
   const caution = [...new Set(report.checks.filter((c) => c.fatal === false && !c.ok && c.name !== '备份包完整').map((c) => c.name))]
