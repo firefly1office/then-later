@@ -1,5 +1,5 @@
 # Run in a fresh pwsh process. Node and npm-cli.js are explicit so PATH cannot pick another major.
-param([Parameter(Mandatory)][string]$Node, [Parameter(Mandatory)][string]$NpmCli)
+param([Parameter(Mandatory)][string]$Node, [Parameter(Mandatory)][string]$NpmCli, [switch]$WithPackages)
 $ErrorActionPreference = 'Stop'
 $nodeBin = (Get-Item -LiteralPath $Node).FullName
 $npm = (Get-Item -LiteralPath $NpmCli).FullName
@@ -37,7 +37,14 @@ foreach ($side in 'base','current') {
   foreach ($doc in 'contract-v1-zh.md','tutorial.md','en/tutorial.md') {
     Copy-Item -LiteralPath "$src/docs/$doc" -Destination "$stage/docs/$doc"
   }
-  foreach ($p in 'core','mcp') {
+  $list = @('core','mcp')
+  if ($WithPackages) {
+    foreach ($p in 'desk','drafts','emotion','emotion-intake','learning') {
+      Copy-Item -Recurse -LiteralPath "$root/packages/$p" -Destination "$stage/packages/$p"
+      $list += $p
+    }
+  }
+  foreach ($p in $list) {
     Push-Location -LiteralPath "$stage/packages/$p"
     try { Invoke-CompatNode $npm pack --silent --offline --ignore-scripts=false --pack-destination $stage }
     finally { Pop-Location }
@@ -46,7 +53,7 @@ foreach ($side in 'base','current') {
   try {
     Set-Content -Encoding ascii -LiteralPath package.json -Value '{"name":"compat-consumer","private":true,"type":"module"}'
     $archives = @(Get-ChildItem -LiteralPath $stage -Filter '*.tgz' -File | ForEach-Object { $_.FullName })
-    if ($archives.Count -ne 2) { throw 'Missing tarball' }
+    if ($archives.Count -ne $list.Count) { throw 'Missing tarball' }
     Invoke-CompatNode $npm install --offline --ignore-scripts --no-save @archives
     Copy-Item -LiteralPath "$PSScriptRoot/consumer.mjs" -Destination .
     $cli = 'node_modules/then-later/bin/cli.mjs'
@@ -55,6 +62,10 @@ foreach ($side in 'base','current') {
     $reply = Invoke-CompatNode $cli read --data "$homeDir/data" --id $row.id | ConvertFrom-Json
     if ($reply.items[0].text -ne 'paper-boat') { throw 'Wrong CLI result' }
     Invoke-CompatNode ./consumer.mjs $row.id $src
+    if ($WithPackages) {
+      Copy-Item -LiteralPath "$PSScriptRoot/sidecars.mjs" -Destination .
+      Invoke-CompatNode ./sidecars.mjs
+    }
     Write-Output "PASS $side"
   } finally { Pop-Location }
 }
