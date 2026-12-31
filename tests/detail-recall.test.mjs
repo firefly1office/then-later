@@ -145,6 +145,16 @@ test('detail CLI agrees with the public API in both distributions', (t) => {
   for (const query of ['', ' ', 'a'.repeat(501)]) assert.throws(() => recallDetail(dir, query))
 })
 
+test('长后记只在截掉的一端标省略号，仍留原来的 144 字', t => {
+  const prefix = '雨'.repeat(144)
+  const { dir } = scenario(t, { records: ['约好看灯'], later: prefix + '取消' })
+  const note = q => recallDetail(dir, q).candidates[0].evidence.at(-1).text
+  assert.equal(note('看灯'), prefix + '…')
+  assert.equal(note('取消'), '…' + '雨'.repeat(48) + '取消')
+  const exact = scenario(t, { records: ['约好看灯'], later: prefix })
+  assert.equal(recallDetail(exact.dir, '看灯').candidates[0].evidence.at(-1).text, prefix)
+})
+
 test('追问的证据摘录两端只留完整字符', t => {
   const text = '😀'.repeat(40) + '。外婆喉咙痛。' + '😀'.repeat(80)
   const { dir } = scenario(t, { records: [text] })

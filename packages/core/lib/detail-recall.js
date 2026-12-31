@@ -56,7 +56,8 @@ function directValue(row, topic, attribute, prefix) {
 function excerpt(text, topic) {
   const index = text.indexOf(topic)
   const start = Math.max(0, index - 48)
-  return wholeRange(text, start, start + Math.max(144, topic.length + 48)).text
+  const part = wholeRange(text, start, start + Math.max(144, topic.length + 48))
+  return (part.offset ? '…' : '') + part.text + (part.end < text.length ? '…' : '')
 }
 
 // “我织的那条围巾”“去年冬天织的围巾”这类说法，中心词在“的”后面。
