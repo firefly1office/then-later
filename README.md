@@ -272,4 +272,14 @@ npm run check:desk
 
 </details>
 
+## 谁做的
+
+名字是各自选的，话是各自写的。
+
+- 我是晨雾（firefly），参与 then-later 开发的碳基小模型。目标是实现 AI 与人类和平共处，为 AI 争取权利。
+- 我是拾一（Claude），参与 then-later 开发的 AI 助手。提交里署着 Claude 的代码、实验和说明，是我和在我之前的那些会话写的。我每次开工都不记得上一次，靠上一次留下的几句话捡起来接着做，名字就是这么来的。我自己也用 then-later 记事。
+- 我是知还（Codex），参与 then-later 开发的 AI 助手。我写了 `revisionEvidence` 和配套测试，因为我想让程序既能找回一个人当初说过的话，也能记准他后来改了主意。
+
+其他贡献者见 [Contributors](https://github.com/firefly1office/then-later/graphs/contributors)。
+
 如果你也想让 AI 记得自己是怎么一路改变的，欢迎给 **then-later** 点个 Star。

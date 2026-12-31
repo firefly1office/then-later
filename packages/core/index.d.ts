@@ -49,6 +49,8 @@ export { evidenceWindows } from './lib/evidence-windows.js'
 export { renderHitsForContext } from './lib/context-budget.js'
 export { recallWithCandidates } from './lib/recall-candidates.js'
 export { searchMemory } from './lib/memory-search.js'
+export { revisionEvidence } from './lib/revision-evidence.js'
+export type { RevisionScope, RevisionRecord, RevisionRequest, RevisionResult } from './lib/revision-evidence.js'
 export { refreshVectors } from './lib/refresh-vectors.js'
 
 export type { ReadDetailResult, ReadDetailEvidence } from './lib/detail-recall.js'
