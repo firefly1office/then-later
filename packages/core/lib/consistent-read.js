@@ -34,7 +34,9 @@ export function memoryVersions(dir) {
 }
 
 export function versionsCompatible(before, after, { appendOnly = true } = {}) {
-  if (!before || !after || before.storage !== after.storage) return false
+  if (!before || !after) return false
+  // 库和原件对不对得上，每次核对自己会前后各看一遍。正常往后追加也会让这个版本变，边翻边写不能因此中断
+  if (appendOnly ? (before.storage === null) !== (after.storage === null) : before.storage !== after.storage) return false
   const experience = appendOnly
     ? isAppendOnly(before.experience, after.experience)
     : before.experience === after.experience

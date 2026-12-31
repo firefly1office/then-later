@@ -4,7 +4,7 @@
 
 只需日常记忆工具时，你可以在启动参数里加 `--profile compact`。精简档提供查询细节、召回、翻读、写入和补记。配合 `--readonly true` 时只提供前三项。要用 `remindOn` 或 `remindWhen` 设提醒，请省略档位或指定 `--profile full` 使用完整工具集。
 
-完整档中的 `memory_seal` 需要 `id` 和布尔值 `sealed`，支持 `dryRun: true`。你可以先预览封存或解封；`sealed` 是目标状态，`noop` 表示按当前状态执行是否会省略追加。命令行可用 `then-later seal --id <id> --dry-run true`，解封时把 `seal` 换成 `unseal`。正式执行会再次核对当前状态。
+完整档中的 `memory_seal` 需要 `id` 和布尔值 `sealed`，支持 `dryRun: true`。你可以先预览封存或解封；`sealed` 是目标状态，`noop` 表示按当前状态执行是否会省略追加。命令行可用 `then-later seal --data <数据根目录> --id <id> --dry-run true`，解封时把 `seal` 换成 `unseal`。`--data` 填服务启动日志里写的那个目录，不填的话命令行可能去看另一个库，找不到这个编号。正式执行会再次核对当前状态。
 
 stdio 支持 MCP 2024-11-05、2025-03-26 和 2025-06-18。Streamable HTTP 支持后两版，只接收 POST，不提供旧版 HTTP+SSE。
 只有 2025-03-26 接受批量请求。stdio 以握手版本为准，HTTP 省略 `MCP-Protocol-Version` 时按 2025-03-26 处理。通知没有回复。

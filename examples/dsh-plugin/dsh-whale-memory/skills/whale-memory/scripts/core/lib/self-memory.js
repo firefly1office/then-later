@@ -63,8 +63,10 @@ export function recall(dir, query, { includeDiary = false, limit = 4, minOverlap
     .sort((a, b) => (b.score - a.score) || (String(b.r.at).localeCompare(String(a.r.at))))
   const out = [], seen = new Set()
   for (const x of scored) {
-    if (seen.has(x.r.text)) continue
-    seen.add(x.r.text)
+    // 比全文：条目里的正文截到 400 字，开头一样、后头不同的两件事不能只留一件
+    const text = rowOf.get(x.r)?.then.text ?? x.r.text
+    if (seen.has(text)) continue
+    seen.add(text)
     out.push(x.r)
     if (out.length >= limit) break
   }

@@ -4,7 +4,7 @@ You can use Node.js 20 or later to run the MCP server on the same computer as yo
 
 Use `--profile compact` for five tools (detail, recall, read, write and revise). Use `--profile compact --readonly true` for just the first three. Setting reminders with `remindOn` or `remindWhen` requires the default `full` profile. With `--readonly true` alone, it still includes other tools such as `memory_search`.
 
-In the full profile, supply the required `id` and boolean `sealed`, then add `dryRun: true` to `memory_seal` to preview sealing or unsealing. `sealed` is the requested state and `noop` indicates whether the operation would skip appending an event. The CLI accepts `--dry-run true` for both `seal` and `unseal`, for example `then-later seal --id <id> --dry-run true`. The actual operation checks the current state again.
+In the full profile, supply the required `id` and boolean `sealed`, then add `dryRun: true` to `memory_seal` to preview sealing or unsealing. `sealed` is the requested state and `noop` indicates whether the operation would skip appending an event. The CLI accepts `--dry-run true` for both `seal` and `unseal`, for example `then-later seal --data <data-root> --id <id> --dry-run true`. Use the directory shown in the server's startup log. Without `--data`, the CLI may open a different store and report that the ID was not found. The actual operation checks the current state again.
 
 Stdio supports MCP 2024-11-05, 2025-03-26 and 2025-06-18. Streamable HTTP supports the latter two via POST only. Legacy HTTP+SSE is unavailable.
 Only 2025-03-26 accepts batches. Stdio uses the negotiated version. HTTP defaults to 2025-03-26 when `MCP-Protocol-Version` is absent. Notifications receive no reply.

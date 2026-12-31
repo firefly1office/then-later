@@ -331,8 +331,7 @@ function namedRow(dir, id, rows, { backend = 'file', includeSealed = false, reas
   if (hit.kind !== 'found' || (!full && state.byCur.get(hit.cur)?.isHidden)) return null
   const row = rows.find((r) => r.id === hit.cur)
   if (!row) return null
-  // 旧行内的后记可以没有编号。写了编号就得归这一条，不能借点名带出另一条的内容。
-  const later = row.later.filter(note => note && (note.id == null || hit.identity.S.has(note.id)) && (full || !note.sealed))
+  const later = row.later.filter(note => ownNote(note, hit.identity) && (full || !note.sealed))
   return later.length === row.later.length ? row : { ...row, later }
 }
 
@@ -412,7 +411,7 @@ function readSide(src, { until, rawMode, allowSealCorrupt, dir = null, currentSe
   const identityThenState = sealState(table, sealedMap)
   const identityNowState = sealState(table, sealedNowMap)
   const events = indexEvents({ laterRows, unfinishedRows, linkRows }, table, until)
-  return { until, rawMode, counts, ...events, sealedMap, sealedNowMap, chapterList, table, identityThenState, identityNowState }
+  return { until, rawMode, currentSeal, counts, ...events, sealedMap, sealedNowMap, chapterList, table, identityThenState, identityNowState }
 }
 
 // 按日志顺序归到当前身份：先按原键分组再拼，会打乱同一时刻新旧键交错的后记和联想。
@@ -460,9 +459,15 @@ function sealedOf(r, side) {
   return sealed
 }
 
-// 行内的后记 + 事件里的后记，截到 until，按时间排。mergeRow 和逐条读的指路表共用
+// 旧格式把后记夹在经历那一行里，可以不写编号。写了就得是这一条的，不然会把别的事带出来。
+const ownNote = (note, identity) => Boolean(note) && (!note.id || Boolean(identity?.S.has(note.id)))
+
+// 行内的后记 + 事件里的后记，截到 until，按时间排。mergeRow 和逐条读的指路表共用。
+// 默认视图里，写着别条编号的、标了封存的不给。只写在这一处，列表、召回、搜索、醒来才不会各说各的
 function laterNotes(inlineNotes, id, representative, side) {
-  const inline = (inlineNotes || []).filter((l) => before(l, side.until)).map((l) => ({ l, inline: true }))
+  const identity = side.table.byCur.get(id)
+  const given = (l) => !side.currentSeal || (ownNote(l, identity) && !l.sealed)
+  const inline = (inlineNotes || []).filter((l) => given(l) && before(l, side.until)).map((l) => ({ l, inline: true }))
   const extra = representative ? (side.laterMap.get(id) || []).map((l) => ({ l, inline: false })) : []
   return [...inline, ...extra]
     .sort((a, b) => String(a.l.at || '').localeCompare(String(b.l.at || '')) || Number(b.inline) - Number(a.inline))
@@ -1844,11 +1849,12 @@ export function renderTwoPart(entry, { now = new Date(), lang = 'zh', excerpt, i
       if (Array.isArray(note?.feeling) && note.feeling.length) lines.push(L.felt + note.feeling.join(L.feelSep) + when)
     }
   } else if (later.length) {
-    const last = later[later.length - 1]
-    const hits = (entry.matchedLater || []).filter((l) => !sameLater(l, last))
+    // 旧格式有只写感受、没写想法的一笔：想法那行取最近真写了的，都没写就不摆，感受在下面照说
+    const last = later.findLast((l) => String(l?.thought || '').trim())
+    const hits = (entry.matchedLater || []).filter((l) => !last || !sameLater(l, last))
     for (const l of hits) lines.push(L.hit + String(l.thought || '') + L.day(laterDay(l)))
-    lines.push((hits.length ? L.latest : L.laterOnly) + String(last.thought || '') + L.day(laterDay(last)))
-    const shown = hits.length + 1
+    if (last) lines.push((hits.length ? L.latest : L.laterOnly) + String(last.thought) + L.day(laterDay(last)))
+    const shown = hits.length + (last ? 1 : 0)
     if (later.length > shown) lines.push(L.more(later.length, later.length - shown))
     // 后来再想起时的感觉：取最近一条写了感觉的后记；她没写，就不替她说
     const felt = [...later].reverse().find((l) => Array.isArray(l.feeling) && l.feeling.length)

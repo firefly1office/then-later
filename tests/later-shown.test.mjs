@@ -234,3 +234,27 @@ test('自动递的，来消息那一路也带后来那笔；递的就是它时�
     assert.equal(got.block.split('取消了').length, 2, got.block)
   }
 })
+
+test('开头 400 字一样、后头不同的两件事都摆，取消了的那件带着后来那笔', t => {
+  const { dir } = vault(t, [])
+  const head = '开幕预约' + '松'.repeat(396)
+  const off = exp.addExperience(dir, { text: head + '甲场' }).id
+  exp.addExperience(dir, { text: head + '乙场' })
+  exp.reviseExperience(dir, { id: off, thought: '甲场取消了' })
+  const hits = memory.recall(dir, '开幕预约')
+  assert.equal(hits.length, 2)
+  assert.match(memory.renderBlock(hits), /甲场取消了/)
+  exp.addExperience(dir, { text: head + '乙场' })
+  assert.equal(memory.recall(dir, '开幕预约').length, 2, '一字不差的还是只摆一条')
+})
+
+test('最近一笔只写了感受：点开那条时，想法那行说真写过的那笔，一笔都没写就不摆空话', t => {
+  const { dir } = vault(t, ['改到周日了', ''])
+  const view = exp.renderTwoPart(exp.currentView(dir, ID))
+  assert.match(view, /改到周日了/)
+  assert.match(view, /松了口气/)
+  const bare = vault(t, [''])
+  const only = exp.renderTwoPart(exp.currentView(bare.dir, ID))
+  assert.match(only, /松了口气/)
+  assert.doesNotMatch(only, /undefined|你想过：|后来你想过/)
+})
