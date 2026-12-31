@@ -785,10 +785,12 @@ export function verifyArchive(fromDir) {
   // 反过来也核：包里实际有、清单里却没有的文件（清单被改过、或者有人往包里放了东西）。
   // 导入只按清单拷，这些文件会被悄悄丢掉；所以宁可校验不通过，也不放过。
   // 清单自己动过的，点出名来让人定；没列的里面有那三个的，还是不通过。
-  const vital = edited ? Object.keys(MUST_LIST).filter((name) => extra.includes(name)) : []
+  // 漏列的两本账可能来自不分大小写的盘。只在判定风险时折叠，报错仍用原名。
+  const vital = Object.keys(MUST_LIST).flatMap(key =>
+    extra.filter(name => name === key || (key !== RECORDS_FILE && name.toLowerCase() === key)))
   if (extra.length && (!edited || vital.length)) {
-    problem = new Error('Files in the export that are not in ' + manifestName + ': ' + some(extra, ', ') + vital.map((name) => '. Without ' + name + ', ' + MUST_LIST[name][1]).join('')
-      + '（导出目录里有 ' + extra.length + ' 个文件不在清单里：' + some(extra, '、') + '。导入只按清单拷，它们会被丢掉' + vital.map((name) => '；没有 ' + name + '，' + MUST_LIST[name][0]).join('') + '）')
+    problem = new Error('Files in the export that are not in ' + manifestName + ': ' + some(extra, ', ') + vital.map((name) => '. Without ' + name + ', ' + MUST_LIST[name.toLowerCase()][1]).join('')
+      + '（导出目录里有 ' + extra.length + ' 个文件不在清单里：' + some(extra, '、') + '。导入只按清单拷，它们会被丢掉' + vital.map((name) => '；没有 ' + name + '，' + MUST_LIST[name.toLowerCase()][0]).join('') + '）')
   }
   if (!edited) {
     if (problem) throw problem

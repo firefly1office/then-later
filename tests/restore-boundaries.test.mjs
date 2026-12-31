@@ -5,7 +5,7 @@ import os from 'node:os'
 import { join } from 'node:path'
 import { tmpDir, safeRemove } from './_safety.mjs'
 import { addExperience, loadAll, setSealed } from '../packages/core/lib/self-experience.js'
-import { main } from '../packages/core/lib/ops/restore-check.js'
+import { main, restoreCheck } from '../packages/core/lib/ops/restore-check.js'
 import { withWriteLock } from '../packages/core/lib/file-lock.js'
 import { eraseExperience } from '../packages/core/lib/erase.js'
 import { exportArchive, verifyArchive, importArchive, internals, importJournalPath, recoverImport } from '../packages/core/lib/archive.js'
@@ -144,4 +144,33 @@ for (const change of ['仅换行', '原样', '改内容']) test('合并封存历
   importArchive(from, mem, { into })
   assert.deepEqual(loadAll(into), [])
   assert.equal(fs.readFileSync(join(into, 'seal-events.jsonl'), 'utf8'), before)
+})
+
+for (const name of ['SEAL-EVENTS.JSONL', 'Tombstones.Jsonl', 'notes.txt']) test('清单漏列 ' + name, t => {
+  const { mem, id, pack, into } = setup(t)
+  const ordinary = name === 'notes.txt'
+  if (ordinary) fs.writeFileSync(join(mem, name), '备注')
+  else {
+    if (name.startsWith('S')) assert.ok(setSealed(mem, { id }).ok)
+    else assert.ok(eraseExperience(mem, { id, actor: 'self', reason: '测试' }).ok)
+    fs.renameSync(join(mem, name.toLowerCase()), join(mem, name))
+  }
+  const from = pack()
+  const file = join(from, 'manifest.json')
+  const m = JSON.parse(fs.readFileSync(file))
+  assert.ok(m.files.some(f => f.name === name))
+  m.files = m.files.filter(f => f.name !== name)
+  fs.writeFileSync(file, JSON.stringify(m))
+  const restore = () => importArchive(from, null, { into, force: true })
+  if (ordinary) {
+    assert.deepEqual(restore().unlisted, [name])
+    assert.equal(loadAll(into)[0].id, id)
+    return
+  }
+  for (let i = 0; i < 6; i++) fs.writeFileSync(join(from, '0' + i), '')
+  const r = restoreCheck({ from })
+  assert.equal(r.verdict, '不可恢复')
+  assert.ok(r.checks[0].detail.includes(name))
+  assert.throws(restore, e => e.message.includes(name))
+  assert.ok(!fs.existsSync(into))
 })
