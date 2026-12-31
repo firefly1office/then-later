@@ -31,6 +31,22 @@ function seed(rows) {
   return { dataDir, dir }
 }
 
+test('只写了感受的、标了封存的搬不过去：整行留着，不丢也不露；时区写法混着也不误报', () => {
+  const at = '2026-11-03T10:00:00.000Z', row = (id, later) => ({ id, at: '2026-11-01T10:00:00.000Z', day: '2026-11-01', then: { text: '白帆' + id }, later })
+  const { dataDir, dir } = seed([
+    row('a', [{ at, thought: '', feeling: ['怅然'] }, { at, thought: '改主意了' }]),
+    row('b', [{ at, thought: '照常' }, { at, thought: '封着的', sealed: true }]),
+    row('c', [{ at: '2026-11-03T09:00:00+08:00', thought: '照常出发' }, { at: '2026-11-03T02:00:00.000Z', thought: '已经取消' }])
+  ])
+  const views = () => loadAll(dir, { includeSealed: true, reason: 'test' }).map((r) => r.later.map((l) => l.thought || l.feeling[0]))
+  const before = views()
+  const out = migrate({ dataDir, apply: true })
+  assert.deepEqual([out.ok, out.eventsCreated, out.skipped.map((s) => s.id)], [true, 2, ['a', 'b']], JSON.stringify(out))
+  assert.deepEqual(views(), before)
+  assert.deepEqual(before[2], ['照常出发', '已经取消'])
+  assert.deepEqual(loadAll(dir)[1].later.map((l) => l.thought), ['照常'])
+})
+
 test('成功迁移：feeling / reason 原样保留，行内 later 清掉', () => {
   const row = {
     id: 'exp_1',

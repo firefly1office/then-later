@@ -12,6 +12,10 @@ export function visibleEvents(dir: string, options?: LayerOptions): Experience[]
 export function readLayers(dir: string, options?: LayerOptions): Array<{
   id: string
   sourceIds: string[]
+  /** 补记的旧事：事情是哪天的 */
+  happened?: string
+  /** 宿主标了是对方说的 */
+  speaker?: 'user'
   fields: Array<{ layer: Layer; source: string; text: string; at: string }>
 }>
 

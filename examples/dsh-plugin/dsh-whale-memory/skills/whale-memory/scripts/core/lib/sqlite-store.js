@@ -609,21 +609,23 @@ const checkedSources = new Map()
 
 // 文件里同号经历可以有多行。同一经历也能有多笔事件，不能把编号放进 Set 就算完。
 // 事件没有独立编号，用各自日志里的主体（联想取两端）和时刻，碰到同键再计次数。
-function sourceKey(kind, row) {
+// 旧编号统一成现在的、同一时刻换个时区写，说的还是同一笔：认的是谁、哪一刻，不认字面。
+function sourceKey(kind, row, owner) {
   if (!kind) return classifyRow(row).cur
   const subjects = kind === 'link' ? [row.from, row.to] : [row.id]
-  return JSON.stringify([...subjects, row.at ?? null])
+  const time = Date.parse(row.at)
+  return JSON.stringify([...subjects.map(owner), Number.isNaN(time) ? row.at ?? null : time])
 }
 
-function missingRows(kind, file, store, retired) {
+function missingRows(kind, file, store, retired, owner) {
   const counts = new Map()
   for (const row of file) {
-    const key = sourceKey(kind, row)
+    const key = sourceKey(kind, row, owner)
     counts.set(key, (counts.get(key) || 0) + 1)
   }
   let missing = 0
   for (const row of store) {
-    const key = sourceKey(kind, row)
+    const key = sourceKey(kind, row, owner)
     const n = counts.get(key)
     if (n) counts.set(key, n - 1)
     else if (!(kind ? EVENT_KINDS[kind].expIds(row) : [key]).some(id => retired.has(id))) missing++
@@ -640,8 +642,10 @@ function compareFileSources(dir) {
   const snapshot = readSnapshot(dir, { checkFresh: false })
   let relation = 'equal'
   const seals = sealEvents.readAll(dir, { strictUtf8: true })
+  const records = readFileRecords(dir)
   let retired
   let marks
+  let owner
   let missing = 0
   function compare(kind, file, store) {
     if (file.bad || store.bad) throw coded('原件或库有无法核对的行。（Unreadable source or database rows.）', 'STORAGE_SOURCE_UNVERIFIABLE')
@@ -655,6 +659,8 @@ function compareFileSources(dir) {
       if (marks.bad) throw coded('撤回凭据无法核对。（Invalid tombstones.）', 'STORAGE_SOURCE_UNVERIFIABLE')
       // RET 只含确已撤回的身份，不拿共享旧号或 ambiguousIds 抵缺口。
       retired = buildIdentityTable([], marks.rows).RET
+      const table = buildIdentityTable(records.rows, marks.rows)
+      owner = (id) => table.resolve(id).cur || id
     }
     if (!kind && (seals.rows.length || store.rows.some(row => row.sealed))) {
       // 两侧按同一份最新日志重放。允许追加解封，不允许改掉旧号或行内标记来解除保护。
@@ -667,10 +673,10 @@ function compareFileSources(dir) {
         }
       }
     }
-    missing += missingRows(kind, file.rows, store.rows, retired)
+    missing += missingRows(kind, file.rows, store.rows, retired, owner)
     relation = 'differs'
   }
-  compare(null, readFileRecords(dir), snapshot.records)
+  compare(null, records, snapshot.records)
   for (const kind of KIND_NAMES) {
     const file = kind === 'seal' ? seals : readers[kind].readAll(dir, { includeSealed: true, reason: 'check-file-source' })
     compare(kind, file, snapshot.events[kind])

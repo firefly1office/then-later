@@ -168,6 +168,23 @@ test('旧包里只写进 SQLite 的后记也要核对', { skip: !sqliteAvailable
   assert.equal(backup({ data, out, keep: 1 }).kept.length, 1)
 })
 
+test('写在经历那行里的「取消」丢了，库里还有也留着旧包；搬去事件文件的不算丢', { skip: !sqliteAvailable() }, (t) => {
+  const { data, out, mem } = setup(t)
+  const file = path.join(mem, 'self-experience.jsonl')
+  const row = { ...JSON.parse(fs.readFileSync(file, 'utf8').trim().split('\n')[0]), later: [{ at: '2026-11-03T10:00:00.000Z', day: '2026-11-03', thought: '取消了', reason: '' }] }
+  fs.writeFileSync(file, JSON.stringify(row) + '\n')
+  const moved = spawnSync(process.execPath, [fileURLToPath(new URL('../tools/migrate-storage.mjs', import.meta.url)), mem, '--write'], { encoding: 'utf8' })
+  assert.equal(moved.status, 0, moved.stderr)
+  backup({ data, out })
+  const { later, ...bare } = row
+  fs.writeFileSync(file, JSON.stringify(bare) + '\n')
+  const lost = backup({ data, out, keep: 1 })
+  assert.equal(lost.keptForEvents, 1)
+  assert.deepEqual(lost.removed, [])
+  fs.writeFileSync(path.join(mem, 'later-events.jsonl'), JSON.stringify({ id: row.id, ...later[0] }) + '\n')
+  assert.equal(backup({ data, out, keep: 1 }).keptForEvents, undefined)
+})
+
 test('旧包里只写进 SQLite 的结案也要核对', { skip: !sqliteAvailable() }, (t) => {
   const { data, out, mem, moved, id } = setup(t)
   exp.setUnfinishedState(mem, { id, choice: 'done' })

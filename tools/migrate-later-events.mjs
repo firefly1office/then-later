@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto'
 import { copyDown, writeManifest, rollback as rollbackFromBackup } from './lib/migration-backup.mjs'
 import { withFileLock, withWriteLock, writeFileAtomic } from '../packages/core/lib/file-lock.js'
 import { eventsFile } from '../packages/core/lib/later-events.js'
-import { loadAll } from '../packages/core/lib/self-experience.js'
+import { loadAll, internals } from '../packages/core/lib/self-experience.js'
 import { buildIdentityTable, classifyRow } from '../packages/core/lib/identity.js'
 import * as tombstones from '../packages/core/lib/tombstones.js'
 import { decodeUtf8 } from '../packages/core/lib/entry-input.js'
@@ -75,6 +75,8 @@ export function plan({ dataDir }) {
     // 行内后记缺 at 时迁移会借用经历时间：asOf 会提前看到它。
     // 时间未知就整行保留在原文件里，行为不变。
     if (list.some((l) => l && l.thought && !l.at)) { skipped.push({ id, reason: '行内后记缺 at，保留原样' }); continue }
+    // 事件文件里的后记要有想法。只写了感受的、标了封存的搬不过去，整行留着：以前会把它们丢掉，还报成功。
+    if (list.some((l) => l && (!l.thought || l.sealed))) { skipped.push({ id, reason: '行内后记只写了感受，或标了封存，保留原样' }); continue }
     for (const l of list) {
       if (!l || !l.thought) continue
       const event = {
@@ -151,7 +153,7 @@ export function migrate({ dataDir, apply = false, backupDir = '' }) {
   if (invalid.length) {
     return { ok: false, error: '有 ' + invalid.length + ' 条经历没有 id，不能迁移（先在经历里补 id 再跑）。', invalid, experiences: rows.length }
   }
-  if (!apply) return { ok: true, dryRun: true, experiences: rows.length, eventsToCreate: events.length }
+  if (!apply) return { ok: true, dryRun: true, experiences: rows.length, eventsToCreate: events.length, ...(skipped.length ? { skipped } : {}) }
   if (!events.length) return { ok: true, dryRun: false, experiences: rows.length, eventsCreated: 0, skipped }
 
   // 整库写锁要包住「复核」和「换文件」：库的写者写经历时等的是这一把，只拿事件锁挡不住它们
@@ -288,8 +290,8 @@ function applyMigration({ dataDir, backupDir, rows, file, rawText, events, skipp
       // 已有事件保持真实文件行序；formerId 不能在同刻被排到当前 id 后面。
       ...existingForId.map((e) => ({ sig: sigOf(e), at: String(e.at || ''), kind: 1 }))
     ]
-    items.sort((a, b) => (a.at === b.at ? a.kind - b.kind : a.at.localeCompare(b.at)))
-    viewAfter.set(id, items.map((x) => x.sig))
+    // 先后照读取那边的规则排，不然时区写法不一样时会误报「校验不一致」
+    viewAfter.set(id, internals.byInstant(items.map((x) => ({ l: x, inline: x.kind === 0 }))).map((x) => x.l.sig))
   }
   // 换上去的内容；没换就是 null
   let wroteReceipt = false
@@ -320,11 +322,10 @@ function applyMigration({ dataDir, backupDir, rows, file, rawText, events, skipp
           if (!line.trim()) continue
           let at = ''
           try { const r = JSON.parse(line); if (r?.at) at = String(r.at) } catch { /* 坏行保留 */ }
-          items.push({ line, at, kind: 1, seq: items.length })
+          items.push({ line, at, kind: 1 })
         }
-        fresh.forEach((e, i) => items.push({ line: JSON.stringify(e), at: String(e.at || ''), kind: 0, seq: i }))
-        items.sort((a, b) => (a.at === b.at ? (a.kind - b.kind || a.seq - b.seq) : a.at.localeCompare(b.at)))
-        const body = items.map((x) => x.line).join('\n') + '\n'
+        for (const e of fresh) items.push({ line: JSON.stringify(e), at: String(e.at || ''), kind: 0 })
+        const body = internals.byInstant(items.map((x) => ({ l: x, inline: x.kind === 0 }))).map((x) => x.l.line).join('\n') + '\n'
         patiently(() => writeFileAtomic(receiptFile, nextReceipt))
         wroteReceipt = true
         swappedEvents = replaceIf(ev, existing, body)

@@ -6,6 +6,7 @@ import { beforeImaginedLabel } from './event-evidence.js'
 import { withConsistentRead } from './consistent-read.js'
 import { localDay } from './as-of.js'
 import { saidByThem } from './stored-lines.js'
+import { happenedOn } from './with-person.js'
 
 // Strip only the requested attribute and conversational wrappers. The remaining
 // subject keeps names, quantities, negation, and time qualifiers together.
@@ -140,7 +141,8 @@ function candidate(row, topic, attribute, terms, clues) {
   if (thought.trim() && (field !== 'later.thought' || at !== latest.at || text !== thought)) {
     evidence.push({ field: 'later.thought', at: latest.at, ...on(latest.at), ...excerpt(thought, topic) })
   }
-  return { id: row.id, day: row.day, ...(saidByThem(row) ? { speaker: 'user' } : {}), match, evidence }
+  const happened = happenedOn(row)
+  return { id: row.id, day: row.day, ...(happened ? { happened } : {}), ...(saidByThem(row) ? { speaker: 'user' } : {}), match, evidence }
 }
 
 // Only an elliptical question about an outcome inherits the previous topic.

@@ -148,6 +148,22 @@ sq('迁移状态按原件核对内容、顺序和缺行，只有默认读被拦�
   check(false, /STORAGE_SOURCE_UNVERIFIABLE/, /STORAGE_SOURCE_UNVERIFIABLE/)
 })
 
+sq('旧编号统一成现在的、同一时刻换个时区写，都不算缺；真少一笔照拦', async t => {
+  const { mem } = fixture(t)
+  const rows = (name, list) => fs.writeFileSync(path.join(mem, name), list.map(x => JSON.stringify(x) + '\n').join(''))
+  const notes = ['第一笔', '第二笔'].map(thought => ({ id: 'old_a', at: '2026-02-03T04:00:00.000Z', day: '2026-02-03', thought, reason: '' }))
+  rows(RECORDS_FILE, [{ id: 'exp_a', formerId: 'old_a', at: '2026-02-01T04:00:00.000Z', day: '2026-02-01', then: { text: '纸船小店' }, later: [] }])
+  rows('later-events.jsonl', notes)
+  await migrate(mem, '--write')
+  const read = () => currentView(mem, 'exp_a').later.map(x => x.thought)
+  for (const change of [{ id: 'exp_a' }, { at: '2026-02-03T12:00:00+08:00' }]) {
+    rows('later-events.jsonl', notes.map(x => ({ ...x, ...change })))
+    assert.deepEqual(read(), ['第一笔', '第二笔'], JSON.stringify(change))
+  }
+  rows('later-events.jsonl', [{ ...notes[1], id: 'exp_a' }])
+  assert.throws(read, { code: 'STORAGE_SOURCE_DIVERGED', missing: 1 })
+})
+
 sq('原件少两条仍能恢复，另存、空目录和演练都说明按文件也读不了', async t => {
   const { root, data, mem } = fixture(t)
   addExperience(mem, { text: '另一只风筝' })

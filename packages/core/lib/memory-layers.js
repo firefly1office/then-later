@@ -3,6 +3,8 @@ import { readAll as readTombstones } from './tombstones.js'
 import { localDay } from './as-of.js'
 import { beforeImaginedLabel } from './event-evidence.js'
 import { withConsistentRead } from './consistent-read.js'
+import { happenedOn } from './with-person.js'
+import { saidByThem } from './stored-lines.js'
 
 export const layers = ['working', 'episodic', 'reflective', 'then', 'later']
 
@@ -118,7 +120,9 @@ export function visibleEvents(dir, { asOf = null, backend = 'file', allows = () 
     // recall boundary exports only this event's fields and admitted source ids.
     const { text, scene, thought, quote, feeling, refs } = row.then
     const closed = ['done', 'shelved'].includes(row.unfinishedState?.choice)
-    return { id: row.id, at: row.at, day: row.day, kind: row.kind, weight: row.weight,
+    // state 不往外给，只说这两样：事情是哪天的、是不是对方说的
+    const happened = happenedOn(row)
+    return { id: row.id, at: row.at, day: row.day, ...(happened ? { happened } : {}), ...(saidByThem(row) ? { speaker: 'user' } : {}), kind: row.kind, weight: row.weight,
       then: { text, scene, thought, quote: quote && { text: quote.text, source: quote.source }, feeling, refs,
         unfinished: closed ? '' : row.then.unfinished },
       later: row.later.map(({ at, day, thought, feeling }) => ({ at, day, thought, feeling })) }
@@ -157,7 +161,7 @@ function projectLayers(dir, options, includeBackground) {
     // A named event without a thought at this time is a legitimate reason to
     // abstain. Let it compete for event identity without supplying an answer.
     if (!fields.length && !contextual) continue
-    const entry = { id: row.id, sourceIds: row.then.refs || [], fields }
+    const entry = { id: row.id, sourceIds: row.then.refs || [], ...(row.happened ? { happened: row.happened } : {}), ...(row.speaker ? { speaker: row.speaker } : {}), fields }
     if (contextual) {
       entry.background = []
       for (const key of ['text', 'scene']) {

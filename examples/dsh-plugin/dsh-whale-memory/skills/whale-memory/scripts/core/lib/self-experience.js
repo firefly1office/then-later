@@ -1908,7 +1908,7 @@ const defaultNewExperienceId = ({ now }) => 'exp_' + now.getTime().toString(36) 
 const planRelated = (dir, text, plan, unsure) => recallInner(dir, text, { ranker: 'related' }, plan, unsure ? {} : null)
 const markTogether = (dir, ids) => writeRecallMarks(dir, ids, 'file', undefined, { direct: true }).size === ids.length
 
-export const internals = { planRelated, markTogether, literalRank, WEIGHTS, FILE, normalize, legacyId, loadView, identitiesOf, identifyRaw, newExperienceId: defaultNewExperienceId, defaultNewExperienceId }
+export const internals = { byInstant, planRelated, markTogether, literalRank, WEIGHTS, FILE, normalize, legacyId, loadView, identitiesOf, identifyRaw, newExperienceId: defaultNewExperienceId, defaultNewExperienceId }
 // 兼容旧调用：只要一句摘要的地方仍可用
 // 宿主拿用户的原话直接来召回、再自动塞进提示词：默认走 strict 的新口径（cover）。
 // 旧口径（legacy）在同批用例上编造率 27.8%（见 docs/reports/eval.md），自动递回不能默认用它；

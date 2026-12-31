@@ -77,7 +77,7 @@ function experienceIds(dir, records) {
       throw new Error('经历重复或正文不一致（duplicate or conflicting experience）')
     }
     ids.set(row.cur, hash)
-    if (records) records.push({ ...row, row: undefined, line: lineHash(json), notes: inlineLater(row.cur, row.row) })
+    if (records) records.push({ ...row, row: undefined, line: lineHash(json), notes: inlineLater(row.cur, row.row), fromFile: key === undefined })
   }
   const file = path.join(dir, RECORDS_FILE)
   if (present(file)) {
@@ -184,6 +184,10 @@ function eventCounts(dir, records, skip = () => false) {
     const fd = fs.openSync(file, 'r')
     try { for (const line of readLines(fd, decoder)) if (line.text.trim()) add(counts, spec, line.text) } finally { fs.closeSync(fd) }
   }
+  // 后记另记一份只算 JSONL 的。默认读的是 JSONL，写在经历那行里的一笔丢了，库里还有也看不见
+  const seen = new Map(byFile.get(EVENT_KINDS.later.file))
+  for (const { cur, notes, fromFile } of records) if (fromFile && notes && !skip(cur)) for (const [key, n] of notes) seen.set(key, (seen.get(key) || 0) + n)
+  byFile.seenLater = seen
   // covered 已经确认这份快照可以就地只读。
   if (present(path.join(dir, DB_FILE))) {
     const db = openDatabase(dir, { readOnly: true })
@@ -334,7 +338,7 @@ function packAndRotate(memDir, outDir, name, keep, previous) {
       }
       events ??= eventCounts(made.dir, now.records)
       const before = eventCounts(path.join(outDir, n), old.records, erased)
-      let coveredAll = coversMarks(now, old)
+      let coveredAll = coversMarks(now, old) && [...before.seenLater].every(([key, n]) => (events.seenLater.get(key) || 0) >= n)
       for (const { file, drawer } of COUNTED) {
         if (![...before.get(file)].some(([key, count]) => (events.get(file).get(key) || 0) < count)) continue
         coveredAll = false

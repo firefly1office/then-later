@@ -14,8 +14,8 @@ export interface DetailResult {
   status: 'supported' | 'related' | 'ambiguous' | 'unmatched'
   value: string | null
   attribute: 'color' | 'price' | 'brand' | 'detail' | null
-  /** speaker：宿主标了是对方说的才有 */
-  candidates: Array<{ id: string; day: string; speaker?: 'user'; match: 'phrase' | 'terms'; evidence: DetailEvidence[] }>
+  /** happened：补记的旧事，事情是哪天的。speaker：宿主标了是对方说的才有 */
+  candidates: Array<{ id: string; day: string; happened?: string; speaker?: 'user'; match: 'phrase' | 'terms'; evidence: DetailEvidence[] }>
 }
 export function recallDetail(dir: string, query: string, opts?: { asOf?: AsOf; context?: string | null }): DetailResult
 

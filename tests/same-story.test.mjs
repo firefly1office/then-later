@@ -5,6 +5,8 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import * as core from '../packages/core/index.js'
 import { buildTools } from '../packages/core/bin/mcp.mjs'
 
@@ -110,6 +112,9 @@ test('她自己那条底下提到对方那句，也说清是对方说的；给�
   const tool = name => buildTools({ data, mem, lang: 'zh', profile: 'full', owner: true }).find(x => x.name === name)
   assert.deepEqual((await tool('memory_read').run({})).items.map(x => [x.text, x.speaker]), [['我把工作辞了', 'user'], ['替他高兴', undefined]])
   assert.equal((await tool('memory_detail').run({ query: '工作辞了' })).candidates[0].speaker, 'user')
+  assert.deepEqual(core.memoryLayers.readLayers(mem).map(x => x.speaker), ['user', undefined])
+  const cli = JSON.parse(execFileSync(process.execPath, [fileURLToPath(new URL('../packages/core/bin/cli.mjs', import.meta.url)), 'read', '--data', data], { encoding: 'utf8' }))
+  assert.deepEqual(cli.items.map(x => x.speaker), ['user', undefined])
 })
 
 test('细节追问的证据也给本地那天；世界时照原样留着', t => {
@@ -153,5 +158,8 @@ test('补记的旧事，哪个口都先说事情是哪天的，再说哪天记�
   assert.match(waking.buildWakingBlock(data, 'private_1', { now }), /- 跟阿澄去看海（2026-11-18 的事）/)
   assert.match(waking.buildWakingBlock(data, 'private_1', { now, lang: 'en' }), /- 跟阿澄去看海 \(this was on 2026-11-18\)/)
   for (const text of [recap.renderRecap(recap.recap(mem, { now })), book.renderBook(mem), memory.renderBlock(memory.recall(mem, '看海'))]) assert.match(text, both)
+  assert.match(book.renderBook(mem), /### 2026-11-18（2026-12-31 记下的）/)
   assert.equal(buildTools({ data, mem, lang: 'zh' }).find(x => x.name === 'memory_read').run({}).items[0].happened, '2026-11-18')
+  assert.equal(core.recallDetail(mem, '跟阿澄去看海').candidates[0].happened, '2026-11-18')
+  assert.equal(core.memoryLayers.readLayers(mem)[0].happened, '2026-11-18')
 })
