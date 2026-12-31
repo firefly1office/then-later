@@ -50,7 +50,7 @@ import { BASIS_LIMITS } from '../lib/direct-basis.js'
 import { refsUpdatedOf } from '../lib/refs-updated.js'
 import { readByIdDetails } from '../lib/read-by-id.js'
 import { parseTime } from '../lib/instant.js'
-import { searchError, searchMemory } from '../lib/memory-search.js'
+import { migratedSearch, searchError, searchMemory } from '../lib/memory-search.js'
 import { createMeaningSearch } from '../lib/search-by-meaning.js'
 import { BLANK_DATA, checkArgShape, decodeUtf8, eachLine, NOT_UTF8, validateArgs, withoutNulls } from '../lib/entry-input.js'
 import { envDataDir, homeDataDir, otherHomeWithMemories, readEnv } from '../lib/env.js'
@@ -237,8 +237,11 @@ export const searchAllows = (owner) => (row) => {
 function searchEmbedder() {
   try { return localEmbedder(Number(readEnv('EMBED_PORT')), readEnv('EMBED_MODEL')) } catch { return null }
 }
-export function meaningNote() {
+export function meaningNote(mem, lang) {
   const embed = searchEmbedder()
+  if (embed && mem) try {
+    if (migratedSearch(mem)) return sayIn(lang)('，memory_search 只按字面找（已迁移到 SQLite）', ', memory_search uses wording only (migrated to SQLite)')
+  } catch { return sayIn(lang)('，memory_search 无法核对记忆目录', ', memory_search could not check the memory directory') }
   if (embed) return '，memory_search 也按意思找（127.0.0.1:' + readEnv('EMBED_PORT') + '，' + readEnv('EMBED_MODEL') + '）'
   if (embed !== null) return ''
   const problem = !readEnv('EMBED_PORT')?.trim() ? '缺少 THEN_LATER_EMBED_PORT'
@@ -958,7 +961,7 @@ export async function main(argv) {
     return
   }
   const other = otherHomeWithMemories(cfg.data)
-  process.stderr.write('then-later-mcp ' + VERSION + '：数据 ' + cfg.data + (other ? '（' + other + ' 里也有记忆，这次没用）' : '') + (cfg.profile === 'compact' ? '，精简工具集' : '') + (cfg.owner && cfg.profile === 'full' ? '，抽屉已打开' : '') + (cfg.profile === 'full' ? (cfg.owner && cfg.imagined ? '，想象抽屉已打开（测试功能）' : '，想象抽屉是测试功能、没打开（要 --owner true --imagined true）') : '') + (cfg.readonly ? '，只读' : '') + (cfg.profile === 'full' ? meaningNote() : '') + '\n')
+  process.stderr.write('then-later-mcp ' + VERSION + '：数据 ' + cfg.data + (other ? '（' + other + ' 里也有记忆，这次没用）' : '') + (cfg.profile === 'compact' ? '，精简工具集' : '') + (cfg.owner && cfg.profile === 'full' ? '，抽屉已打开' : '') + (cfg.profile === 'full' ? (cfg.owner && cfg.imagined ? '，想象抽屉已打开（测试功能）' : '，想象抽屉是测试功能、没打开（要 --owner true --imagined true）') : '') + (cfg.readonly ? '，只读' : '') + (cfg.profile === 'full' ? meaningNote(cfg.mem, cfg.lang) : '') + '\n')
   if (!cfg.http) return serve(cfg)
   try {
     const { token, file } = resolveToken(cfg.data, cfg.tokenFile)

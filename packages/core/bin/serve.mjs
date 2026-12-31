@@ -727,7 +727,7 @@ export async function main(argv = process.argv.slice(2)) {
   }
   if (token.created) process.stderr.write('then-later-serve: 已生成令牌文件 ' + cfg.tokenFile + '（能读到这个文件的进程才调得动服务；别把它提交进仓库）\n')
   if (token.warning) process.stderr.write('then-later-serve: ' + token.warning + '\n')
-  process.stderr.write('then-later-serve ' + VERSION + '：数据 ' + cfg.data + (cfg.owner ? '，抽屉已打开' : '') + (cfg.readonly ? '，只读' : '') + meaningNote() + '，' + running.url + '\n')
+  process.stderr.write('then-later-serve ' + VERSION + '：数据 ' + cfg.data + (cfg.owner ? '，抽屉已打开' : '') + (cfg.readonly ? '，只读' : '') + meaningNote(cfg.mem, cfg.lang) + '，' + running.url + '\n')
   // stdout 第一行是给上级进程解析的：实际地址与 pid。令牌永远不打印。
   process.stdout.write(JSON.stringify({ ready: true, url: running.url, port: running.port, pid: process.pid, version: VERSION, api: API_VERSION, readonly: Boolean(cfg.readonly), owner: Boolean(cfg.owner) }) + '\n')
   let stopping = false

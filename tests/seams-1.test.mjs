@@ -91,6 +91,27 @@ for (const entry of ['selfSettings.save', 'surface().confirm()']) {
   })
 }
 
+sq('向量配置相同，MCP 启动提示按目录是否已迁移区分搜索方式', async t => {
+  const { data, mem } = fixture(t)
+  const start = lang => new Promise((resolve, reject) => {
+    const cli = new Worker(new URL('../packages/core/bin/mcp.mjs', import.meta.url), {
+      argv: ['--data', data, '--lang', lang], stdout: true, stderr: true,
+      env: { THEN_LATER_EMBED_PORT: '11434', THEN_LATER_EMBED_MODEL: 'fixture' }
+    })
+    let log = ''
+    cli.stderr.setEncoding('utf8').on('data', s => { log += s })
+    cli.once('error', reject)
+    cli.once('exit', code => code ? reject(new Error(log)) : resolve(log))
+  })
+  assert.match(await start('zh'), /也按意思找/)
+  await migrate(mem, '--write')
+  for (const lang of ['zh', 'en']) {
+    const log = await start(lang)
+    assert.match(log, lang === 'zh' ? /只按字面找.*SQLite/ : /wording only.*SQLite/i)
+    assert.doesNotMatch(log, /也按意思找|fixture/)
+  }
+})
+
 sq('迁移状态按原件核对内容、顺序和缺行，只有默认读被拦才失败', async t => {
   const { mem } = fixture(t)
   addExperience(mem, { text: '另一只风筝' })
