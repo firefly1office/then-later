@@ -178,7 +178,7 @@ claude mcp add then-later -- npx -y then-later-mcp
 | `vectors` | 意思 |
 | --- | --- |
 | `{ used: true }` | 用上了 |
-| `{ used: false, reason: 'sqlite' }` | 迁移目录只查 JSONL 原件，不请求向量。另见 `storage.relation`，`equal` 表示逐行相同，`store-prefix` 表示原件又有追加，库里只有开头一段 |
+| `{ used: false, reason: 'sqlite' }` | 迁移目录只查 JSONL 原件，不请求向量。`storage.relation` 的 `equal` 表示逐行相同，`store-prefix` 表示原件只有追加，`differs` 表示内容或顺序等有差异，仍按原件读。缺行和封存历史分叉见[迁移后搜索](../../docs/storage-backend-zh.md) |
 | `{ used: false, reason: 'missing', missing: 3 }` | 看得见的记录还差 3 段没算，这次照字面排。多半是正在后台补，过一会儿再查就用得上；一直是这个数时，检查是否只读、服务是否能处理这些段落 |
 | `{ used: false, reason: 'language' }` | 这个模型不认得问句这种话（有汉字算中文，别的算英文）。要换一个认得的 |
 | `{ used: false, reason: 'service' }` | 服务没开，没及时答上来，或者给回来的向量不能用 |

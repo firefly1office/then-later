@@ -122,9 +122,11 @@ setSealed(dir, { id, sealed: true }, { backend: 'sqlite' })
 
 ### 迁移后继续搜索
 
-`searchMemory` 与 full 档的 `memory_search` 继续使用默认经历视图。程序逐类比对原件与库中的经历和六类事件，确认内容、顺序一致或库里只有原件开头的连续部分，才从 JSONL 读。若库中多出原件没有的记录、发生分叉或无法核实，默认读取会拒绝，搜索报告错误。请先保留两边原件再排查。显式 SQLite 读取仍要通过新鲜度检查。
+默认读取、`searchMemory` 和完整档的 `memory_search` 都以 JSONL 原件为准。程序按编号和条数核对经历。事件分日志按主体编号和发生时刻逐笔核对，联想核对两端。同一时刻同一主体的重复事件按条数核对。原件改过字或换过顺序仍可读。已撤回的经历及一同删除的关联事件不算缺失。封存日志仍须逐行延续，不能丢掉旧编号和行内标记上的封存保护。显式 SQLite 读取仍核查新鲜度，重签仍须逐行相同。
 
-迁移目录只按字面搜索，跳过向量调用和补算。结果里 `vectors` 为 `{ used: false, reason: 'sqlite' }`，`storage.backend` 为 `file`。`storage.relation` 为 `equal` 表示逐行相同，为 `store-prefix` 表示库落后。即使逐行相同，复制后文件身份不同仍可能需要重签。原件或库变化后，首次核对可能读取全部内容。
+库里多出原件没有的记录或事件时会拒读并提示缺少的条数。可能漏拷了文件，或原件被截断。先另存整个目录，找齐原件再读。确认放弃多出的行后，停写并把 `memory.sqlite` 和同目录下的 `memory.sqlite-wal`、`memory.sqlite-shm` 一起移到别处，才按剩下的文件继续。坏行或封存历史分叉仍须单独排查。
+
+迁移目录只按字面搜索，跳过向量调用和补算。结果里 `vectors` 为 `{ used: false, reason: 'sqlite' }`，`storage.backend` 为 `file`。`storage.relation` 为 `equal` 表示逐行相同，`store-prefix` 表示原件只在末尾追加，`differs` 表示内容或顺序等有差异，仍可按原件读。文件变动后首次核对可能读取全部内容。
 
 ### 封存历史核对与修复工具
 

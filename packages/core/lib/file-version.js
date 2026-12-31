@@ -11,7 +11,7 @@ export const MIGRATED_SOURCES = Object.freeze(['self-experience.jsonl', 'later-e
 export function migrationVersion(dir) {
   const database = fileVersion(path.join(dir, 'memory.sqlite'))
   if (database === MISSING) return null
-  return JSON.stringify([database, sourceVersions(dir, ['memory.sqlite-wal', 'memory.sqlite-journal', ...MIGRATED_SOURCES])])
+  return JSON.stringify([database, sourceVersions(dir, ['memory.sqlite-wal', 'memory.sqlite-journal', 'tombstones.jsonl', ...MIGRATED_SOURCES])])
 }
 
 /** dev:ino:size:mtimeNs:ctimeNs；文件不存在时是 missing。 */

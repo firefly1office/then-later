@@ -15,7 +15,8 @@ import * as recallEvents from './recall-events.js'
 import * as unfinishedEvents from './unfinished-events.js'
 import * as linkEvents from './link-events.js'
 import * as chapterEvents from './chapter-events.js'
-import { classifyRow } from './identity.js'
+import { buildIdentityTable, classifyRow, sealState } from './identity.js'
+import * as tombstones from './tombstones.js'
 import { migrationVersion, sourceVersions as versionsOf } from './file-version.js'
 
 export const DB_FILE = 'memory.sqlite'
@@ -603,26 +604,78 @@ export function compareStorage(db, dir, suffix = '') {
   }
 }
 
-// 默认 file 读取与显式 SQLite 的新鲜度规则不同。文件可以在迁移后继续追加，
-// 但库里已有的每一类行都必须从第一行起逐一相同。核对时不写库、不重签。
-// 仅缓存版本键与结论。WAL、回滚日志和任何一类原件发生变化都须重新比较。
+// 仅默认文件视图允许原件改字或重排。显式 SQLite 和重签仍使用原来的严格检查。
 const checkedSources = new Map()
 
-function compareFilePrefix(dir) {
+// 文件里同号经历可以有多行。同一经历也能有多笔事件，不能把编号放进 Set 就算完。
+// 事件没有独立编号，用各自日志里的主体（联想取两端）和时刻，碰到同键再计次数。
+function sourceKey(kind, row) {
+  if (!kind) return classifyRow(row).cur
+  const subjects = kind === 'link' ? [row.from, row.to] : [row.id]
+  return JSON.stringify([...subjects, row.at ?? null])
+}
+
+function missingRows(kind, file, store, retired) {
+  const counts = new Map()
+  for (const row of file) {
+    const key = sourceKey(kind, row)
+    counts.set(key, (counts.get(key) || 0) + 1)
+  }
+  let missing = 0
+  for (const row of store) {
+    const key = sourceKey(kind, row)
+    const n = counts.get(key)
+    if (n) counts.set(key, n - 1)
+    else if (!(kind ? EVENT_KINDS[kind].expIds(row) : [key]).some(id => retired.has(id))) missing++
+  }
+  return missing
+}
+
+export function missingSourceMessage(n) {
+  return '库中多出 ' + n + ' 条记录或事件。原件可能漏拷或被截断。先把整个目录另存一份，再找齐原件。确认放弃这些行后，可停写并将 memory.sqlite 和同名的 -wal、-shm 文件一起移出，再按原件读取。' +
+    ' (SQLite has ' + n + ' extra row(s). JSONL may be missing or truncated. Back up the whole directory and recover the originals. Only if discarding these rows, stop writers and move memory.sqlite, memory.sqlite-wal and memory.sqlite-shm out together.)'
+}
+
+function compareFileSources(dir) {
   const snapshot = readSnapshot(dir, { checkFresh: false })
   let relation = 'equal'
-  function compare(file, store) {
+  const seals = sealEvents.readAll(dir, { strictUtf8: true })
+  let retired
+  let marks
+  let missing = 0
+  function compare(kind, file, store) {
     if (file.bad || store.bad) throw coded('原件或库有无法核对的行。（Unreadable source or database rows.）', 'STORAGE_SOURCE_UNVERIFIABLE')
-    if (store.rows.length > file.rows.length ||
-        store.rows.some((row, i) => JSON.stringify(row) !== JSON.stringify(file.rows[i]))) {
-      throw coded('库中有原件缺失的行或内容、顺序不一致，不能按空库读取。（Missing or divergent JSONL source.）', 'STORAGE_SOURCE_DIVERGED')
+    if (store.rows.every((row, i) => JSON.stringify(row) === JSON.stringify(file.rows[i]))) {
+      if (relation === 'equal' && store.rows.length < file.rows.length) relation = 'store-prefix'
+      return
     }
-    if (store.rows.length < file.rows.length) relation = 'store-prefix'
+    if (kind === 'seal') throw coded('封存历史不一致。（Seal history differs.）', 'STORAGE_SEAL_DIVERGED')
+    if (!retired) {
+      marks = tombstones.readAll(dir, { strictUtf8: true })
+      if (marks.bad) throw coded('撤回凭据无法核对。（Invalid tombstones.）', 'STORAGE_SOURCE_UNVERIFIABLE')
+      // RET 只含确已撤回的身份，不拿共享旧号或 ambiguousIds 抵缺口。
+      retired = buildIdentityTable([], marks.rows).RET
+    }
+    if (!kind && (seals.rows.length || store.rows.some(row => row.sealed))) {
+      // 两侧按同一份最新日志重放。允许追加解封，不允许改掉旧号或行内标记来解除保护。
+      const state = rows => sealState(buildIdentityTable(rows, marks.rows), seals.rows)
+      const old = state(store.rows)
+      const current = state(file.rows)
+      for (const id of old.hidden) {
+        if (current.byCur.has(id) && !current.isHidden(id)) {
+          throw coded('原件丢失封存关联。（Missing seal association.）', 'STORAGE_SEAL_DIVERGED')
+        }
+      }
+    }
+    missing += missingRows(kind, file.rows, store.rows, retired)
+    relation = 'differs'
   }
-  compare(readFileRecords(dir), snapshot.records)
+  compare(null, readFileRecords(dir), snapshot.records)
   for (const kind of KIND_NAMES) {
-    compare(readers[kind].readAll(dir, { includeSealed: true, reason: 'check-file-source' }), snapshot.events[kind])
+    const file = kind === 'seal' ? seals : readers[kind].readAll(dir, { includeSealed: true, reason: 'check-file-source' })
+    compare(kind, file, snapshot.events[kind])
   }
+  if (missing) throw coded(missingSourceMessage(missing), 'STORAGE_SOURCE_DIVERGED', { missing })
   return relation
 }
 
@@ -633,7 +686,7 @@ export function checkFileSources(dir) {
     const hit = checkedSources.get(dir)
     if (hit?.key === before) return hit.relation
     let relation
-    try { relation = compareFilePrefix(dir) } catch (error) {
+    try { relation = compareFileSources(dir) } catch (error) {
       if (before !== migrationVersion(dir)) continue
       throw error
     }
