@@ -134,7 +134,7 @@ memory.reviseExperience(dir, {
 
 const entry = memory.currentView(dir, id)
 console.log(entry.then.thought)
-console.log(entry.later[0].thought)
+console.log(entry.later.at(-1).thought)
 ```
 
 这里的 `dir` 直接指向记忆目录，每次运行都会新增一条示例。要按时间回看，给 `currentView` 传入第三个参数 `{ asOf }`，其中 `asOf` 是带时区的时间字符串。
