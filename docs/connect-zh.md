@@ -76,6 +76,12 @@ D:\apps\then-later\packages\core\bin\mcp.mjs
 
 你可以在启动参数末尾追加 `--data`，下一行填数据根目录的完整路径，例如 `D:\ThenLaterData`。数据根目录就是包含 `plugin-data` 的那一层。也可以在客户端的环境变量中设置 `THEN_LATER_DATA_DIR`。优先用 `--data`。不传它时，`THEN_LATER_DATA_DIR` 和旧名 `WHALE_DATA_DIR` 指向不同目录会报错。想搬走已有记忆时，先停止服务，把整个数据根目录复制到新位置，再改配置并重新连接。
 
+### 升级和退回
+
+退回 0.51.0 或更早的版本前，先看看有没有写了 `remindOn` 的事。旧版不认这个日期，没到那天也可能提起来。
+
+直接调库、又把返回值存下来的宿主，升级后请重新查一次。`selfMemory.recall` 和 `loadExperiences` 旧字段都在，有后记时会多出 `laterNotes`、`sameTextLater`，所以按字段读，别拿整份 JSON 比是否相等。取消、封存、撤回，或者换了听的人以后，也要重新查：`sameTextLater` 说的是另一条记录，只按主编号清旧缓存会漏掉它。
+
 ## 用 HTTP 地址连接
 
 > Python 的 `ThenLaterHTTP` 请连接[本机 JSON 服务](../adapters/http/README.md)，默认地址为 `http://127.0.0.1:7411`。接到下面的 `/mcp` 地址会收到 404。

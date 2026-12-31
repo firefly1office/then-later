@@ -53,6 +53,12 @@ Keep your data **outside the program folder** so you can replace the program at 
 
 You can set `THEN_LATER_DATA_DIR` or append `--data` and the absolute path to your data root as separate arguments. This is the directory containing `plugin-data`. The command-line setting takes precedence. Without it, conflicting `THEN_LATER_DATA_DIR` and `WHALE_DATA_DIR` paths cause an error. The startup log on stderr shows the resolved path. To move existing memories, stop the server, copy the entire data root, then change the configuration and reconnect.
 
+### Upgrading and rolling back
+
+Before going back to 0.51.0 or earlier, check for items written with `remindOn`. Older versions ignore the date and may bring them up early.
+
+If your host calls the library directly and stores what it returns, query again after upgrading. `selfMemory.recall` and `loadExperiences` keep every old field and may add `laterNotes` or `sameTextLater` when there are later thoughts, so read the fields you need instead of comparing whole JSON values. Query again as well after something is cancelled, sealed or withdrawn, or when the audience changes. `sameTextLater` belongs to a different record, so clearing a cache by the main ID alone would miss it.
+
 ## Streamable HTTP
 
 > For Python’s `ThenLaterHTTP`, use the [local JSON service](service.md) at `http://127.0.0.1:7411` by default. The `/mcp` address below returns 404 for this client.
