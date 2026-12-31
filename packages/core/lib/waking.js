@@ -84,6 +84,7 @@ export function buildWakingBlock(dataDir, chatKey, { now = new Date(), allowGrou
         wrote: r.day || localDay(r.at),
         text: r.then.text,
         then: r.then,
+        duplicateOf: r.duplicateOf,
         unfinishedState: r.unfinishedState || null
       })).filter((r) => r.text)
       const y = dayStr(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))
@@ -100,7 +101,8 @@ export function buildWakingBlock(dataDir, chatKey, { now = new Date(), allowGrou
       }
       if (lastNote && lastNote.text) lines.push(W.note + clipText(String(lastNote.text), 120))
       // 写了日子的：没到先不摆，到了排在前头，多出来的跟没到的一起算进「还有几件」
-      const unfinished = rows.filter(stillOpen)
+      // 结案和重开只记在同一编号的首行。
+      const unfinished = rows.filter(r => !r.duplicateOf && stillOpen(r))
       const { due, usual } = sortByDay(unfinished, now)
       const dueNow = due.slice(0, REMIND_LIMITS.due)
       for (const r of dueNow) lines.push(W.due(remindDay(r)) + clipText(String(r.then.unfinished), 120) + writtenOn(r.wrote, lang))

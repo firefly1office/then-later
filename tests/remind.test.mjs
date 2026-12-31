@@ -236,3 +236,18 @@ test('转义的键名也按日子和词提醒，普通写法照旧', async (t) =
     assert.deepEqual([early.id, hit.remind, hit.id], [undefined, '雨衣', 'exp_a'])
   }
 })
+
+test('醒来时重复行只算一件，想通或放下后不再提醒，重开只提一次', (t) => {
+  for (const state of [{}, { remindOn: day(10) }]) {
+    const r = row('exp_a', '取灯罩', state)
+    const root = store(t, [r, r, row('exp_b', '修灯座')])
+    const single = wake(store(t, [r, row('exp_b', '修灯座')]), 10)
+    const change = choice => exp.setUnfinishedState(memOf(root), { id: r.id, choice })
+    for (const choice of ['done', 'shelved']) {
+      assert.ok(change(choice).ok)
+      assert.deepEqual(wake(root, 10), ['- 你还没弄完：修灯座（2026-12-01 写的）'])
+      assert.ok(change('reopen').ok)
+      assert.deepEqual(wake(root, 10), single)
+    }
+  }
+})
