@@ -45,6 +45,24 @@ function present(file) {
   }
 }
 
+// 按 migrate-later-events 写出的字段核对，搬去事件文件也算还在。非标准后记只认原样。
+function inlineLater(id, row) {
+  if (!Array.isArray(row.later) || !row.later.length) return
+  const counts = new Map()
+  for (const note of row.later) {
+    let event = [id, note]
+    if (note?.thought && note.at) {
+      const { at, day, thought, reason, feeling, ...extra } = note
+      event = { id, at, day: day || row.day || '', thought, reason: reason || '' }
+      if (feeling && (!Array.isArray(feeling) || feeling.length)) event.feeling = feeling
+      if (Object.keys(extra).length) event = [id, note]
+    }
+    const key = archive.sha256(JSON.stringify(event))
+    counts.set(key, (counts.get(key) || 0) + 1)
+  }
+  return counts
+}
+
 // 坏字节替换成 � 以后也可能是合法正文，轮换前必须从原始字节核对。
 function experienceIds(dir, records) {
   const ids = new Map()
@@ -59,7 +77,7 @@ function experienceIds(dir, records) {
       throw new Error('经历重复或正文不一致（duplicate or conflicting experience）')
     }
     ids.set(row.cur, hash)
-    if (records) records.push({ ...row, row: undefined, line: lineHash(json) })
+    if (records) records.push({ ...row, row: undefined, line: lineHash(json), notes: inlineLater(row.cur, row.row) })
   }
   const file = path.join(dir, RECORDS_FILE)
   if (present(file)) {
@@ -146,7 +164,7 @@ function coversMarks(now, old) {
 
 // 同一毫秒的两次想起可能逐字相同。双写的两份算一次，各自重复的行都要数。
 // skip(id)：这个 id 名下的不数
-function eventCounts(dir, skip = () => false) {
+function eventCounts(dir, records, skip = () => false) {
   const byFile = new Map()
   const decoder = new TextDecoder('utf-8', { fatal: true })
   const add = (map, { valid, owners }, text) => {
@@ -179,6 +197,12 @@ function eventCounts(dir, skip = () => false) {
       }
     } finally { db.close() }
   }
+  // 文件与库里同一条行内后记只算一次；行内和事件日志里的，读取时会相加。
+  const inline = new Map(), later = byFile.get(EVENT_KINDS.later.file)
+  for (const { cur, notes } of records) if (notes && !skip(cur)) {
+    for (const [key, n] of notes) if ((inline.get(key) || 0) < n) inline.set(key, n)
+  }
+  for (const [key, n] of inline) later.set(key, (later.get(key) || 0) + n)
   return byFile
 }
 
@@ -293,8 +317,8 @@ function packAndRotate(memDir, outDir, name, keep, previous) {
         if ([...old.ids.keys()].some(id => now.withdrawn.has(id) && !erased(id))) uncertain = true
         else spared++
       }
-      events ??= eventCounts(made.dir)
-      const before = eventCounts(path.join(outDir, n), erased)
+      events ??= eventCounts(made.dir, now.records)
+      const before = eventCounts(path.join(outDir, n), old.records, erased)
       const details = []
       let coveredAll = coversMarks(now, old)
       for (const { file, drawer } of COUNTED) {

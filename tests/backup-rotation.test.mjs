@@ -6,7 +6,8 @@ import { tmpDir, safeRemove } from './_safety.mjs'
 import { backup } from './_backup.mjs'
 import { eraseExperience } from '../packages/core/lib/erase.js'
 import { importArchive, verifyArchive } from '../packages/core/lib/archive.js'
-import { addExperience } from '../packages/core/lib/self-experience.js'
+import { insertRecord, openDatabase, sqliteAvailable } from '../packages/core/lib/sqlite-store.js'
+import { addExperience, loadAll } from '../packages/core/lib/self-experience.js'
 
 function setup(t) {
   const root = tmpDir('rotation-')
@@ -72,4 +73,60 @@ for (const kind of ['换稿后撤回', '两条撤回记录互相矛盾', '原稿
     assert.match(r.warning, /撤回/)
     assert.ok(!r.warning.includes(row.id) && !r.warning.includes(row.then.text))
   }
+})
+
+function withNotes(t) {
+  const { row, file, ...rest } = setup(t)
+  const note = { at: row.at, day: row.day, thought: '周四出发', feeling: ['高兴'] }
+  const write = later => fs.writeFileSync(file, JSON.stringify({ ...row, later }) + '\n')
+  const event = { id: row.id, at: note.at, day: note.day, thought: note.thought, reason: '', feeling: note.feeling }
+  const log = () => fs.writeFileSync(path.join(rest.mem, 'later-events.jsonl'), JSON.stringify(event) + '\n')
+  return { ...rest, row, note, write, log }
+}
+
+for (const kind of ['整条丢失', '少一条重复的', '只改了感受', '只剩事件文件里的同一条']) test('行内后记：' + kind, t => {
+  const { pack, note, write, log } = withNotes(t)
+  if (kind === '只剩事件文件里的同一条') log()
+  write(kind === '少一条重复的' ? [note, note] : [note])
+  const old = pack()
+  assert.deepEqual(loadAll(old.dir)[0].later[0], note)
+  if (kind === '少一条重复的') write([note])
+  else if (kind === '只改了感受') write([{ ...note, feeling: ['紧张'] }])
+  else write([])
+  const r = pack()
+  assert.deepEqual(r.removed, [])
+  assert.equal(r.keptForEvents, 1)
+  assert.ok(r.warning && !r.warning.includes(note.thought))
+  verifyArchive(old.dir)
+})
+
+test('行内后记：SQLite 里的少了也留，双写同一条只算一次', { skip: !sqliteAvailable() }, t => {
+  const { mem, row, pack, note, write } = withNotes(t)
+  const db = openDatabase(mem, { create: true })
+  try { insertRecord(db, { ...row, later: [note] }) } finally { db.close() }
+  pack()
+  const file = path.join(mem, 'memory.sqlite')
+  const saved = fs.readFileSync(file)
+  fs.unlinkSync(file)
+  assert.deepEqual(pack().removed, [])
+  fs.writeFileSync(file, saved)
+  write([note])
+  const both = pack()
+  fs.unlinkSync(file)
+  assert.deepEqual(pack().removed, [path.basename(both.dir)])
+})
+
+for (const kind of ['追加', '搬到事件文件', '整条撤回']) test('行内后记照常轮换：' + kind, t => {
+  const { pack, mem, row, note, write, log } = withNotes(t)
+  write([note])
+  const old = pack()
+  if (kind === '追加') write([note, { ...note, thought: '改到周五' }])
+  if (kind === '搬到事件文件') {
+    write([])
+    log()
+  }
+  if (kind === '整条撤回') assert.ok(eraseExperience(mem, { id: row.id, actor: 'self', reason: '测试' }).ok)
+  const r = pack()
+  assert.deepEqual(r.removed, [path.basename(old.dir)])
+  assert.equal(r.warning, undefined)
 })
