@@ -57,6 +57,8 @@ const stamp = () => new Date().toISOString().replace(/[:.]/g, '-').slice(0, 23)
 export function plan({ dataDir }) {
   const { rows } = readRows(dataDir)
   const events = []
+  // 整行留着的那些里头，照样子搬得动的几笔。这次不搬，只拿来认上次断在半路时已经搬进去的
+  const kept = []
   const invalid = []
   const skipped = []
   for (const r of rows) {
@@ -77,7 +79,8 @@ export function plan({ dataDir }) {
     // 时间未知就整行保留在原文件里，行为不变。
     if (list.some((l) => l && l.thought && !l.at)) { skipped.push({ id, reason: '行内后记缺 at，保留原样' }); continue }
     // 事件文件里的后记要有想法。只写了感受的、标了封存的搬不过去，整行留着：以前会把它们丢掉，还报成功。
-    if (list.some((l) => l && (!l.thought || l.sealed))) { skipped.push({ id, reason: '行内后记只写了感受，或标了封存，保留原样' }); continue }
+    const stays = list.some((l) => l && (!l.thought || l.sealed))
+    if (stays) skipped.push({ id, reason: '行内后记只写了感受，或标了封存，保留原样' })
     for (const l of list) {
       if (!l || !l.thought) continue
       const event = {
@@ -89,7 +92,7 @@ export function plan({ dataDir }) {
       }
       // feeling 是她后来再想起时的感觉；迁移必须原样带过去，不能丢。
       if (Array.isArray(l.feeling) && l.feeling.length) event.feeling = l.feeling.map(String)
-      events.push(event)
+      ;(stays ? kept : events).push(event)
     }
   }
   // 重复 ID（哪怕原文完全相同）会让两条经历互相读到对方的后记
@@ -112,7 +115,7 @@ export function plan({ dataDir }) {
     else byNorm.set(norm, String(r.id))
   }
   if (dup.size) invalid.push({ reason: '规范化后重复的 id：' + [...dup].join(', '), dup: [...dup] })
-  return { rows, events, invalid, skipped }
+  return { rows, events, kept, invalid, skipped }
 }
 
 // 每条事件的全字段签名：字段不同就是不同事件，自然日不同也不能合并。
@@ -143,10 +146,10 @@ const tally = (keys) => {
 }
 
 export function migrate({ dataDir, apply = false, backupDir = '' }) {
-  let rows, file, events, invalid, skipped, rawText
+  let rows, file, events, kept, invalid, skipped, rawText
   try {
     ({ rows, file, raw: rawText } = readRows(dataDir))
-    ;({ events, invalid, skipped } = plan({ dataDir }))
+    ;({ events, kept, invalid, skipped } = plan({ dataDir }))
   } catch (error) {
     // 读不了就明确失败：不能回退成"空库、成功迁移 0 条"。
     return { ok: false, error: String(error?.message || error) }
@@ -155,26 +158,18 @@ export function migrate({ dataDir, apply = false, backupDir = '' }) {
     return { ok: false, error: '有 ' + invalid.length + ' 条经历没有 id，不能迁移（先在经历里补 id 再跑）。', invalid, experiences: rows.length }
   }
   if (!apply) return { ok: true, dryRun: true, experiences: rows.length, eventsToCreate: events.length, ...(skipped.length ? { skipped } : {}) }
-  if (!events.length) return { ok: true, dryRun: false, experiences: rows.length, eventsCreated: 0, skipped }
+  if (!events.length && !(kept.length && fs.existsSync(eventsFile(memDir(dataDir))))) return { ok: true, dryRun: false, experiences: rows.length, eventsCreated: 0, skipped }
 
   // 整库写锁要包住「复核」和「换文件」：库的写者写经历时等的是这一把，只拿事件锁挡不住它们
-  return withWriteLock(memDir(dataDir), () => applyMigration({ dataDir, backupDir, rows, file, rawText, events, skipped }), { create: true })
+  return withWriteLock(memDir(dataDir), () => applyMigration({ dataDir, backupDir, rows, file, rawText, events, kept, skipped }), { create: true })
 }
 
-function applyMigration({ dataDir, backupDir, rows, file, rawText, events, skipped }) {
+function applyMigration({ dataDir, backupDir, rows, file, rawText, events, kept, skipped }) {
   const dir = memDir(dataDir)
-  const bakDir = backupDir || path.join(dataDir, 'backups')
-  fs.mkdirSync(bakDir, { recursive: true })
-  const backup = path.join(bakDir, 'self-experience-pre-later-events-' + stamp() + '.jsonl')
-  copyDown(file, backup)
-
   const ev = eventsFile(dir)
   const eventsExisted = fs.existsSync(ev)
   const existing = eventsExisted ? decodeUtf8(fs.readFileSync(ev)) : ''
   if (existing === null) return { ok: false, error: NOT_TEXT }
-  const eventsBackup = eventsExisted ? backup + '.events' : ''
-  if (eventsExisted) copyDown(ev, eventsBackup)
-  writeManifest(backup, { eventsBackup })
 
   const experiencesText = rawText
   const receiptFile = path.join(dir, RECEIPT)
@@ -215,7 +210,7 @@ function applyMigration({ dataDir, backupDir, rows, file, rawText, events, skipp
     if (n > 0) ours.set(k, n)
   }
   const firstOf = new Map()
-  for (const e of events) if (!firstOf.has(noteKey(e))) firstOf.set(noteKey(e), { id: e.id, at: e.at })
+  for (const e of [...events, ...kept]) if (!firstOf.has(noteKey(e))) firstOf.set(noteKey(e), { id: e.id, at: e.at })
   const left = new Map(ours)
   const fresh = events.filter((e) => {
     const k = noteKey(e)
@@ -225,11 +220,22 @@ function applyMigration({ dataDir, backupDir, rows, file, rawText, events, skipp
   })
   const matched = events.length - fresh.length
 
+  // 上次搬到一半断了，行还在，事件文件里也有一份。那时照搬的行，现在要整行留着的，把上次搬进去的那几份撤出来，不然一笔成两笔
+  const taking = new Map()
+  for (const [k, n] of tally(kept.map(noteKey))) if (left.get(k)) taking.set(k, Math.min(n, left.get(k)))
+  const taker = () => {
+    const due = new Map(taking)
+    return (e) => { const k = noteKey(e), n = due.get(k) || 0; if (n) due.set(k, n - 1); return n > 0 }
+  }
+  const removed = new Set(existingEvents.filter(taker()))
+
   const adding = tally(fresh.map(noteKey))
   // 写完以后，比行内该有的还多：事件文件里本来就有一字不差的，又查不到是不是迁移写的。两份都留着，说出是哪几条，由人看
   const unsure = []
-  for (const [k, n] of tally(events.map(noteKey))) {
-    const extra = (inFile.get(k) || 0) + (adding.get(k) || 0) - n
+  const keptKeys = new Set(kept.map(noteKey))
+  for (const [k, n] of tally([...events, ...kept].map(noteKey))) {
+    // 整行留着的，行内那几笔还在，事件文件里剩下的都是多出来的
+    const extra = (inFile.get(k) || 0) - (taking.get(k) || 0) + (adding.get(k) || 0) - (keptKeys.has(k) ? 0 : n)
     if (extra > 0) unsure.push({ ...firstOf.get(k), extra })
   }
   const doubled = unsure.reduce((sum, x) => sum + x.extra, 0)
@@ -238,6 +244,16 @@ function applyMigration({ dataDir, backupDir, rows, file, rawText, events, skipp
     warning: '有 ' + doubled + ' 条后记认不出是不是同一条，多留了一份，没有删：行内的和事件文件里原来就有的一字不差，多半是上次迁移断在半路写进去的，可没有凭据。是哪几条见 unsure。看过确实是同一条的，停掉写入，到 later-events.jsonl 里把一模一样的行删掉 extra 那么多行。'
       + '（' + doubled + ' later note(s) were kept twice: the inline note and one already in the event file are identical, and there is no record of whether an interrupted migration wrote it. See unsure. If they are the same note, stop all writers and delete that many of the identical lines (extra) from later-events.jsonl.）'
   } : {}
+  if (!events.length && !removed.size) return { ok: true, dryRun: false, experiences: rows.length, eventsCreated: 0, ...doubts, skipped }
+
+  const bakDir = backupDir || path.join(dataDir, 'backups')
+  fs.mkdirSync(bakDir, { recursive: true })
+  const backup = path.join(bakDir, 'self-experience-pre-later-events-' + stamp() + '.jsonl')
+  copyDown(file, backup)
+  const eventsBackup = eventsExisted ? backup + '.events' : ''
+  if (eventsExisted) copyDown(ev, eventsBackup)
+  writeManifest(backup, { eventsBackup })
+
   const nextReceipt = JSON.stringify({
     version: 3,
     updatedAt: new Date().toISOString(),
@@ -280,7 +296,7 @@ function applyMigration({ dataDir, backupDir, rows, file, rawText, events, skipp
   for (const r of rows) {
     const id = String(r.id || '')
     if (!id) continue
-    const existingForId = existingEvents.filter((e) => ownerKey(e.id) === id)
+    const existingForId = existingEvents.filter((e) => !removed.has(e) && ownerKey(e.id) === id)
     const freshForId = fresh.filter((e) => ownerKey(e.id) === id)
     const keptInline = skippedIdsForView.has(id)
       ? (Array.isArray(r.later) ? r.later.filter(Boolean) : [])
@@ -315,7 +331,8 @@ function applyMigration({ dataDir, backupDir, rows, file, rawText, events, skipp
         throw err
       }
 
-      if (fresh.length) {
+      if (fresh.length || removed.size) {
+        const takeOut = taker()
         // 事件文件按时间插入，而不是整批追加：同一时间戳时，行内后记原本在事件之前，
         // 追加到末尾会把"现在怎么想"从后一条换成前一条。
         // 一样早的，刚搬过去的排在前面
@@ -324,9 +341,10 @@ function applyMigration({ dataDir, backupDir, rows, file, rawText, events, skipp
           if (!line.trim()) continue
           let one = null
           try { one = JSON.parse(line) } catch { /* 坏行保留 */ }
+          if (one?.id && one.thought && takeOut(one)) continue
           items.push({ line, at: one?.at, day: one?.day })
         }
-        const body = byTime(items).map((x) => x.line).join('\n') + '\n'
+        const body = byTime(items).map((x) => x.line + '\n').join('')
         patiently(() => writeFileAtomic(receiptFile, nextReceipt))
         wroteReceipt = true
         swappedEvents = replaceIf(ev, existing, body)
@@ -376,7 +394,7 @@ function applyMigration({ dataDir, backupDir, rows, file, rawText, events, skipp
         throw err
       }
 
-      return { ok: true, dryRun: false, experiences: rows.length, eventsCreated: fresh.length, eventsMatched: matched, ...doubts, skipped, backup, eventsBackup, ...leftovers(swappedEvents, swapped) }
+      return { ok: true, dryRun: false, experiences: rows.length, eventsCreated: fresh.length, eventsMatched: matched, ...(removed.size ? { eventsRemoved: removed.size } : {}), ...doubts, skipped, backup, eventsBackup, ...leftovers(swappedEvents, swapped) }
       } catch (error) {
         // 持锁期间回滚已替换的文件：锁一旦放开，宿主可能立刻追加，旧备份会覆盖它。
         if (wroteEvents !== null || wroteExperiences !== null) {

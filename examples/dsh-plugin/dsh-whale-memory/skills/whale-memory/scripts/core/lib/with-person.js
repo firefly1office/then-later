@@ -50,19 +50,29 @@ export const onlyPeople = (rows, personId) => personId === undefined ? rows : ro
 /** 事情发生的时间：宿主写了 state.at 按它，没写按记下的时间。 */
 export const happenedAt = (row) => timeOf(row?.then?.state?.at) ?? timeOf(row?.at) ?? 0
 
-// 写着的时间指的是哪天：只写日子的就是那天，宿主照自己时区写的按它写的那天，Z 的换成本机那天。没有的日子（2 月 30 日）不算
+// 时间末尾写的时区，差世界时几分钟：Z 和 +00:00 是 0，没写是 null
+const zoneOf = (at) => {
+  const [, zone, hours, minutes = 0] = /[T ].*(Z|([+-]\d{2})(?::?(\d{2}))?)$/i.exec(at) || []
+  return !zone ? null : !hours ? 0 : Number(hours) * 60 + (zone[0] === '-' ? -minutes : Number(minutes))
+}
+
+// 写着的时间指的是哪天：只写日子的就是那天，宿主照自己时区写的按它写的那天，写世界时的换成本机那天。没有的日子（2 月 30 日）不算
 const dayNamed = (at) => {
   const date = /^(\d{4}-\d{2}-\d{2})(?:$|[T ])/.exec(typeof at === 'string' ? at : '')?.[1]
   if (!date || !parseTime(date + 'T00:00Z') || timeOf(at) === null) return null
-  return date !== at && at.endsWith('Z') ? dayOf(timeOf(at)) : date
+  return zoneOf(at) === 0 ? dayOf(timeOf(at)) : date
 }
 
 /** 事情是哪天的。跟记下那天是同一天就给 null：补记旧事的才要另说一声，不然光看记下的日子，先后是反的。 */
 export function happenedOn(row) {
   const at = row?.then?.state?.at, day = dayNamed(at)
   if (!day || day === row.day) return null
-  // Z 的换成了本机那天，row.day 却还是写的时候那边的日子。两个时刻在这边是同一天，就不是补记
-  return at.endsWith('Z') && timeOf(row.at) !== null && day === dayOf(timeOf(row.at)) ? null : day
+  // row.day 是机器那边的日子，宿主可能照用户的时区写：机器在世界时，北京零点刚过的事，两边差一天。
+  // 所以写了时区的，把记下那刻换到同一个时区再比，是同一天就不是补记
+  const zone = zoneOf(at), wrote = timeOf(row.at)
+  if (zone === null || wrote === null) return day
+  const there = zone ? new Date(wrote + zone * 60000).toLocaleDateString('sv-SE', { timeZone: 'UTC' }) : dayOf(wrote)
+  return day === there ? null : day
 }
 
 /** 按事情发生的先后排，最新的在最后：前后说法不一样时，模型容易照最后看到的那条做。 */

@@ -63,6 +63,13 @@ function inlineLater(id, row) {
   return counts
 }
 
+// 撤回时记的是那一刻整行的哈希。打旧包以后，后记或想起次数可能已经被迁移工具搬出这一行，行就变了：搬出以后的样子也认，
+// 不然装着撤回原文的旧包永远轮换不掉。正文没动过，认的还是同一稿
+function lineHashes(json, row) {
+  const { later, ...a } = row, { recalls, lastRecalledAt, ...b } = row, { later: _, ...c } = b
+  return [lineHash(json), ...[a, b, c].map((x) => lineHash(JSON.stringify(x)))]
+}
+
 // 坏字节替换成 � 以后也可能是合法正文，轮换前必须从原始字节核对。
 function experienceIds(dir, records) {
   const ids = new Map()
@@ -77,7 +84,7 @@ function experienceIds(dir, records) {
       throw new Error('经历重复或正文不一致（duplicate or conflicting experience）')
     }
     ids.set(row.cur, hash)
-    if (records) records.push({ ...row, row: undefined, line: lineHash(json), notes: inlineLater(row.cur, row.row), fromFile: key === undefined })
+    if (records) records.push({ ...row, row: undefined, lines: lineHashes(json, row.row), notes: inlineLater(row.cur, row.row), fromFile: key === undefined })
   }
   const file = path.join(dir, RECORDS_FILE)
   if (present(file)) {
@@ -112,9 +119,9 @@ function erasedSince(now, old) {
     }
   }
   const lines = new Map()
-  for (const { cur, line } of old.records) if (now.withdrawn.has(cur)) {
+  for (const { cur, lines: hashes } of old.records) if (now.withdrawn.has(cur)) {
     if (!lines.has(cur)) lines.set(cur, new Set())
-    lines.get(cur).add(line)
+    for (const hash of hashes) lines.get(cur).add(hash)
   }
   const erased = new Set(lines.keys())
   for (const { cur, raw } of old.records) if (erased.has(cur)) {
@@ -184,10 +191,14 @@ function eventCounts(dir, records, skip = () => false) {
     const fd = fs.openSync(file, 'r')
     try { for (const line of readLines(fd, decoder)) if (line.text.trim()) add(counts, spec, line.text) } finally { fs.closeSync(fd) }
   }
-  // 后记另记一份只算 JSONL 的。默认读的是 JSONL，写在经历那行里的一笔丢了，库里还有也看不见
-  const seen = new Map(byFile.get(EVENT_KINDS.later.file))
-  for (const { cur, notes, fromFile } of records) if (fromFile && notes && !skip(cur)) for (const [key, n] of notes) seen.set(key, (seen.get(key) || 0) + n)
-  byFile.seenLater = seen
+  // 后记两边各算各的，行内的和事件日志里的相加，跟读取时一样。跨两边加会多出一笔：文件那边搬去了日志，库里还在行内，等重新迁库才一致
+  const LATER = EVENT_KINDS.later.file, inFile = new Map(byFile.get(LATER)), inStore = new Map()
+  for (const { cur, notes, fromFile } of records) if (notes && !skip(cur)) {
+    const side = fromFile ? inFile : inStore
+    for (const [key, n] of notes) side.set(key, (side.get(key) || 0) + n)
+  }
+  // 默认读的是 JSONL，那边的一笔丢了，库里还有也看不见，所以另外核一遍
+  byFile.seenLater = inFile
   // covered 已经确认这份快照可以就地只读。
   if (present(path.join(dir, DB_FILE))) {
     const db = openDatabase(dir, { readOnly: true })
@@ -197,16 +208,14 @@ function eventCounts(dir, records, skip = () => false) {
         if (!spec.stored) continue
         const counts = byFile.get(spec.file), store = new Map()
         for (const row of (query.iterate ? query.iterate(spec.kind) : query.all(spec.kind))) add(store, spec, decoder.decode(row.bytes))
-        for (const [key, n] of store) if ((counts.get(key) || 0) < n) counts.set(key, n)
+        if (spec.file === LATER) for (const [key, n] of store) inStore.set(key, (inStore.get(key) || 0) + n)
+        else for (const [key, n] of store) if ((counts.get(key) || 0) < n) counts.set(key, n)
       }
     } finally { db.close() }
   }
-  // 文件与库里同一条行内后记只算一次；行内和事件日志里的，读取时会相加。
-  const inline = new Map(), later = byFile.get(EVENT_KINDS.later.file)
-  for (const { cur, notes } of records) if (notes && !skip(cur)) {
-    for (const [key, n] of notes) if ((inline.get(key) || 0) < n) inline.set(key, n)
-  }
-  for (const [key, n] of inline) later.set(key, (later.get(key) || 0) + n)
+  const later = new Map(inFile)
+  for (const [key, n] of inStore) if ((later.get(key) || 0) < n) later.set(key, n)
+  byFile.set(LATER, later)
   return byFile
 }
 

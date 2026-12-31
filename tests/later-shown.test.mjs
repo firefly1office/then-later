@@ -106,6 +106,17 @@ test('memory：原话很长、字数又紧时，缩短原话也要带上「取�
   assert.ok(block.length <= 80)
 })
 
+test('memory：取消之后又写了几笔闲话，缩短原话时后来几笔一笔不少，不然整条不递', t => {
+  const { dir } = vault(t, ['取消了', '伞还在我这儿', '灯挂到十五', '石阶在修'], { text: PLAN + '她负责带伞，我负责占位子，到时候在渡口的石阶那儿碰头，人多就去桥东头。' })
+  const items = memory.recall(dir, '')
+  let short = 0
+  for (let maxChars = 1; maxChars <= 320; maxChars++) {
+    const block = memory.renderBlock(items, { maxChars }), cut = /跟小林.*…（/.test(block)
+    if (cut) { short++; assert.ok(['取消了', '伞还在', '灯挂到', '石阶'].every((s) => block.includes(s)), maxChars + '：' + block) }
+  }
+  assert.ok(short > 5, '确实有几档只摆得下缩短的原话')
+})
+
 test('醒来：昨天那件、没弄完的、到了日子的，都带着后来那笔', t => {
   const { data } = vault(t)
   const line = '（后来想：' + OFF + '）'

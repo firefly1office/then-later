@@ -159,9 +159,14 @@ test('只写了日子的按那天排；时间写坏的一笔挡不住别的，�
     row('exp_a', '灯会', [{ at: '2026-03-12T10:00:00+08:00', day: '2026-03-12', thought: '已经取消' }, { day: '2026-03-09', thought: '照常出发' }]),
     row('exp_b', '渡轮', [{ at: '2026-03-12T10:00:00+08:00', day: '2026-03-12', thought: '照常出发' }, { day: '2026-03-13', thought: '已经取消' }]),
     row('exp_c', '风铃', [{ at: { toString: '不详' }, thought: '挂在檐下' }]),
-    row('exp_d', '陶罐', [{ at: '坏时间', thought: '裂了一道' }])
+    row('exp_d', '陶罐', [{ at: '坏时间', thought: '裂了一道' }]),
+    // 同一天里只写了日子的，跟在前一笔后面，不挪到那天零点
+    row('exp_e', '纸船', [{ at: '2026-03-12T10:00:00+08:00', day: '2026-03-12', thought: '约好了' }, { at: '坏时间', day: '2026-03-12', thought: '取消了' }, { day: '2026-03-12', thought: '取消得很干脆' }]),
+    row('exp_f', '纸灯', [{ at: '2026-03-12T10:00:00+08:00', thought: '约好了' }, { day: '2026-03-12', thought: '取消了' }])
   ])
-  assert.equal(exp.loadAll(mem).length, 4)
+  assert.equal(exp.loadAll(mem).length, 6)
+  assert.deepEqual(exp.currentView(mem, 'exp_e').later.map((l) => l.thought), ['约好了', '取消了', '取消得很干脆'])
+  assert.deepEqual(exp.currentView(mem, 'exp_f').later.map((l) => l.thought), ['约好了', '取消了'])
   for (const id of ['exp_a', 'exp_b']) assert.match(exp.renderTwoPart(exp.currentView(mem, id)), /后来你想过：已经取消/)
   for (const query of ['灯会', '渡轮']) {
     const items = selfMemory.recall(mem, query)

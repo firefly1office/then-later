@@ -47,6 +47,33 @@ test('只写了感受的、标了封存的搬不过去：整行留着，不丢�
   assert.deepEqual(loadAll(dir)[1].later.map((l) => l.thought), ['照常'])
 })
 
+test('旧版搬到一半断了，行里又夹着一笔只写感受的：接着跑，后记不会变成两份', () => {
+  const at = '2026-11-03T10:00:00.000Z', day = '2026-11-03'
+  const note = (thought, extra) => ({ at, day, thought, reason: '', ...extra })
+  const row = (id, later) => ({ id, at, day, then: { text: '白帆' + id }, later })
+  const { dataDir, dir } = seed([row('a', [note('改成周日了'), note('', { feeling: ['松了口气'] }), note('取消了')])])
+  const views = () => loadAll(dir)[0].later.map((l) => l.thought || l.feeling[0]).sort()
+  const before = views()
+  const events = ['改成周日了', '取消了'].map((thought) => ({ id: 'a', ...note(thought) }))
+  const own = { id: 'a', ...note('自己后来写的', { at: '2026-11-04T10:00:00.000Z' }) }
+  fs.writeFileSync(eventsFile(dir), [...events, own].map((e) => JSON.stringify(e)).join('\n') + '\n')
+  writeReceipt(dir, events)
+  assert.equal(views().length, 6)
+  const preview = migrate({ dataDir })
+  assert.deepEqual(preview.skipped.map((s) => s.id), ['a'], '预演也说出哪几条不搬')
+  const out = migrate({ dataDir, apply: true })
+  assert.deepEqual([out.ok, out.eventsCreated, out.eventsRemoved, out.unsure], [true, 0, 2, undefined], JSON.stringify(out))
+  assert.deepEqual(views(), [...before, '自己后来写的'].sort())
+  const again = migrate({ dataDir, apply: true })
+  assert.deepEqual([again.ok, again.eventsRemoved, again.backup], [true, undefined, undefined], '再跑一次什么都不做，也不多留一份备份')
+  // 没有回执，说不准是谁写的：不删，说出来
+  fs.appendFileSync(eventsFile(dir), JSON.stringify(events[1]) + '\n')
+  fs.rmSync(path.join(dir, 'later-events-migration-receipt.json'))
+  const doubt = migrate({ dataDir, apply: true })
+  assert.deepEqual([doubt.ok, doubt.unsure], [true, [{ id: 'a', at, extra: 1 }]])
+  assert.match(doubt.warning, /多留了一份/)
+})
+
 test('成功迁移：feeling / reason 原样保留，行内 later 清掉', () => {
   const row = {
     id: 'exp_1',

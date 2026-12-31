@@ -117,9 +117,10 @@ export function renderBlock(items, { lang = 'zh', title = titleOf(items, lang), 
       lines.push(head + thought)
       continue
     }
-    // 后来那笔一定跟着原话。放不下先省「当时想」，再把后来那笔、原话缩短，还不行这条就不递：只剩前半句，取消了的约会看着还在
+    // 后来那笔一定跟着原话。放不下先省「当时想」，再把后来那笔缩短，还不行这条就不递：只剩前半句，取消了的约会看着还在。
+    // 原话也缩短的，后来几笔得一笔不少：两头都省，中间那笔「取消了」就看不出来
     const brief = text.length > 30 ? lead + clipText(text, 30) + '…' : head
-    const line = [head + thought + long, head + long, head + later(60), head + later(24), head + later(24, true), brief + later(24), brief + later(24, true)].find((s) => joinLines([...lines, s]).length <= maxChars)
+    const line = [head + thought + long, head + long, head + later(60), head + later(24), brief + later(Infinity), head + later(24, true)].find((s) => joinLines([...lines, s]).length <= maxChars)
     if (line) lines.push(line)
     else skipped = true
   }

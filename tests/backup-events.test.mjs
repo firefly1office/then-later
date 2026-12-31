@@ -185,6 +185,41 @@ test('写在经历那行里的「取消」丢了，库里还有也留着旧包�
   assert.equal(backup({ data, out, keep: 1 }).keptForEvents, undefined)
 })
 
+const tool = (name, ...args) => {
+  const out = spawnSync(process.execPath, [fileURLToPath(new URL('../tools/' + name + '.mjs', import.meta.url)), ...args], { encoding: 'utf8' })
+  assert.equal(out.status, 0, out.stdout + out.stderr)
+}
+
+test('搬过后记、想起次数再撤回一条：搬之前打的旧包照常轮换，不会一直留着撤回的原文', (t) => {
+  const { data, out, mem, id } = setup(t)
+  const file = path.join(mem, 'self-experience.jsonl')
+  const rows = fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+  Object.assign(rows[0], { later: [{ at: '2026-11-03T10:00:00.000Z', day: '2026-11-03', thought: '取消了', reason: '' }], recalls: 2, lastRecalledAt: '2026-11-04T10:00:00.000Z' })
+  fs.writeFileSync(file, rows.map((r) => JSON.stringify(r)).join('\n') + '\n')
+  const packs = [backup({ data, out })]
+  tool('migrate-later-events', '--data', data, '--apply')
+  packs.push(backup({ data, out }))
+  tool('migrate-recall-events', '--data', data, '--apply')
+  packs.push(backup({ data, out }))
+  eraseExperience(mem, { id, actor: 'self', reason: '不想留' })
+  const now = backup({ data, out, keep: 1 })
+  assert.deepEqual([now.removed.length, now.warning], [packs.length, undefined])
+})
+
+test('搬完后记、还没重新迁库时打的包：重新迁库以后照常轮换，不误报缺失', { skip: !sqliteAvailable() }, (t) => {
+  const { data, out, mem } = setup(t)
+  const file = path.join(mem, 'self-experience.jsonl'), db = path.join(mem, 'memory.sqlite')
+  const row = { ...JSON.parse(fs.readFileSync(file, 'utf8').trim().split('\n')[0]), later: [{ at: '2026-11-03T10:00:00.000Z', day: '2026-11-03', thought: '取消了', reason: '' }] }
+  fs.writeFileSync(file, JSON.stringify(row) + '\n')
+  tool('migrate-storage', mem, '--write')
+  tool('migrate-later-events', '--data', data, '--apply')
+  backup({ data, out })
+  for (const s of ['', '-wal', '-shm']) fs.rmSync(db + s, { force: true })
+  tool('migrate-storage', mem, '--write')
+  const now = backup({ data, out, keep: 1 })
+  assert.deepEqual([now.removed.length, now.keptForEvents, now.warning], [1, undefined, undefined])
+})
+
 test('旧包里只写进 SQLite 的结案也要核对', { skip: !sqliteAvailable() }, (t) => {
   const { data, out, mem, moved, id } = setup(t)
   exp.setUnfinishedState(mem, { id, choice: 'done' })

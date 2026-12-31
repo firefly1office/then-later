@@ -71,6 +71,28 @@ test('换个时区读，刚写的不能当成补记的旧事；没有的日子�
   }
 })
 
+test('机器跟用户不在一个时区：刚发生的不当成补记，真补记的照样说清是哪天', t => {
+  const { mem } = store(t)
+  const card = () => exp.renderTwoPart(exp.loadAll(mem).at(-1)).split('\n')[1]
+  const write = (when, happened) => at(t, new Date(when), () => exp.addExperience(mem, { text: '看灯会 ' + happened, state: { at: happened } }))
+  // 机器在世界时，宿主照用户那边写；机器在上海，宿主写的是世界时
+  for (const [zone, happened, said] of [['UTC', '2027-01-01T00:29:00+08:00', '2026-12-31 16:30'], ['UTC', '2027-01-01T00:29:00+0800', '2026-12-31 16:30'],
+    ['Asia/Shanghai', '2026-12-31T16:29:00+00:00', '2027-01-01 00:30'], ['Asia/Shanghai', '2026-12-31T16:29:00Z', '2027-01-01 00:30'], ['Asia/Shanghai', '2026-12-31T11:29:00-05:00', '2027-01-01 00:30']]) {
+    const before = process.env.TZ
+    try {
+      process.env.TZ = zone
+      write('2026-12-31T16:30:00Z', happened)
+      assert.equal(card(), '- 时间：' + said, zone + ' ' + happened)
+      assert.doesNotMatch(memory.renderBlock(memory.recall(mem, '看灯会', { limit: 20 })), /记下的/)
+    } finally { process.env.TZ = before }
+  }
+  // 那边跨了半夜才记的，和 Z、+00:00 两种写法，说的是同一天
+  for (const [happened, day] of [['2026-12-30T23:50:00-05:00', '2026-12-30'], ['2026-11-21T16:30:00.000Z', '2026-11-22'], ['2026-11-21T16:30:00+00:00', '2026-11-22']]) {
+    write('2026-12-31T16:30:00Z', happened)
+    assert.equal(card(), '- 时间：' + day + '（2027-01-01 00:30 记下的）', happened)
+  }
+})
+
 test('宿主自己写了时区的照原样；机器就在世界时的，还写 UTC', t => {
   const { mem } = store(t)
   fs.writeFileSync(path.join(mem, 'self-experience.jsonl'), JSON.stringify({ id: 'exp_a', at: '2026-12-31T17:27:00-05:00', day: '2026-12-31', then: { text: '东岸的灯塔' }, later: [] }) + '\n')
