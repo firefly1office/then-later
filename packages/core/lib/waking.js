@@ -10,7 +10,7 @@ import * as exp from './self-experience.js'
 import { assertSealReadable } from './visibility.js'
 import { isPrivateScope } from './scope-key.js'
 import { withConsistentRead } from './consistent-read.js'
-import { joinLines } from './stored-lines.js'
+import { contextHint, joinLines } from './stored-lines.js'
 import { REMIND_LIMITS, remindDay, sortByDay, stillOpen } from './remind.js'
 
 function readJsonl(file) {
@@ -93,7 +93,7 @@ export function buildWakingBlock(dataDir, chatKey, { now = new Date(), allowGrou
       // 她封存了的经历不出现在醒来块里，昨天的、没弄完的都一样
       const loaded = exp.loadAll(dir)
       const rows = loaded.filter((r) => !r.sealed).map((r) => ({
-        day: r.day,
+        id: r.id, day: r.day,
         wrote: r.day || localDay(r.at),
         text: r.then.text,
         then: r.then,
@@ -108,7 +108,10 @@ export function buildWakingBlock(dataDir, chatKey, { now = new Date(), allowGrou
       const lines = [W.head(today)]
       if (yRows.length) {
         lines.push(W.yesterday)
-        for (const r of yRows.slice(-3)) lines.push('- ' + clipText(String(r.text), 60))
+        for (const r of yRows.slice(-3)) {
+          const hint = contextHint({ hasQuote: r.then.quote?.text, hasScene: r.then.scene }, lang)
+          lines.push('- ' + clipText(String(r.text), 60) + (hint ? hint + ' (' + r.id + ')' : ''))
+        }
       } else {
         lines.push(W.none)
       }

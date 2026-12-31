@@ -3,7 +3,7 @@
 // 不调模型、不下结论、不替她归纳；她封存了的不列。要不要写回想、从哪几件事想到的，由她定
 import { loadAll } from './self-experience.js'
 import { parseAsOf, dayOf, localDay, writtenOn } from './as-of.js'
-import { joinLines } from './stored-lines.js'
+import { contextHint, joinLines } from './stored-lines.js'
 
 const snippet = (s, n = 40) => { const c = [...String(s || '')]; return c.length > n ? c.slice(0, n).join('') + '…' : c.join('') }
 
@@ -17,7 +17,10 @@ export function recap(dir, { days = 7, asOf = null, now = new Date() } = {}) {
   const start = new Date(e.getFullYear(), e.getMonth(), e.getDate() - (days - 1)).getTime() - 1
   const within = (at) => { const t = Date.parse(String(at || '')); return Number.isFinite(t) && t > start && t <= end }
   const rows = loadAll(dir, { asOf: cut === null ? null : asOf }).filter((r) => !r.sealed)
-  const head = (r) => ({ id: r.id, day: r.day || localDay(r.at), text: snippet(r.then.text) })
+  const head = (r) => ({
+    id: r.id, day: r.day || localDay(r.at), text: snippet(r.then.text),
+    ...(r.then.quote?.text ? { hasQuote: true } : {}), ...(r.then.scene ? { hasScene: true } : {})
+  })
 
   const written = rows.filter((r) => within(r.at)).map((r) => ({ ...head(r), kind: r.kind, feeling: r.then.feeling || [], refs: r.then.refs || [] }))
   const revised = []
@@ -72,20 +75,21 @@ export function renderRecap(rc, { lang = 'zh' } = {}) {
   const L = TEXT[lang === 'en' ? 'en' : 'zh']
   // 英文的结尾教人写 --kind look-back，英文里就也认它
   const lookBack = (x) => x.kind === '回想' || (L === TEXT.en && x.kind === 'look-back')
+  const at = x => L.at(x) + contextHint(x, lang)
   const lines = [L.head(rc)]
   const empty = !rc.written.length && !rc.revised.length && !rc.settled.length && !rc.reopened.length
   if (empty) lines.push(L.quiet)
   if (rc.written.length) {
     lines.push(L.written(rc.written.length))
-    for (const x of rc.written) lines.push('- ' + L.at(x) + (x.feeling.length ? L.felt + x.feeling.join(L.sep) : '') + (lookBack(x) ? L.lookBack : ''))
+    for (const x of rc.written) lines.push('- ' + at(x) + (x.feeling.length ? L.felt + x.feeling.join(L.sep) : '') + (lookBack(x) ? L.lookBack : ''))
   }
   if (rc.revised.length) {
     lines.push(L.revised)
-    for (const x of rc.revised) lines.push('- ' + L.at(x) + L.wrote(x.laterDay, snippet(x.thought, 60)))
+    for (const x of rc.revised) lines.push('- ' + at(x) + L.wrote(x.laterDay, snippet(x.thought, 60)))
   }
   if (rc.feelingShifts.length) {
     lines.push(L.shifts)
-    for (const x of rc.feelingShifts) lines.push('- ' + L.at(x) + L.shift(x.then.length ? x.then.join(L.sep) : L.unwritten, x.laterDay, x.now.join(L.sep)))
+    for (const x of rc.feelingShifts) lines.push('- ' + at(x) + L.shift(x.then.length ? x.then.join(L.sep) : L.unwritten, x.laterDay, x.now.join(L.sep)))
   }
   if (rc.settled.length) {
     lines.push(L.settled)
