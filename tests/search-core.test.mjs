@@ -1,3 +1,4 @@
+process.env.TZ = 'UTC' // 搜索按本机时间说日子，这里的期望值都写在世界时
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test from 'node:test'

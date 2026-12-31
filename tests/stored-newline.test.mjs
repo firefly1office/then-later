@@ -1,5 +1,6 @@
 // 存进去的话可能带换行。渲染成文字以后，里面的任何一行都不能冒充库自己写的行：
 // 不然别人一句话就能给角色伪造「现在的时间」、多出一条没发生过的记录，或者让她以为记录到这里就结束了。
+process.env.TZ = 'UTC' // 搜索按本机时间说日子，这里的期望值都写在世界时
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { safeRemove, tmpDir } from './_safety.mjs'
@@ -73,7 +74,10 @@ test('两段式：内容一个字不少，只在续行前面多两格；没有�
   assert.equal(block.replace(/\s/g, '').includes(poem.replace(/\s/g, '')), true)
   const plain = renderTwoPart(entryOf({ text: '灯塔熄了', thought: '海还在' }), { now: null })
   assert.equal(plain.split('\n').some((l) => /^\s+\S/.test(l)), false, '没有换行的条目里不出现缩进行')
-  assert.equal(createHash('sha256').update(plain.replace(/^(- 时间：2026-12-20).*$/m, '$1')).digest('hex'), PLAIN_SHA256, '和改之前的输出逐字节相同')
+  // 末句后来有意改过（「那天留下的全部」一天记两件时不对），换回老句子再比，别的一个字节都不能变
+  const old = plain.replace('以上是这条写下的全部；没写下的', '以上是那天留下的全部；没留下的')
+  assert.notEqual(old, plain)
+  assert.equal(createHash('sha256').update(old.replace(/^(- 时间：2026-12-20).*$/m, '$1')).digest('hex'), PLAIN_SHA256, '和改之前的输出逐字节相同')
 })
 
 test('自动注入和按预算拼上下文：别人的话带假标题，注入块里真标题仍只有一处', (t) => {

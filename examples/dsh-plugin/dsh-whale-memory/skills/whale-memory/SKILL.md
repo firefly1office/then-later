@@ -112,7 +112,7 @@ node scripts/memory-cli.mjs settings get|set --json '{"readingPerDay":60}'
 
 ## 硬规则
 
-1. 没记录就说没有；`recall` 返回空就是空，不要顺着编
+1. 没找到就说没找到；`recall` 返回空，只说明这次没找到，不要顺着编
 2. `--diary true` 只在一对一私聊用；群聊和别人的会话不许带
 3. 别人的私事不跨会话；只有她自己的经历和主人相关的内容可以跨
 4. 改主意用 `revise`，不要覆盖"当时"

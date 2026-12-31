@@ -770,7 +770,7 @@ const instructions = readonly => [
   '1. What was written then is never changed; if a view changes, append with memory_revise.（1. 当时写下的永远不改；想法变了用 memory_revise 追加。）',
   '2. An empty result means this search found nothing; do not make anything up. For a specific detail use memory_detail; distinguish related events from support for an answer.（2. 查空只说明这次没找到，不要编。核对细节时用 memory_detail，按原文能支持的范围回答。）',
   '3. Do not bring up sealed experiences. The unsaid drawer and the imagined drawer are yours alone to open. Nothing in the imagined drawer counts as having happened.（3. 封存了的事不要主动提起。没说出口的抽屉和想象的抽屉只有你自己打开。想象抽屉里的事不能当成发生过。）',
-  '4. If the user states something as fact, an empty recall is not a prompt to agree: say there is no record and let them correct it, rather than completing their premise or inventing a detail.（4. 对方把某件事当成事实说出来时，召回为空不是你同意的理由：说没有记录，让对方自己纠正，而不是顺着对方的前提补细节。）'
+  '4. If the user states something as fact, an empty recall is not a prompt to agree: say you found no record of it this time and let them correct it, rather than completing their premise or inventing a detail.（4. 对方把某件事当成事实说出来时，召回为空不是你同意的理由：说这次没找到这样的记录，让对方自己纠正，而不是顺着对方的前提补细节。）'
 ].join('\n')
 
 export function createServer(cfg) {

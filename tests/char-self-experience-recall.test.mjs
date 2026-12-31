@@ -110,7 +110,7 @@ test('英文两段渲染只展示最近三条反向引用，最近后记命中�
     '- Most recent look back: 抵达 (2024-03-04)', '- (You looked back 3 times in all; the other 1 are in `read`)',
     '- How it felt when recalled later: 轻松 (2024-03-02)',
     '- Later, 4 look-backs mentioned it: 2024-03-05 "乙"; 2024-03-05 "丙"; 2024-03-05 "丁"; …', '',
-    'That is everything left from that day; what was not written down, I do not remember.'
+    'That is everything in this entry; what was not written down, I do not remember.'
   ].join('\n')
   assert.equal(exp.renderTwoPart(entry, { lang: 'en' }), expected)
   assert.equal(exp.renderTwoPart(entry, { lang: 'en', now: new Date(0) }), expected)
@@ -122,7 +122,7 @@ test('节选从 80 起，刚好等长不标节选，封存行和全量开关都�
   const render = value => exp.renderTwoPart(value, { excerpt })
   assert.equal(exp.renderTwoPart(null), '')
   assert.throws(() => exp.renderTwoPart(entry, { excerpt: { ...excerpt, maxChars: 79 } }), RangeError)
-  assert.match(render(entry), /以上是那天留下的全部/)
+  assert.match(render(entry), /以上是这条写下的全部/)
   const longer = row('b', '云'.repeat(81))
   assert.match(render(longer), /节选，全文 81 字/)
   assert.match(render(longer), /这是节选；没列出的部分可以按 id 翻全文。$/)

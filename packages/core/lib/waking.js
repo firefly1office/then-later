@@ -10,7 +10,7 @@ import { assertSealReadable } from './visibility.js'
 import { isPrivateScope } from './scope-key.js'
 import { withConsistentRead } from './consistent-read.js'
 import { sourcedVisibleRows } from './memory-layers.js'
-import { afterwards, joinLines, laterHint, quoteHint } from './stored-lines.js'
+import { SAID, afterwards, joinLines, laterHint, quoteHint, saidByThem, theirWords } from './stored-lines.js'
 import { REMIND_LIMITS, remindDay, sortByDay, stillOpen } from './remind.js'
 
 function readJsonl(file) {
@@ -39,8 +39,8 @@ export function isPrivateKey(chatKey) {
 // 醒来块里可能有昨天私下的话，默认不该流到群里
 // 醒来块的文字：zh（默认，原样不变）/ en
 const WAKE = {
-  zh: { head: (d) => '【醒来】今天是 ' + d + '。', yesterday: '昨天你自己的时候：', none: '昨天你没有留下自己的记录。', note: '昨天睡前你给今天留了一句：', due: (d) => '- 你留着 ' + d + ' 想起的：', unfinished: '- 你还没弄完：', more: (n) => '- 没弄完的还有 ' + n + ' 件，这里没列出。', tail: '（这些是记录，不是别人告诉你的。要不要接着想，你自己定。）' },
-  en: { head: (d) => '[Waking up] Today is ' + d + '.', yesterday: 'Yesterday, in your own time:', none: 'You left no record of your own yesterday.', note: 'Before sleeping you left a line for today: ', due: (d) => '- You left this to come back to on ' + d + ': ', unfinished: '- Still unfinished: ', more: (n) => '- ' + n + ' more unfinished, not listed here.', tail: '(These are your own records, not something someone told you. Whether to keep thinking about them is up to you.)' }
+  zh: { head: (d) => '【醒来】今天是 ' + d + '。', yesterday: '昨天你自己的时候：', none: '昨天没有要摆在这里的。', note: '昨天睡前你给今天留了一句：', due: (d) => '- 你留着 ' + d + ' 想起的：', unfinished: '- 你还没弄完：', more: (n) => '- 没弄完的还有 ' + n + ' 件，这里没列出。', tail: '（这些是记录，不是别人告诉你的。要不要接着想，你自己定。）', mixed: '（这些是记录，标着「' + SAID.zh + '」的是对方的话。要不要接着想，你自己定。）' },
+  en: { head: (d) => '[Waking up] Today is ' + d + '.', yesterday: 'Yesterday, in your own time:', none: 'Nothing from yesterday to show here.', note: 'Before sleeping you left a line for today: ', due: (d) => '- You left this to come back to on ' + d + ': ', unfinished: '- Still unfinished: ', more: (n) => '- ' + n + ' more unfinished, not listed here.', tail: '(These are your own records, not something someone told you. Whether to keep thinking about them is up to you.)', mixed: '(These are your records; lines marked "' + SAID.en + '" are their words. Whether to keep thinking about them is up to you.)' }
 }
 
 // 没弄完的摆哪几件：不到三件都摆；三件以上，最新的那件天天在，另一格从更早的里头按日期一天换一件。
@@ -110,7 +110,7 @@ export function buildWakingBlock(dataDir, chatKey, { now = new Date(), allowGrou
         lines.push(W.yesterday)
         for (const r of yRows.slice(-3)) {
           const hint = quoteHint(r.then.quote?.text, lang)
-          lines.push('- ' + clipText(String(r.text), 60) + (hint ? hint + ' (' + r.id + ')' : '') + r.later)
+          lines.push('- ' + theirWords(saidByThem(r), lang) + clipText(String(r.text), 60) + (hint ? hint + ' (' + r.id + ')' : '') + r.later)
         }
       } else {
         lines.push(W.none)
@@ -125,7 +125,7 @@ export function buildWakingBlock(dataDir, chatKey, { now = new Date(), allowGrou
       for (const r of shown) lines.push(W.unfinished + clipText(String(r.then.unfinished), 50) + writtenOn(r.wrote, lang) + r.later)
       const left = unfinished.length - dueNow.length - shown.length
       if (left > 0) lines.push(W.more(left))
-      lines.push(W.tail)
+      lines.push(yRows.slice(-3).some(saidByThem) ? W.mixed : W.tail)
       return joinLines(lines)
     })
   } catch (error) {

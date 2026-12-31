@@ -4,7 +4,7 @@ import { hasLatinLetters, scanLatinTokens } from './latin-tokens.js'
 import {
   FUNCTION_CHARS, GRAM_STOP, bm25Scores, buildIndex, indexTokensOf, legacyTokenSpans, legacyTokensOf, skipEnglishRankingToken, tokensOf, variantsOf
 } from './search-tokens.js'
-import { fitCount, indentFollowing } from './stored-lines.js'
+import { SAID, fitCount, indentFollowing } from './stored-lines.js'
 import { parseTime } from './instant.js'
 
 const ASCII = /^[a-z]+$/
@@ -75,7 +75,11 @@ export function normalizedEpisode(value) {
 
 function displayTime(value, lang) {
   if (!value) return lang === 'en' ? 'time unknown' : '时间不详'
-  return value.raw.slice(0, 16).replace('T', ' ') + ' ' + (value.zone === 'Z' ? 'UTC' : value.zone)
+  const at = new Date(value.raw), offset = -at.getTimezoneOffset()
+  if (value.zone !== 'Z' || !offset) return value.raw.slice(0, 16).replace('T', ' ') + ' ' + (value.zone === 'Z' ? 'UTC' : value.zone)
+  // 库自己记的都是 Z。别的口按本地日说「哪天」，这里照写世界时，夜里写的就差一天，再按那天去翻也翻不到
+  const two = (n) => String(Math.trunc(n)).padStart(2, '0'), size = Math.abs(offset)
+  return new Date(at.getTime() + offset * 60000).toISOString().slice(0, 16).replace('T', ' ') + ' ' + (offset > 0 ? '+' : '-') + two(size / 60) + ':' + two(size % 60)
 }
 
 function projectedField(kind, raw, extra = {}) {
@@ -506,7 +510,7 @@ function coverFor(groups, query, legacyQuery) {
 
 function labelFor(field, lang, speaker = null) {
   const laterDate = displayTime(parseTime(field.laterAt), lang)
-  const textLabel = speaker === 'user' ? ['对方说的', 'The user said']
+  const textLabel = speaker === 'user' ? [SAID.zh, SAID.en]
     : speaker === 'assistant' ? ['我说的', 'I said'] : ['当时写的', 'What was written']
   const labels = {
     text: textLabel,

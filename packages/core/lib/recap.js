@@ -3,7 +3,7 @@
 // 不调模型、不下结论、不替她归纳；她封存了的不列。要不要写回想、从哪几件事想到的，由她定
 import { loadAll } from './self-experience.js'
 import { parseAsOf, dayOf, localDay, writtenOn } from './as-of.js'
-import { afterwards, joinLines, laterHint, quoteHint } from './stored-lines.js'
+import { afterwards, joinLines, laterHint, quoteHint, saidByThem, theirWords } from './stored-lines.js'
 
 const snippet = (s, n = 40) => { const c = [...String(s || '')]; return c.length > n ? c.slice(0, n).join('') + '…' : c.join('') }
 
@@ -19,7 +19,8 @@ export function recap(dir, { days = 7, asOf = null, now = new Date() } = {}) {
   const rows = loadAll(dir, { asOf: cut === null ? null : asOf }).filter((r) => !r.sealed)
   const head = (r) => ({
     id: r.id, day: r.day || localDay(r.at), text: snippet(r.then.text),
-    ...(r.then.quote?.text ? { hasQuote: true } : {})
+    ...(r.then.quote?.text ? { hasQuote: true } : {}),
+    ...(saidByThem(r) ? { speaker: 'user' } : {})
   })
 
   const written = rows.filter((r) => within(r.at)).map((r) => ({ ...head(r), kind: r.kind, feeling: r.then.feeling || [], refs: r.then.refs || [] }))
@@ -54,7 +55,7 @@ export function recap(dir, { days = 7, asOf = null, now = new Date() } = {}) {
 // 回顾的文字：zh（默认，原样不变）/ en。只换库写的字，她写下的原样放进去
 const TEXT = {
   zh: {
-    head: (rc) => '【这几天（' + rc.from + ' ~ ' + rc.to + '）】', at: (x) => (x.day || '') + '「' + x.text + '」（' + x.id + '）', sep: '、',
+    head: (rc) => '【这几天（' + rc.from + ' ~ ' + rc.to + '）】', at: (x) => (x.day || '') + (x.speaker === 'user' ? ' ' + theirWords(true, 'zh') : '') + '「' + x.text + '」（' + x.id + '）', sep: '、',
     quiet: '这几天没有新写下的，也没有改过想法。',
     written: (n) => '写下了 ' + n + ' 件：', felt: ' 当时的感觉：', lookBack: '（这是一条回想）',
     revised: '回头想过的：', wrote: (day, thought) => ' → ' + day + ' 写了「' + thought + '」',
@@ -64,7 +65,7 @@ const TEXT = {
     tail: '（这些是记录，不是结论。想写一条回想，就用 write --kind 回想 --refs 带上你想到的那几条 id；不想写也可以。）'
   },
   en: {
-    head: (rc) => '[The last few days (' + rc.from + ' ~ ' + rc.to + ')]', at: (x) => (x.day || '') + ' "' + x.text + '" (' + x.id + ')', sep: ', ',
+    head: (rc) => '[The last few days (' + rc.from + ' ~ ' + rc.to + ')]', at: (x) => (x.day || '') + ' ' + theirWords(x.speaker === 'user', 'en') + '"' + x.text + '" (' + x.id + ')', sep: ', ',
     quiet: 'Nothing new was written in these days, and no view changed.',
     written: (n) => 'Written down (' + n + '):', felt: ' Felt then: ', lookBack: ' (this is a look-back)',
     revised: 'Thought about again:', wrote: (day, thought) => ' → ' + day + ' wrote "' + thought + '"',

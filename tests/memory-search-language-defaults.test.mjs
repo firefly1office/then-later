@@ -1,4 +1,5 @@
 // searchMemory 按语言选择默认装法和预算；中文固定期望在改前提交 d292421 上生成，中文加了单字打分以后只换过里面的分数。
+process.env.TZ = 'UTC' // 搜索按本机时间说日子，这里的期望值都写在世界时
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'

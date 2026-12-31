@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { loadAll } from './self-experience.js'
 import { queryTerms, requiredOverlap, matchedTerms, contentUnits, coverage, MIN_COVER } from './query-match.js'
-import { afterwards, joinLines, laterHint } from './stored-lines.js'
+import { SAID, afterwards, joinLines, laterHint, saidByThem, theirWords } from './stored-lines.js'
 
 function readJsonl(file) {
   try {
@@ -32,6 +32,7 @@ function itemOf(r) {
     thought: clipText(String(r.then.thought || ''), 200),
     later: (r.later || []).map((l) => String(l.thought || '')).join(' '),
     ...(notes.length ? { laterNotes: notes } : {}),
+    ...(saidByThem(r) ? { speaker: 'user' } : {}),
     origin: 'own-time',
     author: 'self'
   }
@@ -94,7 +95,11 @@ function twinHint(twin, lang, maxChars) {
   return lang === 'en' ? ' (also written ' + (day || 'another time') + '; ' + hint.slice(2) : '（' + (day || '另有一次') + ' 也记过这句，' + hint.slice(1)
 }
 
-export function renderBlock(items, { lang = 'zh', title = lang === 'en' ? '[Your own memories (yours, not something someone told you)]' : '【我的记忆（我自己的，不是谁告诉我的）】', maxChars = 320 } = {}) {
+const titleOf = (items, lang) => Array.isArray(items) && items.some((r) => r?.speaker === 'user')
+  ? (lang === 'en' ? '[Your memories (lines marked "' + SAID.en + '" are their words, the rest are yours)]' : '【我的记忆（标着「' + SAID.zh + '」的是对方的话，别的是我自己的）】')
+  : (lang === 'en' ? '[Your own memories (yours, not something someone told you)]' : '【我的记忆（我自己的，不是谁告诉我的）】')
+
+export function renderBlock(items, { lang = 'zh', title = titleOf(items, lang), maxChars = 320 } = {}) {
   if (!items || !items.length || maxChars < 1) return ''
   const thoughtOf = (s) => (lang === 'en' ? ' (thought then: ' + s + ')' : '（当时想：' + s + '）')
   const clip = (s) => clipText(s, maxChars - 1) + '…'
@@ -102,7 +107,7 @@ export function renderBlock(items, { lang = 'zh', title = lang === 'en' ? '[Your
   let skipped = false
   for (const r of items) {
     const when = (r.day || localDay(r.at)).slice(5, 10)
-    const head = '- ' + (when ? when + ' ' : '') + clipText(String(r.text), 70)
+    const head = '- ' + (when ? when + ' ' : '') + theirWords(r.speaker === 'user', lang) + clipText(String(r.text), 70)
     const thought = r.thought ? thoughtOf(clipText(String(r.thought), 40)) : ''
     const later = (n) => (laterHint(r.laterNotes, lang, n) || laterHint([r.later], lang, n)) + twinHint(r.sameTextLater, lang, n)
     const long = later()

@@ -37,9 +37,9 @@ import { fileVersion } from './file-version.js'
 import { assertSealStorage } from './seal-storage.js'
 
 import { memoryVersions, versionsCompatible, memoryChanged, withConsistentRead, withConsistentReadAsync, assertVersionsUnchanged, internals as consistentInternals } from './consistent-read.js'
-import { joinLines } from './stored-lines.js'
+import { joinLines, saidByThem, theirWords } from './stored-lines.js'
 import { notesSince, sourceGraph, updatedThrough } from './refs-updated.js'
-import { besides, ownNotes, peopleIn, withPeople } from './with-person.js'
+import { besides, happenedOn, ownNotes, peopleIn, withPeople } from './with-person.js'
 
 const FILE = 'self-experience.jsonl'
 const WEIGHTS = new Set(['important', 'normal', 'minor'])
@@ -1736,7 +1736,7 @@ const sameLater = (a, b) => a === b || (a.at === b.at && a.thought === b.thought
 const TEXT = {
   zh: {
     missing: (id) => '（' + id + '，找不到了）', sealedRef: '（一件你封存了的事）', ref: (x) => x.day + '「' + x.text + '」',
-    then: '【当时】', time: '- 时间：', scene: '- 场景：', quote: '- 我读到的原文：', src: (s) => '（' + s + '）', text: '- 我写下的话：',
+    then: '【当时】', time: '- 时间：', scene: '- 场景：', quote: '- 我读到的原文：', src: (s) => '（' + s + '）', text: '- 我写下的话：', told: (at, wrote) => at + '（' + wrote + ' 记下的）',
     refs: '- 是从这几件事想到的：', sep: '；', feelSep: '、', feeling: '- 当时的感觉：', thought: '- 当时的想法：', unfinished: '- 还没完的：',
     mood: '- 记录里的情绪：', legacy: '- （这条只留下感想，当时的原文没记）',
     asOfHead: (d) => '【那时（截至 ' + d + '）】', asOfNote: (d) => '- 这是截至 ' + d + ' 的样子；那之后写下的后记和选择不在这里',
@@ -1755,11 +1755,11 @@ const TEXT = {
     shelved: (prev) => (prev === 'done' ? '想通过一次，后来又决定先放下' : '先放下了，还没想通'),
     reopen: (prev) => (prev === 'done' ? '想通过一次，后来又决定接着想' : '放下过，后来又决定接着想'),
     unfinishedState: (u, p, d, note) => '- 当时没弄完的「' + u + '」：' + p + '（' + d + '）' + (note ? '，写了一句「' + note + '」' : ''),
-    end: '以上是那天留下的全部；没留下的，我不记得。'
+    end: '以上是这条写下的全部；没写下的，我不记得。'
   },
   en: {
     missing: (id) => '(' + id + ', can no longer be found)', sealedRef: '(something you sealed)', ref: (x) => x.day + ' "' + x.text + '"',
-    then: '[Then]', time: '- When: ', scene: '- Scene: ', quote: '- What I read: ', src: (s) => ' (' + s + ')', text: '- What I wrote: ',
+    then: '[Then]', time: '- When: ', scene: '- Scene: ', quote: '- What I read: ', src: (s) => ' (' + s + ')', text: '- What I wrote: ', told: (at, wrote) => at + ' (written down ' + wrote + ')',
     refs: '- What made me think of it: ', sep: '; ', feelSep: ', ', feeling: '- How I felt then: ', thought: '- What I thought then: ', unfinished: '- Left unfinished: ',
     mood: '- Mood on record: ', legacy: '- (Only the reflection was kept; the original text was not recorded)',
     asOfHead: (d) => '[As of ' + d + ']', asOfNote: (d) => '- This is how it looked as of ' + d + '; later notes and choices are not shown',
@@ -1778,7 +1778,7 @@ const TEXT = {
     shelved: (prev) => (prev === 'done' ? 'resolved once, then set aside again' : 'set aside, not resolved yet'),
     reopen: (prev) => (prev === 'done' ? 'resolved once, then picked up again' : 'set aside once, then picked up again'),
     unfinishedState: (u, p, d, note) => '- The unfinished "' + u + '": ' + p + ' (' + d + ')' + (note ? ', with a note: "' + note + '"' : ''),
-    end: 'That is everything left from that day; what was not written down, I do not remember.'
+    end: 'That is everything in this entry; what was not written down, I do not remember.'
   }
 }
 const textOf = (lang) => TEXT[lang === 'en' ? 'en' : 'zh']
@@ -1822,10 +1822,12 @@ export function renderTwoPart(entry, { now = new Date(), lang = 'zh', excerpt, i
   const hh = Number.isNaN(when.getTime()) ? '' : when.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
   const lines = []
   lines.push(L.then)
-  lines.push(L.time + (entry.day || '') + (hh ? ' ' + hh : ''))
+  // 补记的旧事，先说事情是哪天的，不然会当成记下那天刚发生的
+  const wrote = (entry.day || '') + (hh ? ' ' + hh : ''), happened = happenedOn(entry)
+  lines.push(L.time + (happened ? L.told(happened, wrote) : wrote))
   if (t.scene) lines.push(L.scene + t.scene)
   if (t.quote && t.quote.text) lines.push(sourceLine(L.quote, t.quote.text) + (t.quote.source ? L.src(t.quote.source) : ''))
-  lines.push(sourceLine(L.text, t.text))
+  lines.push(sourceLine(saidByThem(entry) ? '- ' + theirWords(true, lang) : L.text, t.text))
   if (Array.isArray(entry.refsInfo) && entry.refsInfo.length) lines.push(L.refs + entry.refsInfo.map(p => excerpt && p.missing ? (lang === 'en' ? '(unavailable)' : '（找不到了）') : ref(p)).join(L.sep))
   if ((t.feeling || []).length) lines.push(L.feeling + t.feeling.join(L.feelSep))
   if (t.thought) lines.push(L.thought + t.thought)

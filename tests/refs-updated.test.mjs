@@ -1,5 +1,6 @@
 // 依据后来有更新：一条回想写下之后，它引用的那件又添了后记，读的时候要看得出来。
 // 只报事实，不改正文；看不见的、那天之后的，一点痕迹都不留。数据全是虚构的。
+process.env.TZ = 'UTC' // 搜索按本机时间说日子，这里的期望值都写在世界时
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

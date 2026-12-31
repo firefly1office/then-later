@@ -241,7 +241,7 @@ const blockOn = (dataDir, day, options = {}) => waking.buildWakingBlock(dataDir,
 const openLines = (block) => block.split('\n').filter((l) => l.includes('没弄完'))
 
 test('没弄完的不到三件：两件都给，后面写着哪天写的', (t) => {
-  assert.equal(blockOn(backlog(t, 2), 1), ['【醒来】今天是 2026-12-01。', '昨天你没有留下自己的记录。', '- 你还没弄完：尾巴1（2026-11-01 写的）', '- 你还没弄完：尾巴2（2026-11-02 写的）', '（这些是记录，不是别人告诉你的。要不要接着想，你自己定。）'].join('\n'))
+  assert.equal(blockOn(backlog(t, 2), 1), ['【醒来】今天是 2026-12-01。', '昨天没有要摆在这里的。', '- 你还没弄完：尾巴1（2026-11-01 写的）', '- 你还没弄完：尾巴2（2026-11-02 写的）', '（这些是记录，不是别人告诉你的。要不要接着想，你自己定。）'].join('\n'))
   assert.deepEqual(openLines(blockOn(backlog(t, 1), 1)), ['- 你还没弄完：尾巴1（2026-11-01 写的）'])
   assert.deepEqual(openLines(blockOn(backlog(t, 0), 1)), [])
 })

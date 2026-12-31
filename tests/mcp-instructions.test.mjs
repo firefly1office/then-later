@@ -12,7 +12,9 @@ test('initialize 返回 instructions，且包含前提纠正规则', () => {
   assert.ok(typeof text === 'string' && text.length > 50)
   assert.ok(text.includes('do not make anything up'))
   assert.ok(text.includes('premise'))
-  assert.ok(text.includes('没有记录'))
+  // 查空不等于库里没有：说「这次没找到」，别断言「没有」
+  assert.ok(text.includes('没找到这样的记录'))
+  assert.ok(!text.includes('没有记录') && !text.includes('there is no record'))
 })
 
 test('instructions 的条数对得上，第 4 条说的是对方（用户），不是她', () => {

@@ -137,9 +137,9 @@ test('隔天延续：用虚拟时钟模拟两天，不靠真等', (t) => {
   const day11again = waking.buildWakingBlock(dataDir, 'private_test', { now: new Date('2026-11-11T21:00:00+08:00') })
   assert.equal(day11again, '')
 
-  // 11 月 12 日：昨天(11 号)没记录，如实说没有
+  // 11 月 12 日：昨天(11 号)没有要摆的，也不断言「没留下」
   const day12 = waking.buildWakingBlock(dataDir, 'private_test', { now: new Date('2026-11-12T09:00:00+08:00') })
-  assert.match(day12, /昨天你没有留下自己的记录/)
+  assert.match(day12, /昨天没有要摆在这里的/)
 })
 
 test('提示词护栏：重复内容不写、控制字符清理', (t) => {

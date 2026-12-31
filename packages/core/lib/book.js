@@ -6,7 +6,7 @@ import { wantsFullView } from './visibility.js'
 import { withConsistentRead } from './consistent-read.js'
 import * as chapterEvents from './chapter-events.js'
 import { parseAsOf, dayOf, localDay } from './as-of.js'
-import { joinLines, oneLine, splitLines } from './stored-lines.js'
+import { joinLines, oneLine, saidByThem, splitLines, theirWords } from './stored-lines.js'
 
 const laterDay = (l) => l.day || localDay(l.at)
 const names = (list, L) => list.map(L.name).join(L.feelSep)
@@ -57,13 +57,13 @@ const quoted = (text) => splitLines(text).map((line, i) => line ? '> ' + (i ? PA
 // 尖括号不怕缩进：「好<h3>2026-12-01</h3>」照样渲染成标题。像标签的，在 < 前面加反斜杠；前面已经有单数个反斜杠的，本来就不算标签
 const noTags = (markdown) => markdown.replace(/(?<!\\)((?:\\\\)*)<(?=[A-Za-z/!?])/g, '$1\\<')
 
-function entry(r, L) {
+function entry(r, L, lang) {
   const t = r.then
   const ptr = (x) => x.missing ? L.missing(x.id) : x.sealed ? L.sealedRef : L.ref(x)
   const out = ['### ' + (r.day || L.noDay) + (r.kind && r.kind !== '其它' ? ' · ' + r.kind : '') + (r.weight === 'important' ? L.important : ''), '']
   if (t.scene) out.push((PLAIN_START.test(t.scene) ? '' : PAD) + '*' + t.scene + '*', '')
   if (t.quote && t.quote.text) out.push(...quoted(t.quote.text + (t.quote.source ? L.src(t.quote.source) : '')), '')
-  out.push(...body(t.text), '')
+  out.push(...body(theirWords(saidByThem(r), lang) + t.text), '')
   const meta = []
   if (Array.isArray(r.refsInfo) && r.refsInfo.length) meta.push(L.refs + r.refsInfo.map(ptr).join(L.sep))
   if ((t.feeling || []).length) meta.push(L.feeling + t.feeling.join(L.feelSep))
@@ -157,7 +157,7 @@ function renderBookOnce(dir, { asOf = null, includeSealed, reason, lang = 'zh', 
   for (const s of ordered) {
     lines.push('## ' + oneLine(s.heading), '', '*' + oneLine(s.sub) + '*', '')
     for (const r of s.items) {
-      lines.push(...entry(r, L))
+      lines.push(...entry(r, L, lang))
       const others = (r.chapters || []).slice(0, -1)
       if (others.length) lines.push(L.also + names(others.map((c) => c.name), L), '')
     }

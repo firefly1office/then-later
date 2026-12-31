@@ -36,6 +36,12 @@ export function jsonText(value, space) {
   return text === undefined ? text : text.replace(/[\u0085\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))
 }
 
+// 这句原话是谁说的。宿主把对话逐句存下来时，对方那句标着 speaker: 'user'。各处都问这里，别自己定说法：
+// 搜索说「对方说的」、卡片说「我写下的话」，对方辞了职，就成了她自己辞的。没标的不加字
+export const SAID = Object.freeze({ zh: '对方说的', en: 'The user said' })
+export const saidByThem = (row) => row?.then?.state?.speaker === 'user'
+export const theirWords = (isTheirs, lang) => !isTheirs ? '' : lang === 'en' ? SAID.en + ': ' : SAID.zh + '：'
+
 // 短的那几处（memory、醒来、回顾、自动递的）跟在原话后面的一句：约好的事后来取消了，不能只递出约好那半句。
 // thoughts 按写下的先后。从最近一笔往前摆，摆得下几笔摆几笔，没摆全就说清一共几次。没有后来的想法时是空的
 // 标了想象的不算后来：最近一笔是想象的，不能盖住前一笔「取消了」
