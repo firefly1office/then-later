@@ -1150,7 +1150,16 @@ export function importArchive(fromDir, memDir, opts = {}) {
         }
         if (original && (inside(entry, memDir) || inside(memDir, entry))) throw archiveArgument('--into', '--into and the current library must not overlap.（新目录与现库不能互相包含。）')
         const changed = () => version() !== before
-        try { return stageImport(fromDir, live, target, { ...opts, looked: live || !memDir ? '' : path.resolve(memDir) }, changed) } catch (error) {
+        // 只在最后核对到改名之间挡住写者。锁在现库旁，现库为空时也要拿。
+        const publish = stage => {
+          const install = () => {
+            requireNew(target)
+            if (changed()) throw new Error('Current library changed.（现库变了。）')
+            fs.renameSync(stage, target)
+          }
+          return original ? withOuterWriteLock(memDir, install) : install()
+        }
+        try { return stageImport(fromDir, live, target, { ...opts, looked: live || !memDir ? '' : path.resolve(memDir) }, publish) } catch (error) {
           if (!changed()) throw error
         }
       }
@@ -1166,7 +1175,7 @@ export function importArchive(fromDir, memDir, opts = {}) {
   }
 }
 
-function stageImport(fromDir, memDir, target, { force = false, allowRestoringWithdrawnOrSealed = false, into, dropNewer, lang, looked }, changed) {
+function stageImport(fromDir, memDir, target, { force = false, allowRestoringWithdrawnOrSealed = false, into, dropNewer, lang, looked }, publish) {
   // 回执里写给人看的话：给了 lang 只出那一种，没给就中英都写
   const say = (zh, en) => lang === 'en' ? en : lang === 'zh' ? zh : zh + ' ' + en
   const fresh = into !== undefined
@@ -1402,11 +1411,8 @@ function stageImport(fromDir, memDir, target, { force = false, allowRestoringWit
     }
     // 回归测试用：旧目录已挪走、新目录还没装上的这段窗口（审23-阻断4）。生产默认 null
     if (typeof internals.beforeRename === 'function') internals.beforeRename(target, stage)
-    if (fresh) {
-      requireNew(target)
-      if (changed()) throw new Error('Current library changed.（现库变了。）')
-    }
-    fs.renameSync(stage, target)
+    if (fresh) publish(stage)
+    else fs.renameSync(stage, target)
     installed = true
     fsyncDir(path.dirname(target))
     const receipt = {
