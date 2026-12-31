@@ -47,7 +47,7 @@ function distance(a, b) {
 
 export function unknownCommand(cmd, commands, lang) {
   const word = cmd.toLowerCase()
-  const common = new Map([['list', 'read'], ['search', 'recall'], ['edit', 'revise'], ['delete', 'seal']])
+  const common = new Map([['list', 'read'], ['edit', 'revise'], ['delete', 'seal']])
   const suggestion = common.get(word) ?? commands.map(name => ({ name, d: distance(word, name) }))
     .sort((a, b) => a.d - b.d)[0].name
   const explain = word === 'delete'

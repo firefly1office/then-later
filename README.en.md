@@ -56,6 +56,7 @@ node --test tests/autobiographical-demo.test.mjs
 
 | Question | What the library returns |
 | --- | --- |
+| What were the exact words? | Run `then-later search --query "What color was the folding umbrella?"` in the [CLI](docs/en/command-line.md) for the original wording, IDs and times. |
 | What did the character think at the time? | `then` preserves the original event, thoughts and feelings. |
 | How did that view change? | `later` keeps each dated revision with its source. |
 | What was known by a particular date? | `asOf` excludes notes written after the cutoff. |
@@ -137,7 +138,7 @@ console.log(entry.later.at(-1).thought)
 
 Here `dir` points directly to the memory directory. Each run adds a new example. To look back, pass `{ asOf }` as the third argument to `currentView`, where `asOf` is a timestamp with a time zone.
 
-To share a **new** store with the CLI or MCP, set `const dir = './data/plugin-data/biomimetic-memory'` before running the story. From the folder containing `story.mjs`, run `npx -y then-later read --data ./data` to see the entry. For MCP, pass the absolute path to `data` as `--data`. Changing `dir` leaves earlier entries in `story-data`. Use the same directory in the search examples below. Use `then-later --help --lang en` for help. List entries with `read`, search with `recall`, add a later thought with `revise` and hide an entry with `seal`. Running CLI `write` twice with the same text saves both entries. The second receipt has a new `id` and a `warning` naming the previous visible match.
+To share a **new** store with the CLI or MCP, set `const dir = './data/plugin-data/biomimetic-memory'` before running the story. From the folder containing `story.mjs`, run `npx -y then-later read --data ./data` to see the entry. For MCP, pass the absolute path to `data` as `--data`. Changing `dir` leaves earlier entries in `story-data`. Use the same directory in the search examples below. Use `then-later --help --lang en` for help. Use `recall` for what comes to mind in conversation and `search` to look up past events. List entries with `read`, add a later thought with `revise` and hide an entry with `seal`. Running CLI `write` twice with the same text saves both entries. The second receipt has a new `id` and a `warning` naming the previous visible match.
 
 If there are no memories there yet, CLI reads say so in `warning` and give the directory they looked in as `memoryDir`. Check it before writing.
 

@@ -139,6 +139,7 @@ export const CLI_FLAGS = Object.freeze({
   'memory-layers': ['layer', 'limit', 'as-of'],
   'recall-dual': ['port', 'model', 'query', 'embed-port', 'embed-model', 'embed-query-prefix', 'embed-text-prefix', 'layer', 'context', 'as-of'],
   'recall-local': ['port', 'model', 'query', 'review', 'context', 'limit', 'as-of'],
+  search: ['query', 'who', 'limit', 'max-chars', 'as-of'],
   detail: ['query', 'as-of', 'context'],
   recall: ['query', 'limit', 'mark', 'explain', 'mode', 'ranker', 'context', 'as-of', 'sealed'],
   read: ['from', 'to', 'limit', 'id', 'as-of', 'sealed'],

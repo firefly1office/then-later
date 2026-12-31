@@ -192,7 +192,7 @@ for (const command of MEMORY_COMMANDS) if (!CLI_FOUND.has(command)) CLI_FOUND.se
 const CLI_CATEGORY = {
   'cli:write': '业务写', 'cli:revise': '业务写', 'cli:unfinished': '业务写', 'cli:link': '业务写',
   'cli:seal': '管理', 'cli:unseal': '管理',
-  'cli:detail': '展示读取', 'cli:recall': '展示读取', 'cli:recall-dual': '展示读取', 'cli:recall-local': '展示读取', 'cli:memory-layers': '展示读取',
+  'cli:search': '展示读取', 'cli:detail': '展示读取', 'cli:recall': '展示读取', 'cli:recall-dual': '展示读取', 'cli:recall-local': '展示读取', 'cli:memory-layers': '展示读取',
   'cli:read': '展示读取', 'cli:changed': '展示读取', 'cli:recap': '展示读取', 'cli:book': '展示读取', 'cli:waking': '展示读取', 'cli:memory': '展示读取',
   'cli:export': '原始运维', 'cli:import': '原始运维', 'cli:purge': '原始运维', 'cli:doctor': '原始运维',
   'cli:chapter open': '业务写', 'cli:chapter rename': '业务写', 'cli:chapter close': '业务写', 'cli:chapter list': '展示读取',
@@ -517,6 +517,7 @@ for (const key of new Set([...entries.values()].map((entry) => entry.probe).filt
 const CLI = path.join(core, 'bin', 'memory-cli.mjs')
 function cliArgs(command, w, degenerate, port) {
   const base = [...command.split(' '), '--data', w.data]
+  if (command === 'search') return [...base, '--query', degenerate ? SEARCH_MISS : MARK.body]
   if (command === 'detail') return [...base, '--query', degenerate ? '呢' : MARK.body + ' 是什么']
   if (command === 'recall') return [...base, '--query', degenerate ? '' : MARK.body, '--limit', degenerate ? '0' : '10']
   if (command === 'read') return [...base, '--limit', degenerate ? '0' : '50']
@@ -539,7 +540,7 @@ async function runCli(command, w, degenerate, port = 1) {
 for (const key of new Set([...entries.values()].map((entry) => entry.probe).filter((probeKey) => probeKey.startsWith('cli:')))) {
   const command = key.slice(4)
   probe(key, async (w, degenerate) => ['recall-local', 'recall-dual'].includes(command) ? withFakeModel((port) => runCli(command, w, degenerate, port)) : runCli(command, w, degenerate),
-    command === 'chapter list' ? { count: chapterCount } : {})
+    command === 'chapter list' ? { count: chapterCount } : command === 'search' ? SEARCH_GATE : {})
 }
 
 const neededProbes = new Set([...entries.values()].filter((entry) => entry.category === '展示读取').map((entry) => entry.probe))

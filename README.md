@@ -58,6 +58,7 @@ node --test tests/autobiographical-demo.test.mjs
 
 | 你想知道 | 从哪里读 |
 | --- | --- |
+| 当时的原话是什么？ | [命令行](docs/command-line-zh.md)用 `then-later search --query "那把折伞是什么颜色？"` 查原文、编号和时间。 |
 | 当初为什么这么想？ | `then` 保留最初的经历、想法和感受。 |
 | 后来改过几次主意？ | `later` 按时间追加后记，可以分别查到原文。 |
 | 到那天为止，已经知道什么？ | `asOf` 只读截止当时写下的内容，之后的后记不会提前出现。 |
@@ -139,7 +140,7 @@ console.log(entry.later.at(-1).thought)
 
 这里的 `dir` 直接指向记忆目录，每次运行都会新增一条示例。要按时间回看，给 `currentView` 传入第三个参数 `{ asOf }`，其中 `asOf` 是带时区的时间字符串。
 
-要和命令行共用新库，把 `dir` 设成 `./data/plugin-data/biomimetic-memory`，再用 `then-later read --data ./data`。用 `then-later --help --lang zh` 看中文帮助。`read` 列出经历，`recall` 查找，`revise` 追加后记，`seal` 隐藏经历。读的地方还没有记忆时，回执会带 `warning`，并在 `memoryDir` 写明找的是哪个目录，先核对再写。
+要和命令行共用新库，把 `dir` 设成 `./data/plugin-data/biomimetic-memory`，再用 `then-later read --data ./data`。用 `then-later --help --lang zh` 看中文帮助。顺口想起用 `recall`，明确要查以前的事用 `search`。`read` 列出经历，`revise` 追加后记，`seal` 隐藏经历。读的地方还没有记忆时，回执会带 `warning`，并在 `memoryDir` 写明找的是哪个目录，先核对再写。
 
 命令行 `write` 连写两次相同正文，会保留两条。第二次回执的 `id` 是新编号，`warning` 会指出上一条可见记录的编号。
 

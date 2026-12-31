@@ -4,34 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { safeRemove, tmpDir } from './_safety.mjs'
 import { CLI_FLAGS } from '../packages/core/lib/entry-input.js'
-import { main } from '../packages/core/bin/cli.mjs'
-
-// 单进程跑入口，逐次加载读取 argv 的脚本。每次都整段解析 stdout。
-let sequence = 0
-async function invoke(args, status = 0, unified = false) {
-  const saved = { argv: process.argv, exit: process.exit, exitCode: process.exitCode }
-  const stdout = process.stdout.write, stderr = process.stderr.write
-  let output = '', errors = ''
-  const stop = new Error('exit')
-  try {
-    process.argv = [...saved.argv.slice(0, 2), ...args]
-    process.exitCode = 0
-    process.exit = code => { process.exitCode = code; throw stop }
-    // Node 20 的测试进程用同一个 stdout 回传二进制的结果，那些照原样放过去，只截命令写的字
-    process.stdout.write = (s, ...rest) => { if (typeof s !== 'string') return stdout.call(process.stdout, s, ...rest); output += s; return true }
-    process.stderr.write = s => { errors += s; return true }
-    try {
-      if (unified) await main(args)
-      else await import('../packages/core/bin/memory-cli.mjs?run=' + ++sequence)
-    } catch (e) { if (e !== stop) throw e }
-    assert.equal(process.exitCode, status, errors || output)
-    return unified && !args.includes('--json') ? output + errors : JSON.parse(output)
-  } finally {
-    Object.assign(process, saved)
-    process.stdout.write = stdout
-    process.stderr.write = stderr
-  }
-}
+import { invoke } from './_cli.mjs'
 
 function store(t) {
   const dir = tmpDir('tl cli-')
@@ -44,8 +17,8 @@ function store(t) {
 
 test('read paths distinguish a new store, a wrong level and a query miss', async t => {
   const { data, mem, run } = store(t)
-  for (const cmd of ['read', 'recall', 'changed', 'detail', 'memory', 'recap', 'memory-layers']) {
-    const r = await run(cmd === 'detail' ? [cmd, '--query', 'color?'] : [cmd])
+  for (const cmd of ['read', 'recall', 'search', 'changed', 'detail', 'memory', 'recap', 'memory-layers']) {
+    const r = await run(['detail', 'search'].includes(cmd) ? [cmd, '--query', 'color?'] : [cmd])
     assert.equal(r.memoryDir, mem)
     assert.match(r.warning, /no memor/i)
   }
@@ -141,12 +114,12 @@ test('help and parser errors use one language, with explicit language taking pri
 })
 
 test('unknown commands point to a single valid command without executing it', async () => {
-  for (const [cmd, suggestion] of Object.entries({ list: 'read', search: 'recall', edit: 'revise', delete: 'seal', raed: 'read', recal: 'recall', doctro: 'doctor' })) {
+  for (const [cmd, suggestion] of Object.entries({ list: 'read', serach: 'search', edit: 'revise', delete: 'seal', raed: 'read', recal: 'recall', doctro: 'doctor' })) {
     const error = await invoke([cmd, '--lang=en'], 2, true)
     assert.doesNotMatch(error, /\p{Script=Han}/u)
     assert.ok(error.includes('then-later ' + suggestion), error)
   }
-  assert.match(await invoke(['search', '--lang', 'zh'], 2, true), /不认识.*recall/)
+  assert.match(await invoke(['seach', '--lang', 'zh'], 2, true), /不认识.*search/)
 })
 
 test('bad inputs name the option and expected value, without WRITE_FAILED', async t => {

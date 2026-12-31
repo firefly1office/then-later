@@ -14,6 +14,10 @@
 - 在四份虚构题库上试过（220 道有答案、80 道没答案，另有 800 句闲话；multilingual-e5-small，加前缀）：自动想起从 38% 到 64%，给出来的有 82% 是对的（原来 76%），没答案却给的还是 10 道，闲话里误给 10 句（原来 0）。这些题以前用过，最后一处改法也是看着它们定的，不算全新的考试。不接向量、只留线索，到 43%。
 - 接了向量的，升级后要多算 200 句固定的闲话，只算一次：`memory_search` 在后台补；自己调 `refreshVectors` 的，头一回要多等这一阵，不占 `max`。接同一个目录的旧程序要先关掉，不然两边会来回重算。默认的检索档位、没写线索的库，结果跟以前一样。
 
+### Added — 命令行查以前的对话
+
+- `then-later search --query "那把折伞是什么颜色？"` 按字面查原文、编号和时间，默认可见范围与 `memory_search` 相同（实验）。顺口想起仍用 `recall`。
+
 ### 学习实验包和稿本（改在仓库里，包还没发）
 
 - 学习包的示例按组排序，同组后来的改期和取消也会一起显示。
@@ -42,7 +46,6 @@ English: this release mostly fixes places where each part looked right on its ow
 - 宿主调 `surface` 时，`ranker` 只收 `literal`、`hybrid`、`related`。填错，或者在别的档开 `unsure`，会报错。
 - 写前查重分会话了：`chatKey` 不同的，同一句话也不拦。
 - `exportMemory` 的 `personId` 不传、传 `null` 或空串，仍是导出全部。没取到编号时别调它。`recall`、`readTimeline`、`searchMemory` 传 `null` 或空串会报错，不传还是看全部。
-
 ### Added — 聊天时，多想起一点
 
 - **话没说得一模一样，也能想起。** 宿主调 `surface`、`recall` 或用 MCP 的 `memory_recall`，可以选 `ranker: 'related'`；命令行是 `recall --ranker related`。按主动搜索的顺序找，头一件不够像就不递。标了「重要」也不例外。不选还是照旧。

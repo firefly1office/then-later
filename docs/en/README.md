@@ -21,6 +21,7 @@ the Chinese version is authoritative.
 
 ## Recall
 
+- [Look up past conversations in the CLI](command-line.md)
 - [Layered recall and dual-channel recall](layered-recall.md): what she thought then, and what she thought later
 - [After a match, see what it rests on](search-evidence.md): return the cited passages along with a match, and work out which answer holds now (experimental)
 - [Recall traces, excerpts and unconfirmed candidates](recall-views.md): inspect a recall and fit evidence into a context

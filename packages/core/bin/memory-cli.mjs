@@ -10,6 +10,9 @@ import path from 'node:path'
 import { withWriteLock } from '../lib/file-lock.js'
 import * as exp from '../lib/self-experience.js'
 import { explainRecall } from '../lib/recall-explain.js'
+import { searchMemory } from '../lib/memory-search.js'
+import { SEARCH_MAX_CHARS, searchAllows, searchTimeFormat } from '../lib/search-entry.js'
+import { allNamed } from '../lib/with-person.js'
 import { recallDetail } from '../lib/detail-recall.js'
 import { recallLocal } from '../lib/local-recall.js'
 import { layers, readLayers } from '../lib/memory-layers.js'
@@ -137,8 +140,19 @@ function checkedOptions(argv, command) {
   try { flags = parseCliArgs(argv, command) } catch (e) { throw inputError(e.message) }
   const invalid = (flag, zh, en) => { throw inputError('--' + flag + ' ' + say(zh, en)) }
   if (flags.has('as-of')) {
+    if (command === 'search' && !searchTimeFormat(flags.get('as-of'))) invalid('as-of', '要填 YYYY-MM-DD 或带时区的完整时间。', 'requires YYYY-MM-DD or a timestamp with a time zone.')
     try { parseAsOf(flags.get('as-of')) } catch {
       invalid('as-of', '要填有效日期 YYYY-MM-DD 或 ISO 时间。', 'must be a valid date (YYYY-MM-DD) or ISO timestamp.')
+    }
+  }
+  if (command === 'search') {
+    const query = flags.get('query')
+    if (!query?.trim() || [...query].length > 500) invalid('query', '要填 1 到 500 字的问题。', 'requires a question of 1 to 500 characters.')
+    for (const [key, min, max] of [['limit', 1, 20], ['max-chars', SEARCH_MAX_CHARS.min, SEARCH_MAX_CHARS.max]]) {
+      const value = flags.get(key)
+      if (value !== undefined && (!/^\d+$/.test(value) || Number(value) < min || Number(value) > max)) {
+        invalid(key, '要是 ' + min + ' 到 ' + max + ' 之间的整数。', 'must be an integer from ' + min + ' to ' + max + '.')
+      }
     }
   }
   if (command === 'read') {
@@ -230,7 +244,7 @@ function out(obj, asIs = false) {
 }
 
 function readsMemory() {
-  return ['read', 'recall', 'recall-dual', 'recall-local', 'detail', 'memory-layers',
+  return ['read', 'search', 'recall', 'recall-dual', 'recall-local', 'detail', 'memory-layers',
     'changed', 'memory', 'recap', 'book', 'waking'].includes(cmd) || SUB === 'list' || SUB === 'get' || SUB === 'history'
 }
 
@@ -426,6 +440,7 @@ function doDoctor() {
 // 帮助：每个命令一行。这一行里写到的开关要和 lib/entry-input.js 的 CLI_FLAGS 对得上
 function usage() {
   return [
+    'search --query "..." [--who a,b] [--limit 1-20] [--max-chars 2000-64000] [--as-of YYYY-MM-DD]   ' + say('查以前的对话，给原文和时间。多人须都在场（实验）', 'Look up original wording and times. All named people must be present (experimental).'),
     `memory-layers [--layer all|${layers.join('|')}] [--limit 8] [--as-of YYYY-MM-DD]`,
     `recall-dual --port PORT [--model NAME] --query "..." [--embed-port PORT --embed-model NAME --embed-query-prefix "query: " --embed-text-prefix "passage: "] [--layer all|${layers.join('|')}] [--context "..."] [--as-of YYYY-MM-DD]`,
     'recall-local --port PORT [--model NAME] --query "..." [--review grounded|contrast|premise|event] [--context "..."] [--limit 3] [--as-of YYYY-MM-DD]' + say('   实验功能：用本机模型找相关原文', '   experiment: use a local model to find related source material'),
@@ -453,7 +468,7 @@ function usage() {
     'prompt get | set --text ... [--reason ..] | history [--limit 10] | revert --version ...',
     'settings get | set --json {...} [--reason ..]',
     '',
-    say('--limit 是非负整数，0 表示一条都不要。imagined list 只收 1 到 ' + imagined.LIMITS.listMax, '--limit takes a non-negative integer. Zero returns nothing. For imagined list, use 1 to ' + imagined.LIMITS.listMax)
+    say('除 search 外，--limit 是非负整数，0 表示一条都不要。imagined list 只收 1 到 ' + imagined.LIMITS.listMax, 'Except for search, --limit takes a non-negative integer. Zero returns nothing. For imagined list, use 1 to ' + imagined.LIMITS.listMax)
   ]
 }
 
@@ -531,6 +546,15 @@ else try {
       limit: limitArg('limit', 3), asOf: arg('as-of') || null
     })
     out({ ok: true, ...result })
+  } else if (cmd === 'search') {
+    const personId = arg('who')?.split(/[、，,；;]/)
+    if (personId && !allNamed(personId)) throw inputError(say('--who 人名不能为空，多个用逗号隔开。', '--who requires nonblank names separated by commas.'))
+    const found = searchMemory(MEM_DIR, arg('query'), {
+      allows: searchAllows(false), personId, asOf: arg('as-of'), lang: LANG,
+      limit: Number(arg('limit', 10)), maxChars: Number(arg('max-chars', SEARCH_MAX_CHARS.default[LANG]))
+    })
+    if (found.status === 'partial') found.note = say('字数不够，部分原文没放下。可调大 --max-chars，最多 64000。', 'Some text did not fit. Try a larger --max-chars, up to 64000.')
+    out({ ok: true, ...found })
   } else if (cmd === 'detail') {
     out(recallDetail(MEM_DIR, arg('query'), { asOf: arg('as-of') || null, context: arg('context') }))
   } else if (cmd === 'recall') {
@@ -780,6 +804,10 @@ else try {
 } catch (e) {
   const failure = writeFailure(e, readsMemory() ? 'READ_FAILED' : 'WRITE_FAILED')
   // 文件系统错误经公共回执隐藏了细节。本地命令仍需给出库生成的恢复指引。
+  if (e.code === 'SEARCH_BACKEND_UNSUPPORTED') failure.error = say('这个目录的 memory.sqlite 无法用于查询。', 'Search cannot use the memory.sqlite file in this directory.')
+  if (e.code === 'SEARCH_STORE_UNREADABLE' && e.missing) failure.error = say(
+    'JSONL 原件比 SQLite 少 ' + e.missing + ' 条记录或事件。请备份整个目录，找齐原件。',
+    'JSONL is missing ' + e.missing + ' record(s) or event(s) present in SQLite. Back up the directory and recover the originals.')
   const hint = e.archiveStatus || e.lockHint
   if (hint && !failure.error.includes(hint)) failure.error += ' ' + hint.trim()
   if (e.code === 'IMPORT_WOULD_LOSE') Object.assign(failure, { count: e.count, newest: e.newest })

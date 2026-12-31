@@ -27,21 +27,23 @@ const VERSION = (() => { try { return JSON.parse(fs.readFileSync(path.join(HERE,
 
 /** 记忆 CLI 的命令（doctor 除外：它在这里叫 selftest）。和 bin/memory-cli.mjs 的分支对齐，测试会核对。 */
 export const MEMORY_COMMANDS = Object.freeze([
-  'write', 'detail', 'recall', 'recall-dual', 'recall-local', 'memory-layers', 'read', 'changed', 'revise', 'unfinished', 'seal', 'unseal', 'recap', 'link',
+  'write', 'detail', 'recall', 'search', 'recall-dual', 'recall-local', 'memory-layers', 'read', 'changed', 'revise', 'unfinished', 'seal', 'unseal', 'recap', 'link',
   'chapter', 'book', 'unsaid', 'imagined', 'waking', 'memory', 'prompt', 'settings', 'export', 'import', 'purge'
 ])
 
 const HELP = `then-later ${VERSION}：给 AI 角色用的自传体记忆（then / later，只追加）
 
 用法：then-later <子命令> [参数]
+顺口想起用 recall，明确要查以前的事用 search。
 
 记忆（原样交给记忆 CLI，输出 JSON；--data <数据根> 是下面有 plugin-data/ 的那一层，
 不给就看 THEN_LATER_DATA_DIR 或旧名 WHALE_DATA_DIR，指向不同目录时报错，都没设用 ./data）：
-  write  detail  recall  recall-dual  recall-local  memory-layers  read  changed  revise
+  write  detail  recall  search  recall-dual  recall-local  memory-layers  read  changed  revise
   unfinished  seal  unseal  recap  link
   chapter  book  unsaid  imagined  waking  memory  prompt  settings  export  import  purge
   例：then-later write --data ./data --text "读完灯塔那一章"
       then-later recall --data ./data --query 灯塔
+      then-later search --query "那把折伞是什么颜色？"
   then-later cli --help 看每个命令的参数；不认识的开关会报错，不会悄悄忽略。
 
 体检与运维：
@@ -67,6 +69,7 @@ const HELP = `then-later ${VERSION}：给 AI 角色用的自传体记忆（then 
 const HELP_EN = `then-later ${VERSION} — Append-only autobiographical memory for AI characters
 
 Usage: then-later <command> [options]
+Use recall for what comes to mind in conversation and search to look up past events.
 
 Memory commands (JSON):
   ${MEMORY_COMMANDS.join(' ')}
@@ -74,6 +77,7 @@ Memory commands (JSON):
   Defaults to THEN_LATER_DATA_DIR or WHALE_DATA_DIR, then ./data. Conflicting paths cause an error. Unknown options are rejected.
   then-later write --data ./data --text "I finished the lighthouse chapter"
   then-later recall --data ./data --query lighthouse
+  then-later search --query "What color was the folding umbrella?"
   then-later cli --help lists all memory options.
 
 Checks and maintenance:
