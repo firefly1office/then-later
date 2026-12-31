@@ -5,6 +5,7 @@ import os from 'node:os'
 import { join } from 'node:path'
 import { tmpDir, safeRemove } from './_safety.mjs'
 import { addExperience, loadAll, setSealed } from '../packages/core/lib/self-experience.js'
+import { main } from '../packages/core/lib/ops/restore-check.js'
 import { withWriteLock } from '../packages/core/lib/file-lock.js'
 import { eraseExperience } from '../packages/core/lib/erase.js'
 import { exportArchive, verifyArchive, importArchive, internals, importJournalPath, recoverImport } from '../packages/core/lib/archive.js'
@@ -99,4 +100,31 @@ for (const busy of [true, false]) test(busy ? '日志被占用时保留两份旧
   }
   assert.equal(recoverImport(mem).action, busy ? 'restored-backup' : 'restored-backup-fallback')
   assert.equal(loadAll(mem)[0].id, id)
+})
+
+for (const full of [true, false]) test(full ? '仅另存演练盘满也以 2 退出' : '两次演练通过仍给另存命令并以 0 退出', t => {
+  const { root, pack } = setup(t)
+  const from = pack()
+  const { copyFileSync } = fs
+  if (full) t.mock.method(fs, 'copyFileSync', (src, dst, ...args) => {
+    if (dst.includes('into.import-stage-')) throw Object.assign(Error('full'), { code: 'ENOSPC' })
+    return copyFileSync(src, dst, ...args)
+  })
+  let report
+  t.mock.method(console, 'log', s => { report = JSON.parse(s) })
+  const previous = process.exitCode
+  try {
+    const code = main(['--data', root, '--from', from, '--lang', 'zh'])
+    assert.equal(report.ok, !full)
+    assert.equal(code, full ? 2 : 0)
+    assert.equal(process.exitCode, code)
+    if (full) {
+      assert.match(report.verdict, /另存/)
+      assert.match(report.notes.join(), /ENOSPC/)
+      assert.doesNotMatch(report.notes.join(), /--into/)
+    } else {
+      assert.equal(report.verdict, '可恢复，且与原数据一致')
+      assert.match(report.notes.join(), /--into/)
+    }
+  } finally { process.exitCode = previous }
 })

@@ -77,6 +77,7 @@ const NAMES = {
   出处核实: 'Old-format references',
   出处都在: 'References',
   与原数据一致: 'Comparison with the original data',
+  另存未通过: 'Restore to a new folder failed',
   临时目录清理: 'Temporary copy cleanup'
 }
 
@@ -307,8 +308,10 @@ function drill({ from, data, lang }) {
     // 坏了几处，不等于整份没用：真的导进去过一遍，才说这一句
     const blocked = (data || edited || torn.length || damaged.length)
       ? checkInto(from, origMem || null, tmp, Boolean(edited), say) : ''
-    if (blocked) report.notes = [blocked]
-    else intoReady = true
+    if (blocked) {
+      report.notes = [blocked]
+      check('另存未通过', false, blocked, { fatal: false })
+    } else intoReady = true
     for (const c of report.checks) if (!blocked && c.name === '文件内容') c.detail += say(' 这一份照样能导入，别整份扔了。 This package can still be imported; do not throw it away.', ' This package can still be imported; do not throw it away.')
     // 撤回过的：墓碑里的 id，加上导入按墓碑确认后剔掉的经历的当前 id（只靠旧 id 撤回的，墓碑里没有当前 id）
     const withdrawn = withdrawnIds(tombstones.readAll(restored).rows)
