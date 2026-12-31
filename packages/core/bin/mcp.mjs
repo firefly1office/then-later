@@ -48,6 +48,7 @@ import { clipText } from '../lib/text-boundary.js'
 import { jsonText, oneLine } from '../lib/stored-lines.js'
 import { BASIS_LIMITS } from '../lib/direct-basis.js'
 import { refsUpdatedOf } from '../lib/refs-updated.js'
+import { readByIdDetails } from '../lib/read-by-id.js'
 import { parseTime } from '../lib/instant.js'
 import { searchError, searchMemory } from '../lib/memory-search.js'
 import { createMeaningSearch } from '../lib/search-by-meaning.js'
@@ -386,7 +387,7 @@ export function buildTools(cfg) {
     {
       name: 'memory_read', title: say('翻经历', 'Browse experiences'), annotations: READ,
       description: 'Browse your own experiences in time order: what was written then, later thoughts, unfinished things and their state. For the full quote when quote.truncated is true, read by id. When you meet someone again, pass who to see your last times with them. Sealed ones are not returned, not even by id (sealing is judged by the current state, also when looking back with asOf).（按时间翻自己的经历：当时写下的、后来的想法、没弄完的事和它的状态。引文截短时标 quote.truncated，用 id 看全文。又碰见一个人，带上 who 就翻出跟对方的上几回。封存着的不给，用 id 点名也不给（按现在的封存状态算，翻回那天也一样）。）',
-      inputSchema: S({ id: str(say('可选：只看这一条', 'Optional: only this one')),
+      inputSchema: S({ id: str(say('可选，只看这一条。laterDetails 逐笔列出后来的想法、理由和感受', 'Optional: read just this entry. laterDetails lists each later thought with its reason and feelings')),
         who: strs(say('可选：只看这个人在场的，名字跟写下时一样；写几个就要他们都在场。在场的不一定是说话的人', 'Optional: only your times with this person, spelled as when written; with several names, all of them were there. Being there does not mean they are the one speaking')), from: str(say('起始日 YYYY-MM-DD，含当天', 'Start day YYYY-MM-DD, inclusive')), to: str(say('截止日 YYYY-MM-DD，含当天', 'End day YYYY-MM-DD, inclusive')), limit: atMost(say('看几条，默认 8，超过 50 按 50 算', 'How many, default 8. Anything over 50 counts as 50')), asOf: ASOF }),
       run: (a) => {
         const asOf = a.asOf || null
@@ -404,7 +405,7 @@ export function buildTools(cfg) {
             later: (r.later || []).map((x) => x.thought),
             laterDays: (r.later || []).map(x => x.day || localDay(x.at) || null), refs: r.then.refs || [],
             ...(refsUpdatedOf(r).length ? { refsUpdated: refsUpdatedOf(r) } : {}),
-            ...(r.sealed ? { sealed: r.sealed } : {}), ...(only ? { view: exp.renderTwoPart(r, { lang: cfg.lang }) } : {})
+            ...(r.sealed ? { sealed: r.sealed } : {}), ...(only ? readByIdDetails(r, { lang: cfg.lang }) : {})
           }))
         }
         if (sealedHidden) res.sealedHidden = sealedHidden

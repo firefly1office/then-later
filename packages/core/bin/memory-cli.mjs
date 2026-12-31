@@ -41,6 +41,7 @@ import { changedSince } from '../lib/changed.js'
 import { inputError, writeFailure } from '../lib/write-receipt.js'
 import { jsonText } from '../lib/stored-lines.js'
 import { refsUpdatedOf } from '../lib/refs-updated.js'
+import { readByIdDetails } from '../lib/read-by-id.js'
 import { BLANK_DATA, parseCliArgs, CLI_FLAGS, positionalArgs } from '../lib/entry-input.js'
 import { memoryState, envDataDir, envName, importDataRoot, otherHomeWithMemories, readEnv, resolveLang } from '../lib/env.js'
 
@@ -424,7 +425,7 @@ function usage() {
     say('全局：--data <数据根目录>（下面有 plugin-data/；不给就用 THEN_LATER_DATA_DIR，再不给用 ./data）；--lang zh|en 选中文或英文；--help 打印这一页', 'Global: --data <data-root>   data root that contains plugin-data/; if omitted, THEN_LATER_DATA_DIR, then ./data; --lang zh|en; --help prints this page'),
     say('write --text "..." [--scene .. --feeling a,b --thought .. --unfinished .. --remind-on YYYY-MM-DD --remind-when a,b --quote .. --source .. --weight important|normal|minor --kind 读书 --refs id1,id2]   ', 'write --text "..." [--scene .. --feeling a,b --thought .. --unfinished .. --remind-on YYYY-MM-DD --remind-when a,b --quote .. --source .. --weight important|normal|minor --kind reading --refs id1,id2]   ') + say('--refs：这条是从哪几件事想到的，必须是已写下的经历', '--refs: which experiences this one grew out of; they must already be written'),
     say('recall --query "..." [--limit 3] [--mark true] [--explain true] [--mode strict|loose] [--ranker literal|hybrid|verified|related] [--context "上一轮的话题"] [--as-of 2026-11-15] [--sealed true]   ', 'recall --query "..." [--limit 3] [--mark true] [--explain true] [--mode strict|loose] [--ranker literal|hybrid|verified|related] [--context "previous topic"] [--as-of 2026-11-15] [--sealed true]   ') + say('默认 literal，空问题列最近几条。hybrid 可带上轮话题。related 按主动搜索的顺序找，头一件不够像就不给。verified 为实验选项，仅查未封存经历。', 'Literal (default): empty query lists recent entries. Hybrid accepts context. Related uses search ranking and returns nothing for a weak first match. Experimental verified checks additional BM25 candidates against visible passages.'),
-    'read [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--limit 8] [--id ...] [--as-of 2026-11-15] [--sealed true]   ' + say('--as-of：翻回那天的自己；--id：只看这一条，附两段式全文；封存的默认不列', '--as-of: look back at yourself on that day; --id: only this one, with the full then/now view; sealed ones are not listed by default'),
+    'read [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--limit 8] [--id ...] [--as-of 2026-11-15] [--sealed true]   ' + say('用 --as-of 翻回那天。用 --id 看一条全文，laterDetails 逐笔列出后记、理由和感受。封存的默认不列', 'Use --as-of to look back and --id for one full entry. laterDetails lists each later thought, reason and feeling. Sealed entries are hidden by default.'),
     'changed [--days 30] [--limit 5]   ' + say('最近改过主意的几件事：当时和后来放在一起', 'what she changed her mind about lately: then and now side by side'),
     'revise --id ... --thought "..." [--reason .. --feeling a,b]   ' + say('--feeling：现在再想起的感觉；当时的感觉不会被改', '--feeling: how it feels to recall it now; the original feeling is never changed'),
     'unfinished --id ... --state done|shelved|reopen [--note ..]   ' + say('这件事想通/先放下/再接着想', 'figured it out / set it aside / pick it up again'),
@@ -590,7 +591,7 @@ else try {
         refs: r.then.refs || [], citedBy: (r.citedBy || []).map((x) => x.id),
         ...(refsUpdatedOf(r).length ? { refsUpdated: refsUpdatedOf(r) } : {}),
         ...(sealedInView(r) ? { sealed: sealedInView(r) } : {}),
-        ...(only ? { view: exp.renderTwoPart(rowInView(r), { lang: LANG, includeSealed }) } : {})
+        ...(only ? readByIdDetails(rowInView(r), { lang: LANG, includeSealed }) : {})
       }))
     }
     if (sealedHidden) res.sealedHidden = sealedHidden
