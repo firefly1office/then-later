@@ -166,7 +166,11 @@ test('回顾：只列这几天的事实，封存的不列；按自然日计；�
   assert.match(text, /「等待的人不一定是在怕黑」（exp_r）（这是一条回想）/)
   assert.match(text, /当时 闷 → 2026-11-15 释然/)
   assert.match(text, /「想知道船有没有回来」想通了/)
-  assert.doesNotMatch(text, /批评|太早了/)
+  assert.doesNotMatch(text, /批评/)
+  // 窗口外的后记不进「回头想过的」（上面 revised 那条管着）。可那件事还没弄完、眼下正摆着，
+  // 后来那笔就跟着它走一次，不然读的人只看见当初那句。
+  assert.equal(text.split('太早了').length - 1, 1)
+  assert.match(text, /一直没想明白的事.*太早了，不该出现在这周/)
   assert.match(text, /不是结论/)
 
   assert.throws(() => recap(dir, { days: 0 }), /1 到 366/)
