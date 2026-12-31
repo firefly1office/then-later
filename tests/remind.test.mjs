@@ -251,3 +251,23 @@ test('醒来时重复行只算一件，想通或放下后不再提醒，重开�
     }
   }
 })
+
+test('同日到期的摆不下就轮换，同一天再看不变', (t) => {
+  const rows = Array.from({ length: 4 }, (_, i) => row('exp_' + i, '灯罩' + i, { remindOn: day(10) }))
+  const root = store(t, rows)
+  const shown = (root, n) => wake(root, n).join('').match(/灯罩\d/g)
+  const first = ['灯罩0', '灯罩1', '灯罩2']
+  assert.deepEqual(shown(store(t, rows.slice(0, 3)), 11), first)
+  assert.deepEqual(shown(root, 10), first)
+  const count = [0, 0, 0, 0]
+  for (let n = 10; n <= 16; n++) {
+    const list = shown(root, n)
+    assert.deepEqual(shown(root, n), list)
+    assert.equal(new Set(list).size, 3)
+    assert.equal(wake(root, n).at(-1), '- 没弄完的还有 1 件，这里没列出。')
+    for (const name of list) count[Number(name.at(-1))]++
+  }
+  assert.deepEqual(count.slice().sort(), [5, 5, 5, 6])
+  const mixed = store(t, [...rows, row('exp_new', '灯罩4', { remindOn: day(11) })])
+  assert.equal(shown(mixed, 11)[0], '灯罩4')
+})

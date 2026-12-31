@@ -52,6 +52,19 @@ function turnUnfinished(rows, now) {
   return [older[day % older.length], rows[rows.length - 1]]
 }
 
+// 只轮换同日到期、却摆不下的那一组。按本地日历算过了几天，首日从第一件开始。
+function turnDue(due, today) {
+  const limit = REMIND_LIMITS.due
+  const shown = due.slice(0, limit)
+  if (due.length <= limit || remindDay(due[limit]) !== remindDay(due[limit - 1])) return shown
+  const day = remindDay(due[limit])
+  const group = due.filter(r => remindDay(r) === day)
+  const start = shown.findIndex(r => remindDay(r) === day)
+  const offset = (Date.parse(today) - Date.parse(day)) / 86400000 * (limit - start)
+  for (let i = start; i < limit; i++) shown[i] = group[(offset + i - start) % group.length]
+  return shown
+}
+
 // strict：用户显式要看（CLI、MCP、本机服务）时传 true，封存日志坏行之类的读取错误照实抛出去。
 // 不传（自动醒来）：读不出来就保持空白——这是契约 §3.2-7 的明确例外（见 contract-v1-zh.md），
 // 但会把错误交给 onError(error)，上层据此知道「空」是因为坏行，不是没东西。
@@ -104,7 +117,7 @@ export function buildWakingBlock(dataDir, chatKey, { now = new Date(), allowGrou
       // 结案和重开只记在同一编号的首行。
       const unfinished = rows.filter(r => !r.duplicateOf && stillOpen(r))
       const { due, usual } = sortByDay(unfinished, now)
-      const dueNow = due.slice(0, REMIND_LIMITS.due)
+      const dueNow = turnDue(due, today)
       for (const r of dueNow) lines.push(W.due(remindDay(r)) + clipText(String(r.then.unfinished), 120) + writtenOn(r.wrote, lang))
       const shown = turnUnfinished(usual, now)
       for (const r of shown) lines.push(W.unfinished + clipText(String(r.then.unfinished), 50) + writtenOn(r.wrote, lang))
