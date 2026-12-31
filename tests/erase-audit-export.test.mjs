@@ -426,6 +426,6 @@ sq('擦除（sqlite）：擦除前库已经过期，擦完不许被当成「对�
   // 文件删小之后恰好等于 sources 里记的字节数：库必须继续判为过期（fail closed）
   assert.throws(() => exp.loadAll(dir, { backend: 'sqlite' }), (error) => error.code === 'STORAGE_STALE')
   const storage = runDoctor(dir).checks.find((c) => c.name === '迁移状态')
-  assert.equal(storage.ok, false, '体检不许说"和目录里的 JSONL 对得上"')
-  assert.match(storage.detail, /STORAGE_STALE/)
+  assert.equal(storage.ok, true)
+  assert.match(storage.detail, /追加.*按文件/)
 })

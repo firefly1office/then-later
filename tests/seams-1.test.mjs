@@ -6,10 +6,11 @@ import test from 'node:test'
 import { Worker } from 'node:worker_threads'
 import { tmpDir, safeRemove } from './_safety.mjs'
 import { addExperience, currentView, loadAll } from '../packages/core/lib/self-experience.js'
-import { RECORDS_FILE, sqliteAvailable } from '../packages/core/lib/sqlite-store.js'
+import { openDatabase, RECORDS_FILE, sqliteAvailable } from '../packages/core/lib/sqlite-store.js'
 import { surface } from '../packages/core/lib/injection.js'
 import { save } from '../packages/core/lib/self-settings.js'
 import { backup } from '../packages/core/lib/ops/backup.js'
+import { runDoctor, renderReport } from '../packages/core/lib/ops/doctor.js'
 import { restoreCheck } from '../packages/core/lib/ops/restore-check.js'
 import { importArchive } from '../packages/core/lib/archive.js'
 
@@ -89,6 +90,42 @@ for (const entry of ['selfSettings.save', 'surface().confirm()']) {
     }
   })
 }
+
+sq('迁移状态按原件核对内容、顺序和缺行，只有默认读被拦才失败', async t => {
+  const { mem } = fixture(t)
+  addExperience(mem, { text: '另一只风筝' })
+  await migrate(mem, '--write')
+  const file = path.join(mem, RECORDS_FILE)
+  const original = fs.readFileSync(file, 'utf8')
+  const check = (ok, zh, en) => {
+    const report = runDoctor(mem)
+    const status = report.checks.find(c => c.name === '迁移状态')
+    assert.equal(status.ok, ok, status.detail)
+    assert.match(status.detail, zh)
+    assert.match(renderReport(report, { lang: 'en' }), en)
+    assert.doesNotMatch(status.detail, /风筝/)
+  }
+  check(true, /一致|对得上/, /matches JSONL/)
+  const changeDb = (from, to) => {
+    const db = openDatabase(mem)
+    try { db.prepare('UPDATE records SET json = replace(json, ?, ?)').run(from, to) } finally { db.close() }
+  }
+  changeDb('青瓷', '白瓷')
+  check(true, /内容或顺序不同.*按文件/, /content or order.*file reads/i)
+  changeDb('白瓷', '青瓷')
+  for (const changed of [original.replace('青瓷', '白瓷'), original.trim().split('\n').reverse().join('\n') + '\n']) {
+    fs.writeFileSync(file, changed)
+    check(true, /内容或顺序不同.*按文件/, /content or order.*file reads/i)
+  }
+  fs.writeFileSync(file, original)
+  check(true, /一致.*STORAGE_STALE/, /matches JSONL.*STORAGE_STALE/)
+  addExperience(mem, { text: '追加的风筝' })
+  check(true, /追加.*按文件/, /appended.*file reads/i)
+  fs.truncateSync(file)
+  check(false, /缺.*2 条.*默认读.*拦/, /missing 2.*default reads.*blocked/i)
+  fs.writeFileSync(file, original + 'broken\n')
+  check(false, /STORAGE_SOURCE_UNVERIFIABLE/, /STORAGE_SOURCE_UNVERIFIABLE/)
+})
 
 sq('原件少两条仍能恢复，另存、空目录和演练都说明按文件也读不了', async t => {
   const { root, data, mem } = fixture(t)

@@ -338,16 +338,16 @@ test('每日备份按启动目录定位，拒绝放进原数据目录', t => {
   assert.equal(fs.existsSync(path.join(data, 'backups')), false)
 })
 
-sq('恢复后的体检先建议重签，重签后再体检能通过', t => {
+sq('恢复后内容相同的体检通过，显式读库仍提示重签', t => {
   const { data, mem, out } = layout(t)
   exp.addExperience(mem, { text: '去看了海' })
   migrate(mem)
   const restored = path.join(tmp(t), 'plugin-data', 'biomimetic-memory')
   archive.importArchive(backup({ data, out }).dir, restored)
   const run = (name, ...args) => spawnSync(process.execPath, [path.join(root, 'tools', name), restored, ...args], { encoding: 'utf8' })
-  const doc = run('doctor.mjs')
-  assert.equal(doc.status, 1)
-  assert.match(doc.stdout, /STORAGE_STALE.*then-later resign-storage <memory-dir> --write.*then-later resign-storage <记忆目录> --write/)
+  const doc = run('doctor.mjs', '--lang', 'zh')
+  assert.equal(doc.status, 0)
+  assert.match(doc.stdout, /一致.*STORAGE_STALE.*then-later resign-storage <memory-dir> --write.*then-later resign-storage <记忆目录> --write/)
   assert.equal(spawnSync(process.execPath, [path.join(root, 'packages/core/bin/cli.mjs'), 'resign-storage', restored, '--write']).status, 0, '照它说的跑')
   assert.equal(run('doctor.mjs').status, 0)
 })

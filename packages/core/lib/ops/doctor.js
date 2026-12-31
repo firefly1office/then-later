@@ -37,7 +37,7 @@ import * as factKey from '../fact-key.js'
 import * as tombstones from '../tombstones.js'
 import * as audit from '../audit.js'
 import * as imagined from '../imagined.js'
-import { DB_FILE } from '../sqlite-store.js'
+import { DB_FILE, checkFileSources, readSnapshot } from '../sqlite-store.js'
 import { VECTORS_FILE } from '../vector-file.js'
 import { DERIVED_OWNERS } from '../withdrawal-plan.js'
 import { readIdentityTable } from '../record-identity.js'
@@ -452,7 +452,7 @@ const storageHelp = {
   STORAGE_UNREADABLE: 'Check permissions, the disk and the database format.'
 }
 
-// 迁移状态：没有库不算错（file 后端本来就正常）；有库就必须读得通、而且和 JSONL 对得上。
+// 按默认读取判断是否通过。内容相同但复制后需要重签的库，另提示显式读库的限制。
 function checkStorage(dir, files) {
   const dbPath = path.join(dir, DB_FILE)
   let hasDb = false
@@ -465,21 +465,24 @@ function checkStorage(dir, files) {
       'No ' + DB_FILE + (data ? '. Keep using the file backend (' + count(data, 'nonempty JSONL file') + ')' : '. No experiences or events yet'))
   }
   try {
-    const rows = loadAll(dir, { backend: 'sqlite', allowCorrupt: true, allowSealCorrupt: true, includeSealed: true, reason: 'doctor:migration-count' })
-    // 光"能读"不算对得上：字节数可能碰巧相等（擦除把文件删小到迁移时的尺寸）。条数也要比。
-    let fileRows = null
-    try { fileRows = loadAll(dir, { allowCorrupt: true, allowSealCorrupt: true, includeSealed: true, reason: 'doctor:migration-count' }) } catch { fileRows = null }
-    if (fileRows !== null && fileRows.length !== rows.length) {
-      return check('迁移状态', false, DB_FILE + ' 可读，但条数和 JSONL 对不上：JSONL ' + fileRows.length + ' 条 / sqlite ' + rows.length + ' 条（先保留库并导出核对，不要直接重新迁移。Save and compare the database before rebuilding.）',
-      'Experience counts differ: JSONL ' + fileRows.length + ' / SQLite ' + rows.length + '. Save and compare the database before rebuilding.')
-    }
-    return check('迁移状态', true, DB_FILE + ' 可读：按 sqlite 读到经历 ' + rows.length + ' 条，和目录里的 JSONL 对得上',
+    const relation = checkFileSources(dir)
+    if (relation === 'store-prefix') return check('迁移状态', true, '迁移后 JSONL 又追加了记录或事件，仍能按文件读。',
+      'Rows were appended to JSONL after migration. File reads still work.')
+    if (relation === 'differs') return check('迁移状态', true, 'SQLite 和 JSONL 的内容或顺序不同，仍能按文件读。',
+      'SQLite and JSONL differ in content or order. File reads still work.')
+    const rows = readSnapshot(dir).records.rows
+    return check('迁移状态', true, DB_FILE + ' 和 JSONL 一致，经历 ' + rows.length + ' 条',
       DB_FILE + ' matches JSONL (' + count(rows.length, 'experience') + ')')
   } catch (error) {
-    const code = String((error && error.code) || 'ERROR')
-    const why = SQLITE_REASONS[code] || String((error && error.message) || error)
-    return check('迁移状态', false, DB_FILE + ' 读不了（' + code + '）：' + why,
-      unreadableFile(DB_FILE, error) + '. ' + (storageHelp[code] || 'Check the database and file permissions.'))
+    const code = error.code || 'ERROR'
+    if (code === 'STORAGE_SOURCE_DIVERGED') return check('迁移状态', false,
+      'JSONL 比库里缺 ' + error.missing + ' 条记录或事件，默认读取会被拦。请先另存整个目录，再找齐原件。',
+      'JSONL is missing ' + error.missing + ' row(s) present in SQLite. Default reads are blocked. Back up the whole directory and recover the originals.')
+    if (code === 'STORAGE_STALE') return check('迁移状态', true,
+      'SQLite 和 JSONL 一致，按文件能读。直接读库会报 STORAGE_STALE。' + SQLITE_REASONS[code],
+      'SQLite matches JSONL. File reads work. Direct SQLite reads report STORAGE_STALE. ' + storageHelp[code])
+    return check('迁移状态', false, '无法核对 SQLite 和 JSONL（' + code + '）。' + (SQLITE_REASONS[code] || '请检查原件和库。'),
+      'Cannot compare SQLite and JSONL (' + code + '). ' + (storageHelp[code] || 'Check the originals and the database.'))
   }
 }
 
