@@ -1,7 +1,7 @@
 // 默认展示读取的一致读外壳。只有无副作用的计算会重试；提交函数在核验通过后至多跑一次。
 import path from 'node:path'
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { fileVersion, isAppendOnly } from './file-version.js'
+import { fileVersion, isAppendOnly, migrationVersion } from './file-version.js'
 
 export const MEMORY_FILES = Object.freeze({
   experience: 'self-experience.jsonl',
@@ -28,12 +28,13 @@ export function memoryVersions(dir) {
   return {
     experience: readVersion(path.join(dir, MEMORY_FILES.experience), 'experience'),
     tombstones: readVersion(path.join(dir, MEMORY_FILES.tombstones), 'tombstones'),
-    seals: readVersion(path.join(dir, MEMORY_FILES.seals), 'seals')
+    seals: readVersion(path.join(dir, MEMORY_FILES.seals), 'seals'),
+    storage: migrationVersion(dir)
   }
 }
 
 export function versionsCompatible(before, after, { appendOnly = true } = {}) {
-  if (!before || !after) return false
+  if (!before || !after || before.storage !== after.storage) return false
   const experience = appendOnly
     ? isAppendOnly(before.experience, after.experience)
     : before.experience === after.experience

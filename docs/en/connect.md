@@ -2,7 +2,7 @@
 
 You can use Node.js 20 or later to run the MCP server on the same computer as your client.
 
-Use `--profile compact` for five tools (detail, recall, read, write and revise). Use `--profile compact --readonly true` for just the first three. The default profile is `full`. With `--readonly true` alone, it still includes other tools such as `memory_search`.
+Use `--profile compact` for five tools (detail, recall, read, write and revise). Use `--profile compact --readonly true` for just the first three. Setting reminders with `remindOn` or `remindWhen` requires the default `full` profile. With `--readonly true` alone, it still includes other tools such as `memory_search`.
 
 In the full profile, supply the required `id` and boolean `sealed`, then add `dryRun: true` to `memory_seal` to preview sealing or unsealing. `sealed` is the requested state and `noop` indicates whether the operation would skip appending an event. The CLI accepts `--dry-run true` for both `seal` and `unseal`, for example `then-later seal --id <id> --dry-run true`. The actual operation checks the current state again.
 

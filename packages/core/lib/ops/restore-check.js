@@ -429,13 +429,17 @@ function drill({ from, data, lang }) {
           if (!hasSources) check('库结构', false, say(DB_FILE + ' 缺 sources 表：读得通，但写入会报 STORAGE_INCOMPLETE。重新迁移之前，先把库里的内容导出来核对（只写进库的东西迁移时会丢）',
             DB_FILE + ' has no sources table: it can be read, but writes fail with STORAGE_INCOMPLETE. Before migrating again, export the database contents and check them. Anything written only to the database is lost in a migration'), { fatal: false })
         } else if (back.code === 'STORAGE_STALE') {
-          // 备份包当时的状态就是这样，file 后端照常能读：不判不可恢复。原目录现在读得通，只能说明它现在的状态
-          // （可能备份时有人在写，也可能原库后来重新迁移过），所以照实写出来，不下结论。
+          // 严格读的是导入空目录的副本。--into 会另外逐行核对，能否自动重签要看另存回执。
           const orig = hasOrig && fs.existsSync(path.join(origMem, DB_FILE)) ? readStoreStrict(origMem) : null
-          const resign = 'Leave the package as it is and do not re-sign it: import it into a new directory first, then run then-later resign-storage <new-memory-dir> --write there (in a repository checkout: node tools/resign-storage.mjs); it re-signs matching data only. If refused, save and compare the database before rebuilding.'
-          check('库能读', false, say(DB_FILE + ' 和 JSONL 对不上（STORAGE_STALE）' + (orig ? (orig.ok ? '；原目录里的库现在读得通（可能备份时有人在写，也可能原库后来重新迁移过，停掉写入再备份一次更稳妥）' : '，原目录里也一样') : '')
-            + (blocked ? '。' + blocked : '。备份包不用动，也别对着它重签：先 import 到新目录，再对新目录跑 then-later resign-storage <新的记忆目录> --write（在仓库里是 node tools/resign-storage.mjs），逐行一致才重签。若拒签，把库和旁文件另存一份，导出核对后再决定是否重新迁移。' + resign),
-          DB_FILE + ' does not match the JSONL files (STORAGE_STALE)' + (orig ? (orig.ok ? '. The database in the original directory can be read now (something may have been writing during the backup, or it was migrated again later). Stopping writers and backing up again is safer' : '. The original directory is the same') : '') + '. ' + (blocked || resign)), { fatal: false })
+          const original = !orig ? '' : orig.ok
+            ? say('原目录里的库现在读得通。', 'The original database is readable now. ')
+            : say('原目录里的库也读不了（' + orig.code + '）。', 'The original database also failed to read (' + orig.code + '). ')
+          const resign = 'Keep the package intact and import it into a new directory first. With --into, a matching database is re-signed automatically. If the receipt includes needsResign or SQLite still reports STORAGE_STALE, stop writers and run then-later resign-storage <new-memory-dir> --write on the restored copy. If refused, save the database and its side files and compare them before rebuilding.'
+          check('库能读', false, say(
+            '演练的临时副本没有重签，读取 ' + DB_FILE + ' 报 STORAGE_STALE。复制会改变 JSONL 文件的版本键，内容相同也可能报这个错。',
+            'The drill reads a temporary copy without re-signing it. Reading ' + DB_FILE + ' reported STORAGE_STALE. Copying changes JSONL file identities even when the contents match. ')
+            + original + (blocked || say('备份包不用动，也别对着它重签：先 import 到新目录。用 --into 另存时，逐行一致就会自动重签。只有回执带 needsResign 或新目录读库仍报 STORAGE_STALE 时，才需停写后对新目录跑 then-later resign-storage <新的记忆目录> --write。若拒签，先保留库和旁文件，核对后再决定是否重新迁移。 ' + resign, resign)),
+          { fatal: false })
         } else {
           // 原库也读不了、而且库文件逐字节相同：备份如实带上了坏现场，不是备份坏了——但库本身要修
           const same = hasOrig && fs.existsSync(path.join(origMem, DB_FILE)) && !readStoreStrict(origMem).ok && sameDbBytes(origMem, restored)

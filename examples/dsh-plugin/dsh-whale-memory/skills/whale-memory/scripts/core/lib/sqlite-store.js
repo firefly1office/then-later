@@ -16,7 +16,7 @@ import * as unfinishedEvents from './unfinished-events.js'
 import * as linkEvents from './link-events.js'
 import * as chapterEvents from './chapter-events.js'
 import { classifyRow } from './identity.js'
-import { sourceVersions as versionsOf } from './file-version.js'
+import { migrationVersion, sourceVersions as versionsOf } from './file-version.js'
 
 export const DB_FILE = 'memory.sqlite'
 export const RECORDS_FILE = 'self-experience.jsonl'
@@ -601,6 +601,48 @@ export function compareStorage(db, dir, suffix = '') {
     const got = readers[kind].readAll(dir, { includeSealed: true, reason: 'resign-storage' })
     same(kind + ' 事件' + suffix, kind + ' events', got, readEvents(db, kind))
   }
+}
+
+// 默认 file 读取与显式 SQLite 的新鲜度规则不同。文件可以在迁移后继续追加，
+// 但库里已有的每一类行都必须从第一行起逐一相同。核对时不写库、不重签。
+// 仅缓存版本键与结论。WAL、回滚日志和任何一类原件发生变化都须重新比较。
+const checkedSources = new Map()
+
+function compareFilePrefix(dir) {
+  const snapshot = readSnapshot(dir, { checkFresh: false })
+  let relation = 'equal'
+  function compare(file, store) {
+    if (file.bad || store.bad) throw coded('原件或库有无法核对的行。（Unreadable source or database rows.）', 'STORAGE_SOURCE_UNVERIFIABLE')
+    if (store.rows.length > file.rows.length ||
+        store.rows.some((row, i) => JSON.stringify(row) !== JSON.stringify(file.rows[i]))) {
+      throw coded('库中有原件缺失的行或内容、顺序不一致，不能按空库读取。（Missing or divergent JSONL source.）', 'STORAGE_SOURCE_DIVERGED')
+    }
+    if (store.rows.length < file.rows.length) relation = 'store-prefix'
+  }
+  compare(readFileRecords(dir), snapshot.records)
+  for (const kind of KIND_NAMES) {
+    compare(readers[kind].readAll(dir, { includeSealed: true, reason: 'check-file-source' }), snapshot.events[kind])
+  }
+  return relation
+}
+
+export function checkFileSources(dir) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const before = migrationVersion(dir)
+    if (before === null) return 'none'
+    const hit = checkedSources.get(dir)
+    if (hit?.key === before) return hit.relation
+    let relation
+    try { relation = compareFilePrefix(dir) } catch (error) {
+      if (before !== migrationVersion(dir)) continue
+      throw error
+    }
+    if (before !== migrationVersion(dir)) continue
+    if (checkedSources.size >= 8) checkedSources.delete(checkedSources.keys().next().value)
+    checkedSources.set(dir, { key: before, relation })
+    return relation
+  }
+  throw coded('核对时文件有变化，请重试。（Storage changed during comparison.）', 'STORE_BUSY')
 }
 
 /** 撤回回滚后：库事务已回滚、JSONL 已恢复原内容，只刷新原子改名带来的新文件身份。 */

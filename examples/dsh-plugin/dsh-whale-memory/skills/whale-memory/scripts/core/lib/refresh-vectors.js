@@ -7,7 +7,7 @@ import { quiz } from './embed-quiz.js'
 import { isLockTimeout, withWriteLock, writeFileAtomic } from './file-lock.js'
 import { appendLog } from './append-line.js'
 import { fileVersion, isAppendOnly } from './file-version.js'
-import { searchError, searchablePassages } from './memory-search.js'
+import { migratedSearch, searchError, searchablePassages } from './memory-search.js'
 import { PROBE, VECTORS_FILE, keyOf, packVector, readVectors, sameModel, unit, unpackVector } from './vector-file.js'
 
 const BATCH = 9 // 加上认模型那句是十段：有的服务一次最多收十段，多一段就整批不收
@@ -35,11 +35,25 @@ const head = (text, count) => Array.from(text).slice(0, count).join('')
  * lockWait：写锁最多等几毫秒，不给就照库里的。only：回来一个键的 Set，这一趟只补这几段，别的都算在 left 里。
  * 回来的多一个 left：还有几段该试、这回没试成，是 max 到了、叫停了，或者赶上服务出错。
  */
-export async function fillVectors(dir, { embed, embedKind, max = Infinity, skip = new Set(), signal = null, lockWait, only = null }) {
+function requireFileOnly(dir) {
+  if (migratedSearch(dir)) throw searchError('SEARCH_BACKEND_UNSUPPORTED')
+}
+
+export async function fillVectors(dir, options) {
+  requireFileOnly(dir)
+  try { return await fillFileVectors(dir, options) } catch (error) {
+    requireFileOnly(dir)
+    throw error
+  }
+}
+
+async function fillFileVectors(dir, { embed, embedKind, max = Infinity, skip = new Set(), signal = null, lockWait, only = null }) {
   let size = 0
   const ask = async (texts) => {
     // 宿主按长度截字，会把一个表情劈成两半；有的服务一见半个就整批不收
+    requireFileOnly(dir)
     const vectors = await embed(texts.map((text) => text.toWellFormed()))
+    requireFileOnly(dir)
     if (!Array.isArray(vectors) || vectors.length !== texts.length) throw malformed('embed must return one vector per text')
     return vectors.map((vector) => {
       let packed
@@ -142,6 +156,7 @@ export async function fillVectors(dir, { embed, embedKind, max = Infinity, skip 
   let fresh = new Map()
   // 等向量的时候库可能变了：写之前拿着写锁重新看一遍，这会儿封存了、撤回了的不写。
   const save = () => locked(() => {
+    requireFileOnly(dir)
     const now = read()
     const { kept, same, texts, tidy } = look(now)
     const add = []
@@ -161,6 +176,7 @@ export async function fillVectors(dir, { embed, embedKind, max = Infinity, skip 
       const chunks = [Buffer.from(first + '\n')]
       for (const { bytes } of kept.values()) chunks.push(bytes, nl)
       for (const { line } of add) chunks.push(Buffer.from(line + '\n'))
+      requireFileOnly(dir)
       writeFileAtomic(file, Buffer.concat(chunks))
     } else if (add.length) appendLog(file, add.map(({ line }) => line + '\n').join(''))
     fresh = new Map()

@@ -103,4 +103,4 @@ What it does not help with: repeats written without `refs` (the library does not
 
 - Without these options, results are the same as before.
 - With `basisChars` or `current`, the library reads more strictly: damaged bytes, a damaged note or a note without a full time raise an error instead of passing as complete. If the library changes during the read, it reads once more; if it is still changing, it reports `SEARCH_STORE_BUSY`.
-- `memory_search` does not support SQLite libraries yet, and neither do these options.
+- After migration, `memory_search` supports these options. It checks the JSONL originals and searches by wording. The response sets `vectors.reason` to `sqlite`.

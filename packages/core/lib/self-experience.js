@@ -22,7 +22,7 @@ import { hybridRank } from './hybrid-recall.js'
 import { embedRank } from './embed-recall.js'
 import { expandHits } from './graph-expand.js'
 import { parseAsOf, before, dayOf, localDay } from './as-of.js'
-import { readSnapshot, appendToStore } from './sqlite-store.js'
+import { readSnapshot, appendToStore, checkFileSources } from './sqlite-store.js'
 import { similarOptions, pickSimilar } from './similar-write.js'
 import { readLines, readLinesAsync, strictDecoder } from './jsonl-stream.js'
 import { appendText } from './append-line.js'
@@ -35,6 +35,7 @@ import { writeFailure, inputError } from './write-receipt.js'
 import * as tombstones from './tombstones.js'
 import { fileVersion } from './file-version.js'
 import { assertSealStorage } from './seal-storage.js'
+
 import { memoryVersions, versionsCompatible, memoryChanged, withConsistentRead, withConsistentReadAsync, assertVersionsUnchanged, internals as consistentInternals } from './consistent-read.js'
 import { joinLines } from './stored-lines.js'
 import { notesSince, sourceGraph, updatedThrough } from './refs-updated.js'
@@ -42,6 +43,11 @@ import { besides, ownNotes, peopleIn, withPeople } from './with-person.js'
 
 const FILE = 'self-experience.jsonl'
 const WEIGHTS = new Set(['important', 'normal', 'minor'])
+
+// 检查默认经历视图的共用入口。诊断、修复和显式 SQLite 读取保留原规则。
+function assertFileStorage(dir) {
+  if (assertSealStorage(dir).present) checkFileSources(dir)
+}
 
 // 坏行不再静默跳过：返回解析失败的行数，展示路径（strict）遇到坏行直接拒绝。
 // 写入路径用非 strict：追加一条新记录不会碰坏行，坏行原样留在文件里等人工修复。
@@ -323,7 +329,11 @@ function namedRow(dir, id, rows, { backend = 'file', includeSealed = false, reas
   const state = sealState(table, actions)
   const hit = state.resolve(id)
   if (hit.kind !== 'found' || (!full && state.byCur.get(hit.cur)?.isHidden)) return null
-  return rows.find((row) => row.id === hit.cur) || null
+  const row = rows.find((r) => r.id === hit.cur)
+  if (!row) return null
+  // 旧行内的后记可以没有编号。写了编号就得归这一条，不能借点名带出另一条的内容。
+  const later = row.later.filter(note => note && (note.id == null || hit.identity.S.has(note.id)) && (full || !note.sealed))
+  return later.length === row.later.length ? row : { ...row, later }
 }
 
 function fileSource(dir, strictEvidence = false) {
@@ -627,7 +637,7 @@ export function loadAll(dir, opts = {}) {
 function loadView(dir, opts = {}, refsFor) {
   if (wantsFullView(publicViewOptions(opts))) return loadViewOnce(dir, opts, refsFor)
   return withConsistentRead(dir, () => {
-    if (backendName(opts.backend) === 'file') assertSealStorage(dir)
+    if (backendName(opts.backend) === 'file') assertFileStorage(dir)
     return loadViewOnce(dir, opts, refsFor)
   })
 }
@@ -876,7 +886,7 @@ export async function* iterate(dir, { asOf = null, backend = 'file', allowCorrup
   }
   const until = parseAsOf(asOf)
   const build = async (_attempt, before) => {
-    if (!full) assertSealStorage(dir)
+    if (!full) assertFileStorage(dir)
     const index = await buildIndex(dir, { until })
     if (index.bad && !rawMode) throw experienceCorrupt(index.bad)
     if (!rawMode) resolveLegacy(index, dir)
@@ -943,7 +953,7 @@ function tombstonesKey(dir) {
 export async function page(dir, opts = {}) {
   if (wantsFullView(publicViewOptions(opts))) return pageOnce(dir, opts)
   return withConsistentReadAsync(dir, () => {
-    if (backendName(opts.backend) === 'file') assertSealStorage(dir)
+    if (backendName(opts.backend) === 'file') assertFileStorage(dir)
     return pageOnce(dir, opts)
   })
 }
@@ -1125,7 +1135,7 @@ export function setSealed(dir, { id, sealed = true, note = '', dryRun = false } 
 export function pendingLegacyEvents(dir, opts = {}) {
   if (wantsFullView(publicViewOptions(opts))) return pendingLegacyEventsOnce(dir, opts)
   return withConsistentRead(dir, () => {
-    assertSealStorage(dir)
+    assertFileStorage(dir)
     return pendingLegacyEventsOnce(dir, opts)
   })
 }
@@ -1277,6 +1287,8 @@ function findSimilarRecent(dir, entry, { sqlite, now, ...check }) {
   const rows = loadAll(dir, { backend: sqlite ? 'sqlite' : 'file' })
   const who = peopleIn(entry)
   const recent = rows.filter(row => {
+    // 相近回执会展示原文。和搜索分组一样，按宿主给的原始会话键分开比。
+    if ((row.chatKey ?? '') !== (entry.chatKey ?? '')) return false
     if (!who.length) return true
     const there = peopleIn(row)
     return !there.length || (there.length === who.length && who.every(one => there.includes(one)))
@@ -1301,7 +1313,8 @@ function addExperienceToStore(dir, input) {
   return result.storeStale ? { ...row, storeStale: true } : row
 }
 
-function buildExperienceRow(dir, { text, scene = '', feeling = [], thought = '', unfinished = '', quote = null, weight = 'normal', kind = '其它', state = null, source = 'own-time', refs = [], remindOn, remindWhen }, backend = 'file') {
+function buildExperienceRow(dir, { text, scene = '', feeling = [], thought = '', unfinished = '', quote = null, weight = 'normal', kind = '其它', state = null, source = 'own-time', chatKey, refs = [], remindOn, remindWhen }, backend = 'file') {
+  if (chatKey != null && typeof chatKey !== 'string') throw inputError('chatKey must be a string（chatKey 要是字符串）')
   // 只拒绝会写成 [object Object] 的。null 当没给、数字转成字、认不得的权重当普通，都和以前一样：
   // 宿主多传一个 null，不能换来整条经历写不进去。
   if (typeof quote === 'string') quote = { text: quote }
@@ -1334,6 +1347,7 @@ function buildExperienceRow(dir, { text, scene = '', feeling = [], thought = '',
     day: now.toLocaleDateString('sv-SE'),
     author: 'self',
     source, // 给什么存什么：宿主靠它认是哪边来的，换了写法，它自己的判断就对不上了
+    ...(chatKey != null ? { chatKey } : {}),
     kind: safeKind,
     weight: WEIGHTS.has(weight) ? weight : 'normal',
     then: {
@@ -1472,7 +1486,7 @@ function writeRecallMarks(dir, ids, backend, query, { direct = false } = {}) {
 export function currentView(dir, id, opts = {}) {
   if (wantsFullView(publicViewOptions(opts))) return currentViewOnce(dir, id, opts)
   return withConsistentRead(dir, () => {
-    if (backendName(opts.backend) === 'file') assertSealStorage(dir)
+    if (backendName(opts.backend) === 'file') assertFileStorage(dir)
     return currentViewOnce(dir, id, opts)
   })
 }
@@ -1719,6 +1733,7 @@ const TEXT = {
     hit: '- 这次想起它，是因为后来写过：', latest: '- 最近一次回头想：', laterOnly: '- 后来你想过：', day: (d) => '（' + d + '）',
     more: (all, rest) => '- （后来一共回头想过 ' + all + ' 次，这里没列出的 ' + rest + ' 次可以用 read 看）',
     felt: '- 后来再想起的感觉：', noLater: '- 还没有文字后记',
+    reason: '- 改意的理由：', noteFeeling: '- 那次的感觉：',
     refsUpdated: '- 依据后来有更新：', updatedRef: (r, s) => r + '，在这条写下之后又添了 ' + s.count + ' 条后记（最近一条 ' + s.day + '）', through: (r, p) => r + '（隔着' + p + '引用到的）',
     citedBy: (n, list, more) => '- 后来有 ' + n + ' 条回想提到它：' + list + (more ? '；……' : ''),
     links: '- 你后来把它和这些事连在一起：', linkReason: (r, d) => '——' + r + '（' + d + '）',
@@ -1741,6 +1756,7 @@ const TEXT = {
     hit: '- Recalled this time because of a later note: ', latest: '- Most recent look back: ', laterOnly: '- Later you thought: ', day: (d) => ' (' + d + ')',
     more: (all, rest) => '- (You looked back ' + all + ' times in all; the other ' + rest + ' are in `read`)',
     felt: '- How it felt when recalled later: ', noLater: '- No later notes yet',
+    reason: '- Reason: ', noteFeeling: '- How I felt: ',
     refsUpdated: '- What it was based on has newer notes: ', updatedRef: (r, s) => r + ' got ' + s.count + ' later note' + (s.count === 1 ? '' : 's') + ' after this was written (latest ' + s.day + ')', through: (r, p) => r + ' (reached through ' + p + ')',
     citedBy: (n, list, more) => '- Later, ' + n + ' look-back' + (n === 1 ? '' : 's') + ' mentioned it: ' + list + (more ? '; …' : ''),
     links: '- Later you linked it with: ', linkReason: (r, d) => ' — ' + r + ' (' + d + ')',
@@ -1762,7 +1778,7 @@ const refLine = refLineIn(TEXT.zh)
 // lang：'zh'（默认）或 'en'。只换标签，她写下的内容原样不动
 // 传进来的条目带 sealed 标记（全量视图读出来的）时，默认不渲染（返回空串），指向封存的引用、联想也不列；
 // 她自己要翻时调用方传 includeSealed: true（读的那一步已经写过 reason）
-export function renderTwoPart(entry, { now = new Date(), lang = 'zh', excerpt, includeSealed } = {}) {
+export function renderTwoPart(entry, { now = new Date(), lang = 'zh', excerpt, includeSealed, allLater = false } = {}) {
   const showSealed = sealedSwitch(includeSealed)
   if (excerpt && (showSealed || entry?.sealed)) throw new Error('Sealed experiences cannot be excerpted')
   if (!entry) return ''
@@ -1820,7 +1836,14 @@ export function renderTwoPart(entry, { now = new Date(), lang = 'zh', excerpt, i
   if (entry.sealed) lines.push(L.sealed(entry.sealed))
   lines.push(L.recalls(Number(entry.recalls || 0), localDay(entry.lastRecalledAt)))
   const later = Array.isArray(entry.later) ? entry.later : []
-  if (later.length) {
+  if (allLater === true && later.length) {
+    for (const note of later) {
+      const day = laterDay(note)
+      lines.push(L.laterOnly + note.thought + (day ? L.day(day) : ''))
+      if (note.reason) lines.push(L.reason + note.reason)
+      if (Array.isArray(note.feeling) && note.feeling.length) lines.push(L.noteFeeling + note.feeling.join(L.feelSep))
+    }
+  } else if (later.length) {
     const last = later[later.length - 1]
     const hits = (entry.matchedLater || []).filter((l) => !sameLater(l, last))
     for (const l of hits) lines.push(L.hit + String(l.thought || '') + L.day(laterDay(l)))

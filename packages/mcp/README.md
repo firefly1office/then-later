@@ -45,7 +45,7 @@ Windows 客户端启动不了 `npx` 时，把启动命令改为 `cmd`，参数�
 | `--owner true` | 打开没说出口的抽屉（`memory_unsaid`）。只在你自己的机器上、给角色自己用时才开 |
 | `--imagined true` | 再打开想象的抽屉（`memory_imagined`，测试功能），要和 `--owner true` 一起用。不加时工具表里也有它，只是关着的一版：不存东西，调用只返回测试提示和打开方法。打开前先看 [宿主边界](https://github.com/firefly1office/then-later/blob/main/docs/host-boundary-zh.md) 第四节 |
 | `--readonly true` | 只提供读取类工具 |
-| `--profile compact` | 只提供日常查询、召回、翻读、写入和补记（不带任何抽屉，只读时仅前三项） |
+| `--profile compact` | 只提供日常查询、召回、翻读、写入和补记（不带任何抽屉，只读时仅前三项）。要用 `remindOn` 或 `remindWhen` 设提醒，请用默认的 `full` 档 |
 | `--http [主机:]端口` | 改用本机 Streamable HTTP，需要带令牌访问 |
 
 ## 更多

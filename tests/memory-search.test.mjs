@@ -124,7 +124,7 @@ test('报错对象：message 固定，不带路径、原文和 cause', (t) => {
 })
 
 // ---------------------------------------------------------------- 11. 后端
-test('11 后端：数据目录里有 memory.sqlite 就报 SEARCH_BACKEND_UNSUPPORTED，先验参数再看后端', (t) => {
+test('11 后端：零字节 memory.sqlite 报 SEARCH_BACKEND_UNSUPPORTED，先验参数再看后端', (t) => {
   const dir = store(t)
   fs.writeFileSync(path.join(dir, 'memory.sqlite'), '')
   assert.equal(code(() => searchMemory(dir, COMMON)), 'SEARCH_BACKEND_UNSUPPORTED')

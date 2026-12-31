@@ -186,6 +186,8 @@ export function addExperience(dir: string, opts: {
   state?: Record<string, unknown> | null
   /** 从哪儿来的，不给就是 own-time。给什么存什么 */
   source?: string
+  /** 宿主提供的会话键，原样放在行顶层。state.episode 是组名，state.chatKey 不作会话键。 */
+  chatKey?: string | null
   /** 出处：数组，或逗号分隔的字符串；引用不存在的经历会抛错，整条不写 */
   refs?: string[] | string | null
 }, writeOpts?: WriteOptions): Experience & { /** JSONL 已写成、库没写上（③ 3.1） */ storeStale?: true }
@@ -294,7 +296,8 @@ export function setSealed(dir: string, opts: { id: string; sealed?: boolean; not
 
 /** lang：'zh'（默认）或 'en'，只换标签，她写下的内容原样 */
 /** 传进来的条目带 sealed 标记时默认返回空串；includeSealed: true 才渲染（读的那一步已经写过 reason） */
-export function renderTwoPart(entry: Experience | null, opts?: { now?: Date; lang?: 'zh' | 'en'; excerpt?: { query: string; maxChars: number }; includeSealed?: boolean }): string
+/** allLater 为 true 时逐笔显示后记、理由和感受。默认只显示命中和最近的后记。 */
+export function renderTwoPart(entry: Experience | null, opts?: { now?: Date; lang?: 'zh' | 'en'; excerpt?: { query: string; maxChars: number }; includeSealed?: boolean; allLater?: boolean }): string
 
 export interface PendingLegacyEvents {
   /** 几条旧经历共用的旧 id */

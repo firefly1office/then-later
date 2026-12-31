@@ -2,7 +2,7 @@
 
 你可以让客户端用 **stdio** 自动启动记忆服务。如果客户端只能填写服务地址，你可以自己启动 **Streamable HTTP** 服务。两种方式都需要 Node.js 20 或更高版本。
 
-只需日常记忆工具时，你可以在启动参数里加 `--profile compact`。精简档提供查询细节、召回、翻读、写入和补记；配合 `--readonly true` 时只提供前三项。省略档位或指定 `--profile full` 使用完整工具集。
+只需日常记忆工具时，你可以在启动参数里加 `--profile compact`。精简档提供查询细节、召回、翻读、写入和补记。配合 `--readonly true` 时只提供前三项。要用 `remindOn` 或 `remindWhen` 设提醒，请省略档位或指定 `--profile full` 使用完整工具集。
 
 完整档中的 `memory_seal` 需要 `id` 和布尔值 `sealed`，支持 `dryRun: true`。你可以先预览封存或解封；`sealed` 是目标状态，`noop` 表示按当前状态执行是否会省略追加。命令行可用 `then-later seal --id <id> --dry-run true`，解封时把 `seal` 换成 `unseal`。正式执行会再次核对当前状态。
 

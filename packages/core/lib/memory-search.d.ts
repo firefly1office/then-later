@@ -83,6 +83,7 @@ export function searchablePassages(dir: string): Array<{ id: string; text: strin
 
 /** 实验层：随时可能改名、改参数。出错时抛带 code（SearchErrorCode）的 Error。 */
 export function searchMemory(dir: string, query: string, options: SearchMemoryOptions): SearchRowsResult & {
+  storage?: { backend: 'file'; relation: 'equal' | 'store-prefix' }
   basis?: DirectBasis
   current?: CurrentEvidence
 }

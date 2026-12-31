@@ -1210,7 +1210,7 @@ describe('C8 私聊记录不能按群聊受众取出', () => {
       assert.equal(personCard.pickPersonCard(privateOnly, { personId: 'p1', chatKey: key }), null, key)
     }
   })
-  contract('C8', { name: 'addExperience 公开写入应保留 chatKey 来源' }, '公开经历写入函数没有保存 chatKey，无法证明写入到读取的完整隔离链路（packages/core/lib/self-experience.js:1032-1066）', (t, check) => {
+  contract('C8', { name: 'addExperience 公开写入应保留 chatKey 来源' }, null, (t, check) => {
     const c = fixture(t)
     const row = exp.addExperience(c.dir, { text: '带来源的新经历 ⟦C8_WRITE⟧', chatKey: PRIVATE })
     assert.ok(row.id, '公开写入没有生成经历')

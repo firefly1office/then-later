@@ -103,4 +103,4 @@ const result = searchMemory(dir, '周六的排练在哪', { allows, limit: 3, li
 
 - 不写这几个选项时，返回跟以前一样。
 - 写了 `basisChars` 或 `current`，读库会更严：文件里有坏字节、后记有坏行或时间不全，就报错，不会当成材料齐全。读的时候库正好在变，会重读一次，还在变就报 `SEARCH_STORE_BUSY`。
-- SQLite 库还用不了 `memory_search`，这几项也一样。
+- 迁移目录的 `memory_search` 也支持这些选项。核对 JSONL 原件后按字面搜，结果的 `vectors.reason` 为 `sqlite`。

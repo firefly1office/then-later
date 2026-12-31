@@ -18,7 +18,7 @@ npx -y then-later-mcp
 | --- | --- |
 | `--owner true` | 打开**没说出口的抽屉**（`memory_unsaid`），按 `local:owner` 处理，只读时只允许 `list`。只在你自己的机器上、给角色自己用时才打开 |
 | `--imagined true` | 再打开**想象的抽屉**（`memory_imagined`，0.40 起，测试功能），要和 `--owner true` 一起用。默认关闭：工具表里有它，但只是关着的一版（不收参数、不存东西，调用只返回测试提示和打开方法）；已经开着 `--owner` 的连接升级后也不会自动打开。打开之前，先按 [宿主边界](../../docs/host-boundary-zh.md) 第四节做到「整次调用不进会话下游」 |
-| `--profile compact` | 只列出 `memory_detail`、`memory_recall`、`memory_read`、`memory_write` 和 `memory_revise`，只读时只列前三项。默认 `full` |
+| `--profile compact` | 只列出 `memory_detail`、`memory_recall`、`memory_read`、`memory_write` 和 `memory_revise`，只读时只列前三项。能记 `unfinished`，写入时传 `remindOn` 或 `remindWhen` 会整笔拒绝。要设提醒、醒来查看或结案，请用默认的 `full` 档 |
 | `--readonly true` | 只给读的工具；醒来块只看，不占用当天那一次 |
 | `--search-extensions true` | `memory_search` 多一个 `basisChars` 参数，连搜到的记录引用的原文一起交（实验，默认关，见[搜到一条，再看它依据什么](../../docs/search-evidence-zh.md)） |
 | `--similar-check false` | 关掉 `memory_write` 的写前比相近（默认开着，见下面「一件事记一次」） |
@@ -44,8 +44,8 @@ claude mcp add then-later -- npx -y then-later-mcp
 | `memory_recap` | 读 | 这几天发生了什么（只列事实） |
 | `memory_chapters` | 读 | 人生章节，以及每章有几条经历 |
 | `memory_book` | 读 | 按章节排成的书（Markdown），封存的不收 |
-| `memory_waking` | 读* | 今天第一次醒来时看的那一段，写了 `remindOn` 的到那天排在前头；每天只出一次，`peek` 只看不占用 |
-| `memory_write` | 写 | 用 `text` 记下一段经历，最多 2000 个 UTF-16 码元。写下后原文永远不改。`who` 写跟谁：一列名字，同一个人每次写成一样的，几个人都在场就都写上，每个最多 100 个 UTF-16 码元。留着没弄完的事（`unfinished`）时，可以写 `remindOn`（哪天想起，YYYY-MM-DD，不能是过去的日子）和 `remindWhen`（碰到哪几个词想起，最多 3 个）。默认查最近几条，有相近的先不写，请它确认（`confirm`） |
+| `memory_waking` | 读* | 今天第一次醒来时看的那一段。写了 `remindOn` 的到期事项排在前头，最多列 3 件。每天只出一次，`peek` 只看不占用 |
+| `memory_write` | 写 | 用 `text` 记下一段经历，最多 2000 字。写下后原文永远不改。`who` 写跟谁：一列名字，同一个人每次写成一样的，几个人都在场就都写上，每个最多 100 字。留着没弄完的事（`unfinished`）时，可以写 `remindOn`（哪天想起，YYYY-MM-DD，不能是过去的日子）和 `remindWhen`（碰到哪几个词想起，最多 3 个）。默认查最近几条，有相近的先不写，请它确认（`confirm`） |
 | `memory_revise` | 写 | 改主意了：传 `id`、`thought` 追加今天的想法和现在的感觉 |
 | `memory_unfinished` | 写 | 传 `id`、`state` 更新没弄完的事：`done` 想通 / `shelved` 先放下 / `reopen` 再接着想 |
 | `memory_seal` | 写 | 传 `id`、`sealed` 封存 / 解封。不删除，只是不再被主动提起 |
@@ -54,6 +54,8 @@ claude mcp add then-later -- npx -y then-later-mcp
 | `memory_unsaid` | 写 | 没说出口的话（需要 `--owner true`）。必传 `action`。`leave` 要 `text`，`spoken` 和 `discard` 要 `id`，只读时仅允许 `list` |
 | `memory_search` | 读 | 实验层。查以前的对话：按对话分组、从旧到新给出最相关的原文，要原话和时间时用它。只交出会话范围内、现在看得见的记录。带 `who` 就只查这个人在场的，见[按人翻](#按人翻who)。接上算向量的服务，就[也按意思找](#也按意思找)。见下面「查以前的对话」 |
 | `memory_imagined` | 写 | 测试功能。想象的以后：盼的、怕的、随便想想的（要 `--owner true --imagined true` 才打开；没打开时列出的是关着的一版，调用只返回打开方法）。不会自己出现，不能拿来证明事情发生过。打开后要传 `action`，`leave` 要 `text`，`letgo` 要 `id`，只读时仅允许 `list`。list 一次最多 200 条（默认 50，给最近写下的），用 `limit` / `before` 翻页；本机 HTTP 服务（serve）第一版只列关着的一版 |
+
+只有 `full` 档的 `memory_write` 接受 `remindOn` 和 `remindWhen`。查找时碰到留下的词，`memory_recall` 或 `memory_search` 每次最多附一件提醒（`reminder`）。带 `asOf` 回看过去时不附。
 
 所有工具都有 `annotations`（`readOnlyHint` 等），结果里同时有文字和 `structuredContent`。`ok: false` 的结果会标 `isError: true`。
 
@@ -69,6 +71,12 @@ claude mcp add then-later -- npx -y then-later-mcp
 
 两条都标了跟谁，标的人不同就不比。其余只比字面，分不开「同一件事换个说法」和「同一句式写的另一件事」（比如没标跟谁，给两个人各抽了一张签），所以只是请它确认，不替它判断。封存了的经历不拿来比，原文也不会出现在回执里。不想要这一步：启动时加 `--similar-check false`。
 
+## 一段对话分几次记（episode）
+
+`memory_write` 在 full 和 compact 都可以带 `episode`。同一段对话的几条用同一个名字，去掉首尾空白后须有 1–200 个字。比如先记「阿澄来值班」，再记「钥匙留在窗台」，两次都填 `episode: "灯塔轮班"`，以后在 full 里搜钥匙，字数够时能一起看到前一句。不同对话请用不同名字。
+
+分组还看来源和会话键。`chatKey` 只由宿主提供，默认没有，工具不收 `chatKey` 或 `state`。`who` 只记在场的人。分组本身不限制谁能读，使用共享库时仍要由宿主检查读取权限。
+
 ## 按人翻（who）
 
 `memory_recall`、`memory_read`、`memory_search` 都能带 `who`：一列名字，跟写下时一样。选出来的是这些人都在场的经历。在场的不一定是说话的人，正文和引用的原文里也可能提到别人。想看所有人的，就别填 `who`，空串和空的一列也当没填；填的是空格，或者一列里夹着空白，会报错。
@@ -81,7 +89,7 @@ claude mcp add then-later -- npx -y then-later-mcp
 
 **对方后来改了主意。** 库认不出哪句是改口，要翻得到，看当时怎么记：
 
-- 用 `memory_revise` 在原来那条后面补一句，这样最稳。以后想起原来那条，最后补的那句会整句带出来。更早补的不一定摆出来，卡片会说还有几条没列；要看全用 `memory_read`，`later` 里每条都在。
+- 用 `memory_revise` 在原来那条后面补一句。想起原来那条，最后补的那句会整句带出来。要看全用 `memory_read`，`later` 里每条想法都在。带 `id` 点名读，`laterDetails` 和 `view` 还会按时间逐笔列出理由和感受。`asOf` 只给截至当时的后记，现在封存着的经历仍然不给。
 - 另写一条，`refs` 填原来那条的 `id`，改成了什么写在最前面。以后用 `memory_recall` 想起原来那条，或者用 `memory_read` 按 `id` 翻它，卡片上常会带出这条的开头二十来个字。有三处带不到：引用原来那条的超过三件，只带最后写下的三件；这条自己后来又补的话，不跟着出来；`memory_read` 不写 `id`，翻出来的一列里没有这一段。`memory_search` 只有中文输出才可能带上。
 - 都没做的，`memory_recall` 会在跟对方的全部经历里，找最后一件还沾着你问的字词的，没排进 `items` 就放在 `lastMention`。它不一定是改口。沾着是说：去掉名字，还有连着的两个字一样；单写一个字的，那个字一样；英文是有个词一样。后来补的话也算，沾着的是哪句，卡片上就带着哪句。候选里已经有的不再另放，除非沾着的是后来补的话。去掉名字没剩能比的（「小周」「小周 今天」），就没有 `lastMention`。
 - 换了说法、字词都不沾的，`lastMention` 也找不到。要看对方最近怎么说，用 `memory_read`。
@@ -134,7 +142,7 @@ claude mcp add then-later -- npx -y then-later-mcp
 | 代码 | 什么时候 | 本机服务 |
 | --- | --- | --- |
 | `SEARCH_ARG_INVALID` | 工具拒绝参数（HTTP 在工具调用前发现未知字段等会回 `400 invalid_arguments`） | 400 `rejected` |
-| `SEARCH_BACKEND_UNSUPPORTED` | 数据目录里是 SQLite 库（`memory.sqlite`） | 500 `storage_error` |
+| `SEARCH_BACKEND_UNSUPPORTED` | `memory.sqlite` 为空、不是普通文件，或在迁移目录单独请求补向量 | 500 `storage_error` |
 | `SEARCH_STORE_UNREADABLE` | 库读不出来 | 500 `storage_error` |
 | `SEARCH_STORE_BUSY` | 读的过程中库变了，稍后再查 | 503 `busy`，带 `Retry-After` |
 | `SEARCH_INTERNAL` | 查询内部出错 | 500 `storage_error` |
@@ -170,6 +178,7 @@ claude mcp add then-later -- npx -y then-later-mcp
 | `vectors` | 意思 |
 | --- | --- |
 | `{ used: true }` | 用上了 |
+| `{ used: false, reason: 'sqlite' }` | 迁移目录只查 JSONL 原件，不请求向量。另见 `storage.relation`，`equal` 表示逐行相同，`store-prefix` 表示原件又有追加，库里只有开头一段 |
 | `{ used: false, reason: 'missing', missing: 3 }` | 看得见的记录还差 3 段没算，这次照字面排。多半是正在后台补，过一会儿再查就用得上；一直是这个数时，检查是否只读、服务是否能处理这些段落 |
 | `{ used: false, reason: 'language' }` | 这个模型不认得问句这种话（有汉字算中文，别的算英文）。要换一个认得的 |
 | `{ used: false, reason: 'service' }` | 服务没开，没及时答上来，或者给回来的向量不能用 |

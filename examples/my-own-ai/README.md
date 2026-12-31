@@ -65,7 +65,7 @@ const morning = waking.buildWakingBlock(root, 'local:owner') // 每天第一次�
 
 接的时候守住三条：
 
-1. **分清是谁的会话**：上例只适合独占的库。私聊和群聊分库存。`addExperience` 不写顶层 `chatKey`。要在同一库里分会话，可写 `state: { session: "private" }`，用 `allows: row => row.state?.session === "private"` 逐条判断。醒来那一段只给一对一。
+1. **分清是谁的会话**：上例只适合独占的库。私聊和群聊分库存。宿主可用 `addExperience(dir, { text, chatKey, state: { episode } })` 记下会话键和分组名。在同一库里分会话搜索时，用 `allows: row => row.chatKey === chatKey` 逐条判断。醒来那一段只给一对一。
 2. **群聊里少给它写入的工具**：别人可能哄它乱记。
 3. **没找到就说不记得**：写进提示词，别让模型编。
 
@@ -132,7 +132,7 @@ const morning = waking.buildWakingBlock(root, 'local:owner', { lang: 'en' }) // 
 
 Hold to three rules:
 
-1. **Know whose conversation it is.** The example assumes a private store. Keep private and group chats in separate stores. `addExperience` does not write a top-level `chatKey`. To distinguish sessions within a store, set e.g. `state: { session: "private" }` and check each record with `allows: row => row.state?.session === "private"`. The waking block is for one-to-one conversations only.
+1. **Know whose conversation it is.** The example assumes a private store. Keep private and group chats in separate stores. The host can write a conversation key and group name with `addExperience(dir, { text, chatKey, state: { episode } })`. To search within a conversation in a shared store, check each record with `allows: row => row.chatKey === chatKey`. The waking block is for one-to-one conversations only.
 2. **Give it fewer writing tools in group chats.** Other people may talk it into writing things down.
 3. **If nothing is found, it says it does not remember.** Put that in the prompt; do not let the model make things up.
 
