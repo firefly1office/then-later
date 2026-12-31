@@ -220,3 +220,19 @@ test('MCP：模型把没用到的 remindOn 填成空字，当没填，这件照�
   assert.equal(write.run({ text: '取件', unfinished: '取包裹', remindOn: '', remindWhen: ['快递'] }).ok, true)
   assert.deepEqual(exp.loadAll(dir).map((r) => [r.then.state.remindOn, r.then.state.remindWhen]), [[undefined, undefined], [undefined, ['快递']]])
 })
+
+test('转义的键名也按日子和词提醒，普通写法照旧', async (t) => {
+  const r = row('exp_a', '收尾', { remindOn: day(10), remindWhen: ['雨衣'] })
+  const root = store(t, [r])
+  const dir = memOf(root)
+  const file = path.join(dir, 'self-experience.jsonl')
+  const raw = fs.readFileSync(file, 'utf8')
+  for (const line of [raw, raw.replaceAll('"remind', '"\\u0072emind'), raw.replaceAll('remind', 're\\u006Dind')]) {
+    assert.deepEqual(JSON.parse(line), r)
+    fs.writeFileSync(file, line)
+    const on = createActiveMemory(dir, { chatKey: OWNER, allows: () => true, now: () => new Date(2026, 11, 9, 9).getTime() })
+    const early = await on({ turn: 1, trigger: 'wake' })
+    const hit = surface(dir, { chatKey: OWNER, text: '雨衣', now: Date.parse(day(9)) })
+    assert.deepEqual([early.id, hit.remind, hit.id], [undefined, '雨衣', 'exp_a'])
+  }
+})

@@ -69,13 +69,21 @@ export function remindState({ remindOn, remindWhen, unfinished }, now) {
 }
 
 /**
- * 库里有没有写过这两栏。只看一眼文件里有没有这几个字，不解析：没写过的库，每句话不用为它多读一遍。
+ * 库里有没有写过这两栏。先找原样的键名，有 Unicode 转义才按行核对：没写过的库，每句话不用为它多读一遍。
  * SQLite 库也看这份：JSONL 每次都写。读不到当没有，真读的时候会照实报。
  */
 export function hasReminders(dir) {
   try {
     const bytes = fs.readFileSync(path.join(dir, 'self-experience.jsonl'))
-    return bytes.includes('"remindOn"') || bytes.includes('"remindWhen"')
+    if (bytes.includes('"remindOn"') || bytes.includes('"remindWhen"')) return true
+    if (!bytes.includes('\\u00')) return false
+    return bytes.toString().split('\n').some(line => {
+      if (!line.includes('\\u00')) return false
+      try {
+        const state = JSON.parse(line)?.then?.state
+        return state?.remindOn !== undefined || state?.remindWhen !== undefined
+      } catch { return false }
+    })
   } catch { return false }
 }
 
