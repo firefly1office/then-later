@@ -222,6 +222,17 @@ export function backup({ data, out, keep = 7 }) {
 
   fs.mkdirSync(outDir, { recursive: true })
   const name = PREFIX + new Date().toISOString().replace(/[:.]/g, '-')
+  // 只轮换开工前已完成的包。清单写完就可能通过校验，直到轮换结束也要让别人知道还在用。
+  const busy = n => path.join(outDir, '.' + n + '.busy')
+  fs.mkdirSync(busy(name))
+  try {
+    const previous = fs.readdirSync(outDir, { withFileTypes: true })
+      .filter(e => e.isDirectory() && !e.isSymbolicLink() && OURS.test(e.name) && !present(busy(e.name)))
+    return packAndRotate(memDir, outDir, name, keep, previous)
+  } finally { fs.rmdirSync(busy(name)) }
+}
+
+function packAndRotate(memDir, outDir, name, keep, previous) {
   const made = archive.exportArchive(memDir, outDir, { name })
   const manifest = archive.verifyArchive(made.dir) // 打完就校验一遍：写盘出错的话现在就知道
 
@@ -231,8 +242,7 @@ export function backup({ data, out, keep = 7 }) {
   const madeName = path.basename(made.dir)
   const copies = new Map(manifest.files.filter(f => isConflictCopy(f.name)).map(f => [f.name, f.sha256]))
   const keepCopies = new Set()
-  const ours = fs.readdirSync(outDir, { withFileTypes: true })
-    .filter((e) => e.isDirectory() && !e.isSymbolicLink() && OURS.test(e.name) && e.name !== madeName)
+  const ours = previous
     .flatMap((e) => {
       if (keep === 0) return [e.name]
       try {
