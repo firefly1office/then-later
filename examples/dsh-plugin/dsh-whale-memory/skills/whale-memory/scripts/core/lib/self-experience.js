@@ -38,7 +38,7 @@ import { assertSealStorage } from './seal-storage.js'
 import { memoryVersions, versionsCompatible, memoryChanged, withConsistentRead, withConsistentReadAsync, assertVersionsUnchanged, internals as consistentInternals } from './consistent-read.js'
 import { joinLines } from './stored-lines.js'
 import { notesSince, sourceGraph, updatedThrough } from './refs-updated.js'
-import { ownNotes, withPeople } from './with-person.js'
+import { ownNotes, peopleIn, withPeople } from './with-person.js'
 
 const FILE = 'self-experience.jsonl'
 const WEIGHTS = new Set(['important', 'normal', 'minor'])
@@ -1259,7 +1259,7 @@ export function addExperienceChecked(dir, input = {}, { confirm = false, similar
     const row = buildExperienceRow(dir, input, sqlite ? 'sqlite' : 'file')
     if (check) {
       const at = now instanceof Date ? now : new Date(row.at)
-      const hit = findSimilarRecent(dir, row.then.text, { sqlite, now: at, ...check })
+      const hit = findSimilarRecent(dir, row, { sqlite, now: at, ...check })
       if (hit) return { written: false, similar: hit }
     }
     if (sqlite) {
@@ -1273,12 +1273,17 @@ export function addExperienceChecked(dir, input = {}, { confirm = false, similar
 }
 
 // 写前查相近也是展示读取：完整门禁失败就报错，不降级、不把相近回执送进 HTTP 重放缓存。
-function findSimilarRecent(dir, text, { sqlite, now, ...check }) {
+function findSimilarRecent(dir, entry, { sqlite, now, ...check }) {
   const rows = loadAll(dir, { backend: sqlite ? 'sqlite' : 'file' })
-  const recent = rows.map((row) => ({
+  const who = peopleIn(entry)
+  const recent = rows.filter(row => {
+    if (!who.length) return true
+    const there = peopleIn(row)
+    return !there.length || (there.length === who.length && who.every(one => there.includes(one)))
+  }).map((row) => ({
     id: String(row.id), at: String(row.at), day: String(row.day || ''), text: String(row.then?.text || '')
   }))
-  return pickSimilar(text, recent, { now, ...check })
+  return pickSimilar(entry.then.text, recent, { now, ...check })
 }
 
 // file 后端（默认）：一个字都没改，还是"造好行 → 追加进 JSONL"

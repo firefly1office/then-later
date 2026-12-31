@@ -1,4 +1,5 @@
 // 业务写与外壳共用的失败形状。存储细节留在原 Error 的 cause / 服务日志里，不交给调用方。
+import { INCOMPLETE_READ } from './jsonl-stream.js'
 import { LOCKED_MESSAGE } from './file-lock.js'
 
 // 审23-应改2：库层的输入错误统一带 code，并标明「这句话只含调用方亲手给的值、可以原样回给调用方」。
@@ -11,8 +12,21 @@ export function errorCode(error, fallback = 'WRITE_FAILED') {
   return typeof error?.code === 'string' && error.code ? error.code : fallback
 }
 
+// 日志可能包了几层。只认固定提示（包括 MCP 再过滤的回执），不外传包装层的路径或正文。
+function incompleteRead(error) {
+  const seen = new Set()
+  while (error && !seen.has(error)) {
+    if (error.message === INCOMPLETE_READ) return true
+    if (!['EXPERIENCE_UNREADABLE', 'EVENTS_UNREADABLE', 'SEAL_EVENTS_UNREADABLE'].includes(error.code)) break
+    seen.add(error)
+    error = error.cause
+  }
+  return false
+}
+
 export function publicErrorMessage(error, fallback = 'Operation failed. Run then-later doctor.（操作失败，请运行 then-later doctor。）') {
   const code = errorCode(error, '')
+  if (incompleteRead(error)) return INCOMPLETE_READ
   if (code === 'LOCK_TIMEOUT') return LOCKED_MESSAGE
   if (code === 'STORE_BUSY') return 'The store is busy. Try again shortly.（记忆库正在写入，请稍后重试。）'
   if (code === 'EXPERIENCE_CORRUPT' && error.publicMessage === true) return error.message

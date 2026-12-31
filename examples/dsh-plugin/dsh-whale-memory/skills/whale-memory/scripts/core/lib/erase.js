@@ -203,7 +203,7 @@ function clearTemps(dir, current, gone) {
     try {
       inodes.push(fs.statSync(file, { bigint: true }).ino)
       // 派生文件可以重算。
-      if (!spec.derived && !accounted(spec.name, fs.readFileSync(file, 'utf8'), current, gone, (stock ??= stockOf(current)))) stuck.push(e.name)
+      if (!spec.derived && !accounted(spec.name, readWhole(file).toString('utf8'), current, gone, (stock ??= stockOf(current)))) stuck.push(e.name)
       else fs.rmSync(file, { force: true })
     } catch { stuck.push(e.name) }
   }

@@ -12,7 +12,7 @@ import { lineSplitter, strictDecoder, readWhole } from './jsonl-stream.js'
 import { pathToFileURL } from 'node:url'
 import { checkImportSource, otherImportLibrary } from './env.js'
 import { loadAll } from './self-experience.js'
-import { writeFileAtomic, fsyncDir, internals as lock, withOuterWriteLock } from './file-lock.js'
+import { writeFileAtomic, fsyncDir, internals as lock, outerWriteLockPath, withOuterWriteLock } from './file-lock.js'
 import { conflictMessage, IMPORT_JOURNAL_FORMAT, importJournalPath, readImportJournal, journalArtifacts, scanInterruptedSiblings } from './import-state.js'
 export { importJournalPath, importInterrupted } from './import-state.js'
 import { appendLog } from './append-line.js'
@@ -211,8 +211,15 @@ function recoverResult(target, action, extra = {}) {
 export function recoverImport(memDir) {
   const target = path.resolve(String(memDir || ''))
   const journalFile = importJournalPath(target)
-  const journalExists = fs.existsSync(journalFile)
-  const journal = readImportJournal(target)
+  let journal, journalExists
+  try {
+    journalExists = fs.lstatSync(journalFile, { throwIfNoEntry: false })
+    journal = readImportJournal(target, true)
+  } catch {
+    return recoverResult(target, 'restore-failed', {
+      error: '恢复日志暂时读不了，请稍后再试。Cannot read the import journal. Try again later. ' + journalFile
+    })
+  }
   const targetExists = fs.existsSync(target)
 
   if (!journal) {
@@ -225,7 +232,7 @@ export function recoverImport(memDir) {
     }
     // 日志丢了（老版本崩溃/被手工删掉）时按老命名兜底：备份与暂存同时存在才动手
     const siblings = scanInterruptedSiblings(target)
-    if (siblings.backups.length && siblings.stages.length) {
+    if (!journalExists && siblings.backups.length && siblings.stages.length) {
       const backup = siblings.backups[siblings.backups.length - 1]
       try { fs.renameSync(backup, target) } catch (error) {
         return restoreFailure(target, siblings.stages.join(', '), backup, error)
@@ -236,7 +243,7 @@ export function recoverImport(memDir) {
     }
     if (!journalExists) return recoverResult(target, 'no-journal')
     return recoverResult(target, 'missing-target-and-artifacts', {
-      error: '日志不可读，未恢复。Unreadable journal. Recovery stopped.'
+      error: '恢复日志读不懂，请核对后再试。Check the import journal and retry.'
         + importPaths(target, siblings.stages.join(', '), siblings.backups.join(', '))
     })
   }
@@ -389,8 +396,8 @@ const isPrefix = (a, b) => a.length <= b.length && a.every((line, i) => line ===
 
 // 保留原顺序与重复行。只按前缀合并，绝不按时间猜顺序。
 function mergeSealHistory(stage, live, staged) {
-  const a = sealLines(staged)
-  const b = sealLines(live)
+  const a = sealLines(staged?.replaceAll('\r\n', '\n'))
+  const b = sealLines(live?.replaceAll('\r\n', '\n'))
   if (isPrefix(b, a)) return // 现有目录是备份前缀：用备份（已经在 stage）
   if (isPrefix(a, b)) {
     if (live !== null) fs.writeFileSync(path.join(stage, 'seal-events.jsonl'), live, 'utf8')
@@ -592,7 +599,8 @@ export function exportArchive(memDir, outDir, { name = '' } = {}) {
   if (!fs.existsSync(memDir)) throw archiveArgument('--data', 'Memory directory not found: ' + memDir + '（没有找到记忆目录：' + memDir + '）')
   const target = path.resolve(outDir, name || 'memory-export-' + stamp())
   if (inside(target, memDir) || inside(memDir, target)) throw archiveArgument('--out', 'Export directory and memory directory must not be inside each other: ' + target + '（导出目录不能和记忆目录互相包含：' + target + '）')
-  if (fs.existsSync(target)) throw archiveArgument('--out', 'Export directory already exists: ' + target + '（导出目录已存在：' + target + '）')
+  const conflict = () => archiveArgument('--out', 'Export directory already exists: ' + target + '（导出目录已存在：' + target + '）')
+  if (fs.existsSync(target)) throw conflict()
 
   // 包的清单叫什么：先按拷之前的文件定一次（要拒绝的话，一个文件都还没拷）；每一轮拷的时候再按那一轮的文件定一次
   const first = collectFiles(memDir)
@@ -631,7 +639,12 @@ export function exportArchive(memDir, outDir, { name = '' } = {}) {
       cleanTarget()
       sleepBlocking(200 * attempt)
     }
-    fs.mkdirSync(target, { recursive: true })
+    fs.mkdirSync(path.dirname(target), { recursive: true })
+    // 每一轮都要独占新目录，抢不到就退出，不能清理别人的包。
+    try { fs.mkdirSync(target) } catch (error) {
+      if (error.code === 'EEXIST') throw conflict()
+      throw error
+    }
     manifestFiles = []
     bytes = 0
     // 先开库并读一下：有中断事务留下的回滚日志时，SQLite 在这一步把库恢复原样（之后才取「拷之前」）
@@ -772,10 +785,12 @@ export function verifyArchive(fromDir) {
   // 反过来也核：包里实际有、清单里却没有的文件（清单被改过、或者有人往包里放了东西）。
   // 导入只按清单拷，这些文件会被悄悄丢掉；所以宁可校验不通过，也不放过。
   // 清单自己动过的，点出名来让人定；没列的里面有那三个的，还是不通过。
-  const vital = edited ? Object.keys(MUST_LIST).filter((name) => extra.includes(name)) : []
+  // 漏列的两本账可能来自不分大小写的盘。只在判定风险时折叠，报错仍用原名。
+  const vital = Object.keys(MUST_LIST).flatMap(key =>
+    extra.filter(name => name === key || (key !== RECORDS_FILE && name.toLowerCase() === key)))
   if (extra.length && (!edited || vital.length)) {
-    problem = new Error('Files in the export that are not in ' + manifestName + ': ' + some(extra, ', ') + vital.map((name) => '. Without ' + name + ', ' + MUST_LIST[name][1]).join('')
-      + '（导出目录里有 ' + extra.length + ' 个文件不在清单里：' + some(extra, '、') + '。导入只按清单拷，它们会被丢掉' + vital.map((name) => '；没有 ' + name + '，' + MUST_LIST[name][0]).join('') + '）')
+    problem = new Error('Files in the export that are not in ' + manifestName + ': ' + some(extra, ', ') + vital.map((name) => '. Without ' + name + ', ' + MUST_LIST[name.toLowerCase()][1]).join('')
+      + '（导出目录里有 ' + extra.length + ' 个文件不在清单里：' + some(extra, '、') + '。导入只按清单拷，它们会被丢掉' + vital.map((name) => '；没有 ' + name + '，' + MUST_LIST[name.toLowerCase()][0]).join('') + '）')
   }
   if (!edited) {
     if (problem) throw problem
@@ -1144,7 +1159,20 @@ export function importArchive(fromDir, memDir, opts = {}) {
         }
         if (original && (inside(entry, memDir) || inside(memDir, entry))) throw archiveArgument('--into', '--into and the current library must not overlap.（新目录与现库不能互相包含。）')
         const changed = () => version() !== before
-        try { return stageImport(fromDir, live, target, { ...opts, looked: live || !memDir ? '' : path.resolve(memDir) }, changed) } catch (error) {
+        // 现库在只读的盘上：旁边建不了锁，写者也一样建不了。不等那三十秒，核对完直接装。
+        const lockable = () => {
+          try { fs.rmdirSync(fs.mkdtempSync(outerWriteLockPath(memDir) + '.probe-')); return true } catch { return false }
+        }
+        // 只在最后核对到改名之间挡住写者。锁在现库旁，现库为空时也要拿。
+        const publish = stage => {
+          const install = () => {
+            requireNew(target)
+            if (changed()) throw new Error('Current library changed.（现库变了。）')
+            fs.renameSync(stage, target)
+          }
+          return original && lockable() ? withOuterWriteLock(memDir, install) : install()
+        }
+        try { return stageImport(fromDir, live, target, { ...opts, looked: live || !memDir ? '' : path.resolve(memDir) }, publish) } catch (error) {
           if (!changed()) throw error
         }
       }
@@ -1160,7 +1188,7 @@ export function importArchive(fromDir, memDir, opts = {}) {
   }
 }
 
-function stageImport(fromDir, memDir, target, { force = false, allowRestoringWithdrawnOrSealed = false, into, dropNewer, lang, looked }, changed) {
+function stageImport(fromDir, memDir, target, { force = false, allowRestoringWithdrawnOrSealed = false, into, dropNewer, lang, looked }, publish) {
   // 回执里写给人看的话：给了 lang 只出那一种，没给就中英都写
   const say = (zh, en) => lang === 'en' ? en : lang === 'zh' ? zh : zh + ' ' + en
   const fresh = into !== undefined
@@ -1396,11 +1424,8 @@ function stageImport(fromDir, memDir, target, { force = false, allowRestoringWit
     }
     // 回归测试用：旧目录已挪走、新目录还没装上的这段窗口（审23-阻断4）。生产默认 null
     if (typeof internals.beforeRename === 'function') internals.beforeRename(target, stage)
-    if (fresh) {
-      requireNew(target)
-      if (changed()) throw new Error('Current library changed.（现库变了。）')
-    }
-    fs.renameSync(stage, target)
+    if (fresh) publish(stage)
+    else fs.renameSync(stage, target)
     installed = true
     fsyncDir(path.dirname(target))
     const receipt = {

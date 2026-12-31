@@ -239,7 +239,11 @@ function lastSeal(fd, size) {
   while (pos > 0) {
     const len = Math.min(READ_CHUNK, pos)
     const buf = Buffer.alloc(len)
-    fs.readSync(fd, buf, 0, len, pos - len)
+    for (let off = 0; off < len;) {
+      const n = fs.readSync(fd, buf, off, len - off, pos - len + off)
+      if (!n) throw new Error('审计文件没读完，请重试。Incomplete audit read. Retry.')
+      off += n
+    }
     pos -= len
     const data = pending.length ? Buffer.concat([buf, pending]) : buf
     const nl = data.indexOf(10)

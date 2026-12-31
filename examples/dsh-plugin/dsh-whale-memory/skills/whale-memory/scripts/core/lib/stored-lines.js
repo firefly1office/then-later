@@ -32,3 +32,6 @@ export function jsonText(value, space) {
   const text = JSON.stringify(value, null, space)
   return text === undefined ? text : text.replace(/[\u0085\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))
 }
+
+// 正文写着「他说了下面这句」，原话在 quote 里：摘要里提一声，按 id 另读
+export const quoteHint = (hasQuote, lang) => !hasQuote ? '' : lang === 'en' ? ' [has a quote]' : '（另有引文）'
