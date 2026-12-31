@@ -102,7 +102,7 @@ export function save(dataDir, text, reason = '', opts = {}) {
       const log = path.join(d, 'history.jsonl')
       const current = clean(readOptional(path.join(d, ACTIVE)))
       // 断了半行的历史照旧跳过，不拦着存新的
-      const rows = (readOptional(log) || '').split('\n').flatMap(l => { try { return l.trim() ? [JSON.parse(l)] : [] } catch { return [] } })
+      const rows = (readOptional(log) || '').replace(/^\uFEFF/, '').split('\n').flatMap(l => { try { return l.trim() ? [JSON.parse(l)] : [] } catch { return [] } })
       const repaired = finishPending(d, pending, log, current, rows)
       if (current === body) return repaired || { ok: true, noop: true, reason: opts.lang === 'en' ? 'Same as the current version; nothing was written.' : '和当前版本一样，没有写入。' }
 

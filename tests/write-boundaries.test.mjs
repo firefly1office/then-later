@@ -5,6 +5,7 @@ import { basename, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { tmpDir, safeRemove } from './_safety.mjs'
 import { addExperience, loadAll } from '../packages/core/lib/self-experience.js'
+import * as prompt from '../packages/core/lib/self-prompt.js'
 import * as audit from '../packages/core/lib/audit.js'
 import { eraseExperience, internals } from '../packages/core/lib/erase.js'
 
@@ -74,4 +75,43 @@ for (const mode of ['短读', '提前结束', '正常']) test('撤回补记审�
   const chain = audit.verifyChain(mem)
   assert.ok(chain.ok)
   assert.equal(chain.restarts, 0)
+})
+
+// 读的那头已经会报错。再不许写，断电以后发生的事就一件都记不下来
+test('主文件断在半行，新的一件照样记得下，那半行一个字节都不少', t => {
+  const { mem, file } = setup(t)
+  fs.appendFileSync(file, '{"id":"exp_cut","then":{"text":"断在这里')
+  const before = fs.readFileSync(file, 'utf8')
+  const b = addExperience(mem, { text: '乙' })
+  assert.equal(fs.readFileSync(file, 'utf8'), before + '\n' + JSON.stringify(b) + '\n')
+  assert.throws(() => loadAll(mem), { code: 'EXPERIENCE_CORRUPT' })
+})
+
+test('完整末行只缺换行仍补一个换行，旧行原样保留', t => {
+  const { mem, file } = setup(t)
+  const first = fs.readFileSync(file, 'utf8')
+  fs.truncateSync(file, Buffer.byteLength(first) - 1)
+  const b = addExperience(mem, { text: '乙' })
+  assert.equal(fs.readFileSync(file, 'utf8'), first + JSON.stringify(b) + '\n')
+  assert.deepEqual(loadAll(mem).map(r => r.then.text), ['甲', '乙'])
+})
+
+test('已有换行的坏行照旧保留，仍能追加', t => {
+  const { mem, file } = setup(t)
+  fs.appendFileSync(file, '{"broken":\n')
+  const before = fs.readFileSync(file, 'utf8')
+  const b = addExperience(mem, { text: '乙' })
+  assert.equal(fs.readFileSync(file, 'utf8'), before + JSON.stringify(b) + '\n')
+})
+
+for (const bom of [true, false]) test('同文重存不重复登记提示词，历史带 BOM=' + bom, t => {
+  const { root, mem } = setup(t)
+  const first = prompt.save(root, '请用中文', '原版')
+  assert.ok(first.ok)
+  const file = join(mem, 'prompt-overlay', 'history.jsonl')
+  if (bom) fs.writeFileSync(file, '\uFEFF' + fs.readFileSync(file, 'utf8').trimEnd() + '\r\n')
+  const before = fs.readFileSync(file)
+  assert.deepEqual(prompt.save(root, '请用中文', '重试'), { ok: true, noop: true, reason: '和当前版本一样，没有写入。' })
+  assert.deepEqual(fs.readFileSync(file), before)
+  assert.deepEqual(prompt.history(root).map(r => [r.snapshot, r.reason]), [[first.version, '原版']])
 })
