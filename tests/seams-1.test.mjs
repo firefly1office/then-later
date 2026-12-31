@@ -1,0 +1,122 @@
+// 同一份虚构记忆，从迁移前的提示走到下一次读库。迁移工具在同一进程的工作线程里运行。
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import test from 'node:test'
+import { Worker } from 'node:worker_threads'
+import { tmpDir, safeRemove } from './_safety.mjs'
+import { addExperience, currentView, loadAll } from '../packages/core/lib/self-experience.js'
+import { sqliteAvailable } from '../packages/core/lib/sqlite-store.js'
+import { surface } from '../packages/core/lib/injection.js'
+import { save } from '../packages/core/lib/self-settings.js'
+import { backup } from '../packages/core/lib/ops/backup.js'
+import { restoreCheck } from '../packages/core/lib/ops/restore-check.js'
+import { importArchive } from '../packages/core/lib/archive.js'
+
+const sqlite = { backend: 'sqlite' }
+const sq = sqliteAvailable() ? test : test.skip
+const text = '青瓷风筝'
+function fixture(t) {
+  const root = tmpDir('tl-seams-1-')
+  t.after(() => safeRemove(root))
+  const data = path.join(root, 'data')
+  const mem = path.join(data, 'plugin-data', 'biomimetic-memory')
+  const { id } = addExperience(mem, { text })
+  return { root, data, mem, id }
+}
+
+function migrate(mem, ...flags) {
+  return new Promise((resolve, reject) => {
+    const cli = new Worker(new URL('../tools/migrate-storage.mjs', import.meta.url), {
+      argv: [mem, ...flags], stdout: true, stderr: true
+    })
+    let out = '', err = ''
+    cli.stdout.setEncoding('utf8').on('data', s => { out += s })
+    cli.stderr.setEncoding('utf8').on('data', s => { err += s })
+    cli.once('error', reject)
+    cli.once('exit', code => code ? reject(new Error(out + err)) : resolve(out))
+  })
+}
+
+sq('迁移前提示默认只写文件，显式双写能复读，再默认写一次会让库过期', async t => {
+  const { mem } = fixture(t)
+  const dry = await migrate(mem)
+  assert.ok(!fs.existsSync(path.join(mem, 'memory.sqlite')))
+  const run = await migrate(mem, '--write')
+  const checked = await migrate(mem, '--verify-only')
+  assert.match(checked, /逐条对拍通过/)
+  assert.doesNotMatch(checked, /STORAGE_STALE/)
+  addExperience(mem, { text: '带上线轴' }, sqlite)
+  assert.deepEqual(loadAll(mem, sqlite), loadAll(mem))
+  addExperience(mem, { text: '换一张蓝纸' })
+  assert.equal(loadAll(mem).length, 3)
+  assert.throws(() => loadAll(mem, sqlite), { code: 'STORAGE_STALE' })
+  for (const output of [dry, run]) {
+    const before = output.split('源文件：记录')[0]
+    assert.match(before, /默认.*只写 JSONL/)
+    assert.match(before, /SQLite.*过期.*STORAGE_STALE/)
+    assert.match(before, /backend: 'sqlite'/)
+  }
+})
+
+const guide = name => fs.readFileSync(new URL('../docs/' + name, import.meta.url), 'utf8')
+
+test('两种语言都撤下按条数推荐提速的说法，旧报告注明测量的版本与接口', () => {
+  assert.doesNotMatch(guide('storage-backend-zh.md'), /十万条以上|大库、写入|好处在写入/)
+  assert.doesNotMatch(guide('en/storage-backend.md'), /faster writes at|Large directories, writes|benefits are writes/)
+  const report = guide('reports/storage-backend-zh.md').split('\n# ')[0]
+  assert.match(report, /0\.23\.0/)
+  assert.match(report, /addExperience/)
+})
+
+for (const entry of ['selfSettings.save', 'surface().confirm()']) {
+  sq(entry + ' 实际追加后，文件有变化，SQLite 拒读，两份指南都要提醒', async t => {
+    const { data, mem, id } = fixture(t)
+    await migrate(mem, '--write')
+    if (entry === 'selfSettings.save') {
+      assert.equal(save(data, { note: '先读两页' }).experienceNotWritten, undefined)
+      assert.equal(loadAll(mem).length, 2)
+    } else {
+      const hit = surface(mem, { chatKey: 'local:owner', text })
+      assert.equal(hit.id, id)
+      assert.equal(currentView(mem, id, sqlite).recalls ?? 0, 0)
+      assert.equal(hit.confirm(), true)
+      assert.equal(currentView(mem, id).recalls, 1)
+    }
+    assert.throws(() => loadAll(mem, sqlite), { code: 'STORAGE_STALE' })
+    for (const name of ['storage-backend-zh.md', 'en/storage-backend.md']) {
+      assert.ok(guide(name).includes(entry), name + ' 缺少 ' + entry)
+    }
+  })
+}
+
+for (const stale of [false, true]) {
+  sq('演练的临时副本未重签，另存后' + (stale ? '原本缺行的库仍过期' : '内容相同的库能读'), async t => {
+    const { root, data, mem } = fixture(t)
+    await migrate(mem, '--write')
+    if (stale) addExperience(mem, { text: '只在纸上' })
+    const { dir: from } = backup({ data, out: path.join(root, 'backups') })
+    const zh = restoreCheck({ data, from })
+    const en = restoreCheck({ data, from, lang: 'en' })
+    const into = path.join(root, 'new', 'plugin-data', 'biomimetic-memory')
+    const saved = importArchive(from, mem, { into })
+    assert.equal(saved.ok, true)
+    if (stale) {
+      assert.equal(saved.needsResign, true)
+      assert.throws(() => loadAll(into, sqlite), { code: 'STORAGE_STALE' })
+    } else {
+      assert.deepEqual(zh.diffs, [])
+      assert.ok(!saved.needsResign)
+      assert.deepEqual(loadAll(into, sqlite), loadAll(mem, sqlite))
+    }
+    for (const result of [zh, en]) {
+      assert.equal(result.ok, false)
+      const warning = result.checks.find(c => c.detail.includes('STORAGE_STALE'))
+      assert.equal(warning.fatal, false)
+      assert.match(warning.detail, result === zh ? /临时副本.*重签/ : /temporary copy.*re-sign/)
+      assert.match(warning.detail, /--into/)
+      assert.doesNotMatch(warning.detail, /停掉写入再备份|backing up again/)
+      if (stale) assert.match(warning.detail, /needsResign/)
+    }
+  })
+}

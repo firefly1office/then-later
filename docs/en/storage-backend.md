@@ -2,13 +2,13 @@
 
 [中文](../storage-backend-zh.md) · English
 
-By default, memory is stored in JSONL files with the `file` backend. For a large directory or when you need transactions, the same data can be stored in one `memory.sqlite` file with the `sqlite` backend. Switching backends does not change the data contract, record shape, or event merging.
+By default, memory is stored in JSONL files with the `file` backend. Migration creates a second copy in `memory.sqlite` in the same directory. Both backends use the same record format and event merging rules.
 
 ## When to use which backend
 
 - For a typical companion app, the default `file` backend is enough: readable, repairable by hand, and has no extra dependency.
-- Consider `sqlite` for faster writes at 100,000 records or more, or when you need lookup by id or transactions.
-- **Do not expect SQLite to make reads faster.** In our benchmarks, full reads and `loadAll` were faster with `file`. SQLite's benefits are writes, transactions, and lookup by id. See the [report](../reports/storage-backend-zh.md) for measurements.
+- Consider `sqlite` for database transactions or primary key lookups with the low-level `byId` method.
+- If speed matters, benchmark the calls you use at your data size. The [0.23.0 development benchmark](../reports/storage-backend-zh.md) wrote 20,000 records in one SQLite transaction. Each dual write through `addExperience` now writes to JSONL first and then to SQLite. The old batch time cannot predict the cost of a single call.
 
 SQLite is off by default. Without migration or a `backend` option, behavior stays on `file`.
 
@@ -17,7 +17,7 @@ SQLite is off by default. Without migration or a `backend` option, behavior stay
 | Backend | Files | Dependency | Use |
 | --- | --- | --- | --- |
 | `file` | `self-experience.jsonl` plus six event JSONL files | None | Default; readable and repairable by hand |
-| `sqlite` | `memory.sqlite` | Built-in `node:sqlite` (Node 22.5 or later; enabled by default from 22.13); no third-party package | Large directories, writes, transactions |
+| `sqlite` | `memory.sqlite` | Built-in `node:sqlite` (Node 22.5 or later; enabled by default from 22.13); no third-party package | Database transactions and primary key lookups |
 
 `memory.sqlite` has three tables:
 
@@ -41,6 +41,8 @@ Each `kind` maps to one source file:
 `unsaid-events.jsonl` (the drawer of things left unsaid) is not stored in SQLite. See [files in the data directory](storage-files.md) for what each missing file means and what to back up.
 
 ## Migrate to SQLite
+
+**After migration, default writes still update JSONL alone.** Appending an experience or any of the six event types this way makes the SQLite copy stale. Reads with `sqlite` then fail with `STORAGE_STALE`. To update both copies, pass `{ backend: 'sqlite' }` on every supported write. Check all the ways your application writes data first. Some operations only update files.
 
 ```sh
 node tools/migrate-storage.mjs <memory-dir>               # dry run: read, check, and report; writes nothing
@@ -140,9 +142,16 @@ The low-level `openBackend({ kind: 'sqlite', dir })` raw append invalidates `sou
 
 If the process is killed after the JSONL append but before the transaction commits, JSONL has one extra row, while SQLite and `sources` do not. A later database read throws `STORAGE_STALE`. Close connections and move `memory.sqlite` and its `-wal` and `-shm` files aside and migrate again; the `file` backend can still read that row.
 
-### Writes not yet moved to SQLite
+### Operations that can make SQLite stale
 
-`setUnfinishedState` (unfinished state), `linkExperiences` (links), and chapter events still write only to JSONL. Changes to these source files after migration make SQLite reads throw `STORAGE_STALE`. Keep using `file` or migrate again after such changes. The unsaid drawer, prompts and settings are outside the seven source files. Changes to those alone do not make SQLite stale.
+When any of these operations changes one of the seven source files, the `file` backend sees the change and SQLite reads fail with `STORAGE_STALE`.
+
+- The CLI, MCP and local HTTP service write experiences, revisions, seals and unseals to files. A successful write confirms the file update only.
+- Appending directly to any of the six event logs also updates files only. This includes `setUnfinishedState`, `linkExperiences` and chapter events.
+- After saving settings, `selfSettings.save` and the CLI's `settings set` also try to record the change as an experience. If the result includes `experienceNotWritten`, the settings were saved but the experience was not.
+- When you confirm a confident match with `surface().confirm()`, the recall count is recorded in `recall-events.jsonl`. Calling `surface()` alone leaves the count unchanged.
+
+Changing only the unsaid drawer or prompt files leaves SQLite current. If you use the operations above regularly, consider sticking with `file`. To resume SQLite reads, compare the two copies first. If they differ, [keep a copy and check the contents](storage-files.md#if-re-signing-fails). Migrate again only after verifying that the JSONL files are complete.
 
 ## Backend object (low-level API)
 
@@ -193,10 +202,9 @@ This low-level backend is asynchronous. The higher-level `loadAll`, `addExperien
 
 ## Limits
 
-- **Read performance in our benchmarks.** Full reads and `loadAll` were faster on `file` (SQLite parses each row with `JSON.parse`). Recall was roughly even.
 - **Old records without ids** cannot be migrated to SQLite. Keep that directory on the `file` backend.
 - **A version key is not a text hash.** It includes `dev`, `ino`, `size`, `mtimeNs`, and `ctimeNs`. It can detect same-length in-place rewrites, restored mtimes, and file replacement by rename, but it is not a stable file identity across machines or filesystems.
 - **Multiple writers are not guaranteed.** SQLite has transactions, but the contract's single-writer promise has not changed. High-level writes on the same machine first take a lock outside the directory, `.<directory-name>.write.lock`, then `.write.lock` inside it. This is hardening, not a promise; multiple machines and shared disks are not covered.
 - **Node versions.** Node without `node:sqlite` (Node 20 and below 22.5) can only read `file` directories without `memory.sqlite`. If a database is present, default reads refuse because seal history cannot be checked. Node 22.5 through 22.12 needs `--experimental-sqlite`.
 
-See [Scale and health checks](scale.md) and the [storage backend report](../reports/storage-backend-zh.md) for measurements.
+For measurements, see [Scale and health checks](scale.md).

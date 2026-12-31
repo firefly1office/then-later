@@ -2,13 +2,13 @@
 
 中文 · [English](en/storage-backend.md)
 
-记忆默认存在一组 JSONL 文件里（`file` 后端）。如果库很大，或者你需要事务，可以把同一份数据放进一个 `memory.sqlite`（`sqlite` 后端）。换后端不改变契约，记录长什么样、事件怎么合并都一样。
+记忆默认存在一组 JSONL 文件里（`file` 后端）。迁移会在同一目录下另建一份 `memory.sqlite`（`sqlite` 后端）。两边的记录格式和事件合并规则相同。
 
 ## 什么时候用
 
 - 一般的陪伴应用：用默认的 `file` 就够了，可读、可手工修复、没有额外依赖。
-- 你要十万条以上的写入速度、按 id 取、或者要事务：考虑 `sqlite`。
-- **不要指望 sqlite 让读更快。** 实测全量读和 `loadAll` 在 file 上更快，sqlite 的好处在写入、事务和按 id 取。数字见 [报告](reports/storage-backend-zh.md)。
+- 需要在库内用事务，或通过底层 `byId` 按主键取记录时，可以考虑 `sqlite`。
+- 关心速度，先用自己的数据规模和实际调用方式测一遍。[0.23.0 开发时的报告](reports/storage-backend-zh.md)把两万条记录放进一个 SQLite 事务。今天逐次调用 `addExperience` 双写时，每次都先写 JSONL，再写库，旧的批量耗时无法预测单次耗时。
 
 默认不用 sqlite。不迁移、不传 `backend`，行为就是原来的 file。
 
@@ -17,7 +17,7 @@
 | 后端 | 文件 | 依赖 | 适合 |
 | --- | --- | --- | --- |
 | `file` | `self-experience.jsonl` + 六个事件 JSONL | 无 | 默认；可读、手工修复 |
-| `sqlite` | `memory.sqlite` | Node 内置 `node:sqlite`（需要 Node 22.5 以上，22.13 起默认可用），不装第三方包 | 大库、写入、事务 |
+| `sqlite` | `memory.sqlite` | Node 内置 `node:sqlite`（需要 Node 22.5 以上，22.13 起默认可用），不装第三方包 | 库内事务、按主键取记录 |
 
 `memory.sqlite` 里有三张表：
 
@@ -41,6 +41,8 @@
 `unsaid-events.jsonl`（抽屉）不在 sqlite 里。每个文件丢了会怎样、要不要备份，见[数据目录里的文件](storage-files-zh.md)。
 
 ## 迁移到 SQLite
+
+**迁移后默认仍只写 JSONL。** 只要往经历或上面六类事件文件里追加一行，SQLite 副本就会过期，按 `sqlite` 读会报 `STORAGE_STALE`。要两边都写，请在支持双写的接口上每次指定 `{ backend: 'sqlite' }`。调用前先核对所有写入入口，有些操作只写文件。
 
 ```bash
 node tools/migrate-storage.mjs <memory-dir>               # 演练：读、检查、报数，不写盘
@@ -142,9 +144,16 @@ then-later resign-storage <memory-dir> --write               # 先留一份库�
 
 JSONL 追加成功后、数据库事务提交前被杀，留下的是「JSONL 多一行、库没这一行、`sources` 没刷新」。之后读库会报 `STORAGE_STALE`；关闭连接，移走 `memory.sqlite` 及其 `-wal`、`-shm` 后重新迁移即可，file 后端一直读得到那一行。
 
-### 还没切到 sqlite 的写
+### 哪些操作会让 SQLite 副本过期
 
-`setUnfinishedState`（结案）、`linkExperiences`（联想）、章节事件仍然只写 JSONL。迁移后这些源文件变了，读 SQLite 会报 `STORAGE_STALE`。要么继续用 file 后端，要么每次改动后重新迁移。抽屉、提示词和设置不在七个源文件里，单独改它们不会让库过期。
+下列操作只要实际改动了七个源文件之一，按文件读能看到改动，按 SQLite 读就会报 `STORAGE_STALE`。
+
+- 命令行、MCP、本机 HTTP 服务记经历、追加后记、封存或解封。写入成功只表明文件已更新。
+- 直接向六种事件日志追加，包括 `setUnfinishedState`（结案）、`linkExperiences`（联想）和章节事件。
+- `selfSettings.save` 和命令行 `settings set` 保存设置后，还会尝试把这次改动记成一条经历。若返回 `experienceNotWritten`，设置已保存，经历没写成。
+- `surface().confirm()` 确认递过一条拿得准的经历时，会把想起次数记进 `recall-events.jsonl`。仅调用 `surface()` 取出内容不会记次数。
+
+只改抽屉或提示词文件不会让库过期。需要经常走上面这些入口，可以继续用 `file`。要恢复 SQLite 读取，先核对两边的内容。若有差异，请先[保留并核对副本](storage-files-zh.md#重签被拒绝时)，确认 JSONL 完整后再重新迁移。
 
 ## 后端对象（低层 API）
 
@@ -194,10 +203,9 @@ sqlite 后端的事务规则（一个后端对象只有一条连接）：
 
 ## 局限
 
-- **实测读性能。** 全量读和 `loadAll` 在 file 上更快（sqlite 要逐行 `JSON.parse`），召回基本持平。
 - **没有 id 的旧格式记录**不能进 sqlite，这样的目录先留在 file 后端。
 - **版本键不是正文哈希。** 它含 dev / ino / size / mtimeNs / ctimeNs，能识别同长度原地改写、改回 mtime 和改名替换；不提供跨机器、跨文件系统都稳定的文件身份。
 - **不承诺多写者。** sqlite 有事务，但契约里「单写者」的承诺没改。同机业务写先拿目录外的 `.<目录名>.write.lock`，再拿目录内 `.write.lock`，这是加固，不是承诺；跨机、共享盘不在内。
 - **Node 版本。** 没有 `node:sqlite` 的 Node（20、22.5 以下）只能读取不含 `memory.sqlite` 的 file 目录；目录里有库时默认读取会因无法核封存历史而拒绝。22.5 到 22.12 需要加 `--experimental-sqlite`。
 
-规模与耗时见 [规模与观测](scale-zh.md)，对应的实测数字见 [报告](reports/storage-backend-zh.md)。
+规模与耗时见 [规模与观测](scale-zh.md)。

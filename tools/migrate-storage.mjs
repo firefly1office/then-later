@@ -48,6 +48,11 @@ if (!dir) fail('用法：node tools/migrate-storage.mjs <memory-dir> [--write] [
 const filePath = path.join(dir, RECORDS_FILE)
 if (!fs.existsSync(filePath)) fail('没有找到 ' + filePath + '（这个目录里还没有经历记录）', 2)
 
+if (!verifyOnly) {
+  console.log("注意，迁移后默认仍只写 JSONL。按默认方式再写经历或六类事件，SQLite 副本就会过期，读库会报 STORAGE_STALE。要两边都写，请在支持双写的接口上每次指定 { backend: 'sqlite' }。")
+  console.log("Migration leaves default writes on JSONL only. Writing an experience or any of the six event types this way makes SQLite stale (STORAGE_STALE). To update both, pass { backend: 'sqlite' } on each supported write.")
+}
+
 // ---- 读源：前后各量一次字节数，读的过程中有人写就不迁（单写者假设被打破了）
 let source
 try {
