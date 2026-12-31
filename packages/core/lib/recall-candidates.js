@@ -6,7 +6,8 @@ import { queryTerms, matchedTerms, contentUnits, coverage } from './query-match.
 import { evidenceWindows } from './evidence-windows.js'
 import { beforeImaginedLabel } from './event-evidence.js'
 import { withConsistentRead } from './consistent-read.js'
-import { happenedAt, onlyPeople, peopleOf, timeOf } from './with-person.js'
+import { timeOf } from './as-of.js'
+import { happenedAt, onlyPeople, peopleOf } from './with-person.js'
 import { FUNCTION_CHARS, tokensOf as wordsOf } from './search-tokens.js'
 
 // 0.40：每个字段先截掉「（想象）」标签及其后面的部分——候选和它的原文窗口都不从想象里出（见 event-evidence.js）。

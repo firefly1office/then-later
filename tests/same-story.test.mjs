@@ -54,6 +54,15 @@ test('换个时区读，刚写的不能当成补记的旧事；没有的日子�
   try {
     process.env.TZ = 'America/New_York'
     assert.doesNotMatch(card(), /记下的/)
+    // 跨着半夜补记的：宿主写的是它那边的日子，换个地方读也不丢
+    at(t, new Date('2026-12-31T16:01:00Z'), () => exp.addExperience(mem, { text: '跨年的钟声', state: { at: '2026-12-31T23:59:59.123456' } }))
+  } finally { process.env.TZ = before }
+  assert.doesNotMatch(card(), /记下的/, '在纽约写的，那边还是同一天')
+  at(t, new Date('2026-12-31T16:01:00Z'), () => exp.addExperience(mem, { text: '零点前的钟声', state: { at: '2026-12-31T23:59:59.123456' } }))
+  try {
+    process.env.TZ = 'America/New_York'
+    assert.match(card(), /2026-12-31（2027-01-01 [\d:]+ 记下的）/)
+    assert.match(memory.renderBlock(memory.recall(mem, '零点前的钟声')), /2026-12-31（2027-01-01 记下的）/)
   } finally { process.env.TZ = before }
   const said = { '2026-02-30T09:00:00Z': null, '坏时间': null, '2026-11-18': '2026-11-18', '2026-11-18T22:00:00-05:00': '2026-11-18', '2026-11-18T22:00:00Z': '2026-11-19' }
   for (const [when, day] of Object.entries(said)) {
@@ -157,7 +166,9 @@ test('补记的旧事，哪个口都先说事情是哪天的，再说哪天记�
   assert.match(exp.renderTwoPart(exp.currentView(mem, later.id)), /想到的：2026-11-18（2026-12-31 记下的）「跟阿澄去看海」/)
   assert.match(waking.buildWakingBlock(data, 'private_1', { now }), /- 跟阿澄去看海（2026-11-18 的事）/)
   assert.match(waking.buildWakingBlock(data, 'private_1', { now, lang: 'en' }), /- 跟阿澄去看海 \(this was on 2026-11-18\)/)
-  for (const text of [recap.renderRecap(recap.recap(mem, { now })), book.renderBook(mem), memory.renderBlock(memory.recall(mem, '看海'))]) assert.match(text, both)
+  for (const text of [recap.renderRecap(recap.recap(mem, { now })), book.renderBook(mem)]) assert.match(text, both)
+  // 这一段字数紧，同一年的只写月日
+  assert.match(memory.renderBlock(memory.recall(mem, '看海')), /- 11-18（12-31 记下的） ?跟阿澄去看海/)
   assert.match(book.renderBook(mem), /### 2026-11-18（2026-12-31 记下的）/)
   assert.equal(buildTools({ data, mem, lang: 'zh' }).find(x => x.name === 'memory_read').run({}).items[0].happened, '2026-11-18')
   assert.equal(core.recallDetail(mem, '跟阿澄去看海').candidates[0].happened, '2026-11-18')

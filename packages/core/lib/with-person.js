@@ -1,6 +1,6 @@
 // 跟谁：一条经历是跟哪几个人的，写在 then.state.personId 里。一个人写一个编号，几个人都在场就写一列。
 // 库不猜是谁：没写的就是没写，按人翻的时候不会出来。
-import { dayOf } from './as-of.js'
+import { dayOf, timeOf } from './as-of.js'
 import { parseTime } from './instant.js'
 import { inputError } from './write-receipt.js'
 
@@ -47,9 +47,6 @@ export const ownNotes = (row, ids = new Set([row.id, row.formerId])) => {
 /** 按人挑行。不传 personId 就原样交回；null 不算没传，多半是宿主没取到编号。 */
 export const onlyPeople = (rows, personId) => personId === undefined ? rows : rows.filter(withPeople(personId))
 
-/** 认不出的时间给 null。1970-01-01 也是时间，不能当成没写。 */
-export const timeOf = (value) => { const time = Date.parse(value); return Number.isFinite(time) ? time : null }
-
 /** 事情发生的时间：宿主写了 state.at 按它，没写按记下的时间。 */
 export const happenedAt = (row) => timeOf(row?.then?.state?.at) ?? timeOf(row?.at) ?? 0
 
@@ -64,8 +61,8 @@ const dayNamed = (at) => {
 export function happenedOn(row) {
   const at = row?.then?.state?.at, day = dayNamed(at)
   if (!day || day === row.day) return null
-  // 换了时区来读，row.day 还是写的时候那边的日子。两个时刻在这边是同一天，就不是补记
-  return day !== at && timeOf(row.at) !== null && dayOf(timeOf(at)) === dayOf(timeOf(row.at)) ? null : day
+  // Z 的换成了本机那天，row.day 却还是写的时候那边的日子。两个时刻在这边是同一天，就不是补记
+  return at.endsWith('Z') && timeOf(row.at) !== null && day === dayOf(timeOf(row.at)) ? null : day
 }
 
 /** 按事情发生的先后排，最新的在最后：前后说法不一样时，模型容易照最后看到的那条做。 */

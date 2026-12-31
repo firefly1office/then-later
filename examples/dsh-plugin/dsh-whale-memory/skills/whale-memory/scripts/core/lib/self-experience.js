@@ -21,7 +21,7 @@ import { skipEnglishRankingToken } from './search-tokens.js'
 import { hybridRank } from './hybrid-recall.js'
 import { embedRank } from './embed-recall.js'
 import { expandHits } from './graph-expand.js'
-import { parseAsOf, before, dayOf, localDay } from './as-of.js'
+import { parseAsOf, before, byTime, dayOf, localDay } from './as-of.js'
 import { readSnapshot, appendToStore, checkFileSources } from './sqlite-store.js'
 import { similarOptions, pickSimilar } from './similar-write.js'
 import { readLines, readLinesAsync, strictDecoder } from './jsonl-stream.js'
@@ -465,14 +465,6 @@ function sealedOf(r, side) {
 // 旧格式把后记夹在经历那一行里，可以不写编号。写了就得是这一条的，不然会把别的事带出来。
 const ownNote = (note, identity) => Boolean(note) && (note.id == null || Boolean(identity?.S.has(note.id)))
 
-// 按时刻排：同一刻有人写 +08:00、有人写 Z，按字面排会把先后弄反，最近那句就不是最近的了。
-// 时间认不出的跟着前一笔走。拿它跟别的比字面，会把两头本来排得对的也搅乱
-function byInstant(notes) {
-  let last = -Infinity
-  return notes.map((x, n) => ({ ...x, n, t: last = Number.isNaN(Date.parse(x.l?.at)) ? last : Date.parse(x.l.at) }))
-    .sort((a, b) => (a.t === b.t ? 0 : a.t - b.t) || Number(b.inline) - Number(a.inline) || a.n - b.n)
-}
-
 // 行内的后记 + 事件里的后记，截到 until，按时间排。mergeRow 和逐条读的指路表共用。
 // 默认视图里，写着别条编号的、标了封存的不给。只写在这一处，列表、召回、搜索、醒来才不会各说各的
 function laterNotes(inlineNotes, id, representative, side) {
@@ -480,9 +472,9 @@ function laterNotes(inlineNotes, id, representative, side) {
   // null 是损坏的槽位，不能当作一笔被过滤的隐藏后记。
   if (side.currentSeal && Array.isArray(inlineNotes) && inlineNotes.includes(null)) throw experienceCorrupt(1)
   const given = (l) => !side.currentSeal || (ownNote(l, identity) && !l.sealed)
-  const inline = (inlineNotes || []).filter((l) => given(l) && before(l, side.until)).map((l) => ({ l, inline: true }))
-  const extra = representative ? (side.laterMap.get(id) || []).filter(given).map((l) => ({ l, inline: false })) : []
-  return byInstant([...inline, ...extra]).map((x) => x.l)
+  const inline = (inlineNotes || []).filter((l) => given(l) && before(l, side.until))
+  const extra = representative ? (side.laterMap.get(id) || []).filter(given) : []
+  return byTime([...inline, ...extra])
 }
 
 // 一条记录 + 事件 → 读出来的那条经历。三条读路径共用这一份，保证逐字段相同。
@@ -1865,10 +1857,12 @@ export function renderTwoPart(entry, { now = new Date(), lang = 'zh', excerpt, i
     const hits = (entry.matchedLater || []).filter((l) => (showSealed || !l?.sealed) && (!last || !sameLater(l, last)))
     for (const l of hits) lines.push(L.hit + (String(l.thought || '').trim() ? l.thought : (l.feeling || []).join(L.feelSep)) + L.day(laterDay(l)))
     if (last) lines.push((hits.length ? L.latest : L.laterOnly) + String(last.thought) + L.day(laterDay(last)))
-    const shown = hits.length + (last ? 1 : 0)
-    if (later.length > shown) lines.push(L.more(later.length, later.length - shown)), more = true
     // 后来再想起时的感觉：取最近一条写了感觉的后记；她没写，就不替她说
-    const felt = [...later].reverse().find((l) => Array.isArray(l.feeling) && l.feeling.length)
+    const felt = later.findLast((l) => Array.isArray(l?.feeling) && l.feeling.length)
+    // 那笔要是只写了感觉、没写想法，下面那行就把它说全了，也算列出来了
+    const feltOnly = felt && !String(felt.thought || '').trim() && !hits.some((l) => sameLater(l, felt))
+    const shown = hits.length + (last ? 1 : 0) + (feltOnly ? 1 : 0)
+    if (later.length > shown) lines.push(L.more(later.length, later.length - shown)), more = true
     if (felt) lines.push(L.felt + felt.feeling.join(L.feelSep) + L.day(laterDay(felt)))
   } else {
     lines.push(L.noLater)
@@ -1908,7 +1902,7 @@ const defaultNewExperienceId = ({ now }) => 'exp_' + now.getTime().toString(36) 
 const planRelated = (dir, text, plan, unsure) => recallInner(dir, text, { ranker: 'related' }, plan, unsure ? {} : null)
 const markTogether = (dir, ids) => writeRecallMarks(dir, ids, 'file', undefined, { direct: true }).size === ids.length
 
-export const internals = { byInstant, planRelated, markTogether, literalRank, WEIGHTS, FILE, normalize, legacyId, loadView, identitiesOf, identifyRaw, newExperienceId: defaultNewExperienceId, defaultNewExperienceId }
+export const internals = { planRelated, markTogether, literalRank, WEIGHTS, FILE, normalize, legacyId, loadView, identitiesOf, identifyRaw, newExperienceId: defaultNewExperienceId, defaultNewExperienceId }
 // 兼容旧调用：只要一句摘要的地方仍可用
 // 宿主拿用户的原话直接来召回、再自动塞进提示词：默认走 strict 的新口径（cover）。
 // 旧口径（legacy）在同批用例上编造率 27.8%（见 docs/reports/eval.md），自动递回不能默认用它；

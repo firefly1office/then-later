@@ -7,7 +7,8 @@ import { createHash } from 'node:crypto'
 import { copyDown, writeManifest, rollback as rollbackFromBackup } from './lib/migration-backup.mjs'
 import { withFileLock, withWriteLock, writeFileAtomic } from '../packages/core/lib/file-lock.js'
 import { eventsFile } from '../packages/core/lib/later-events.js'
-import { loadAll, internals } from '../packages/core/lib/self-experience.js'
+import { loadAll } from '../packages/core/lib/self-experience.js'
+import { byTime } from '../packages/core/lib/as-of.js'
 import { buildIdentityTable, classifyRow } from '../packages/core/lib/identity.js'
 import * as tombstones from '../packages/core/lib/tombstones.js'
 import { decodeUtf8 } from '../packages/core/lib/entry-input.js'
@@ -285,13 +286,13 @@ function applyMigration({ dataDir, backupDir, rows, file, rawText, events, skipp
       ? (Array.isArray(r.later) ? r.later.filter(Boolean) : [])
       : []
     const items = [
-      ...keptInline.map((e) => ({ sig: sigOf(e), at: String(e.at || ''), kind: 0 })),
-      ...freshForId.map((e) => ({ sig: sigOf(e), at: String(e.at || ''), kind: 0 })),
+      ...keptInline.map((e) => ({ sig: sigOf(e), at: e.at, day: e.day })),
+      ...freshForId.map((e) => ({ sig: sigOf(e), at: e.at, day: e.day })),
       // 已有事件保持真实文件行序；formerId 不能在同刻被排到当前 id 后面。
-      ...existingForId.map((e) => ({ sig: sigOf(e), at: String(e.at || ''), kind: 1 }))
+      ...existingForId.map((e) => ({ sig: sigOf(e), at: e.at, day: e.day }))
     ]
     // 先后照读取那边的规则排，不然时区写法不一样时会误报「校验不一致」
-    viewAfter.set(id, internals.byInstant(items.map((x) => ({ l: x, inline: x.kind === 0 }))).map((x) => x.l.sig))
+    viewAfter.set(id, byTime(items).map((x) => x.sig))
   }
   // 换上去的内容；没换就是 null
   let wroteReceipt = false
@@ -317,15 +318,15 @@ function applyMigration({ dataDir, backupDir, rows, file, rawText, events, skipp
       if (fresh.length) {
         // 事件文件按时间插入，而不是整批追加：同一时间戳时，行内后记原本在事件之前，
         // 追加到末尾会把"现在怎么想"从后一条换成前一条。
-        const items = []
+        // 一样早的，刚搬过去的排在前面
+        const items = fresh.map((e) => ({ line: JSON.stringify(e), at: e.at, day: e.day }))
         for (const line of existing.split('\n')) {
           if (!line.trim()) continue
-          let at = ''
-          try { const r = JSON.parse(line); if (r?.at) at = String(r.at) } catch { /* 坏行保留 */ }
-          items.push({ line, at, kind: 1 })
+          let one = null
+          try { one = JSON.parse(line) } catch { /* 坏行保留 */ }
+          items.push({ line, at: one?.at, day: one?.day })
         }
-        for (const e of fresh) items.push({ line: JSON.stringify(e), at: String(e.at || ''), kind: 0 })
-        const body = internals.byInstant(items.map((x) => ({ l: x, inline: x.kind === 0 }))).map((x) => x.l.line).join('\n') + '\n'
+        const body = byTime(items).map((x) => x.line).join('\n') + '\n'
         patiently(() => writeFileAtomic(receiptFile, nextReceipt))
         wroteReceipt = true
         swappedEvents = replaceIf(ev, existing, body)

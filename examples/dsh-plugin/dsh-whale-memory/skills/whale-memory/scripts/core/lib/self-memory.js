@@ -1,7 +1,7 @@
 // 她自己的记忆：统一读取她自己的经历、日记、自述；按相关度取回
 // 匹配口径和 self-experience.recall 是同一套（query-match.js）：虚词不算、长查询要过比例门槛
 import { clipText } from './text-boundary.js'
-import { localDay } from './as-of.js'
+import { byTime, localDay } from './as-of.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { loadAll } from './self-experience.js'
@@ -33,7 +33,7 @@ function itemOf(r) {
     thought: clipText(String(r.then.thought || ''), 200),
     later: (r.later || []).map((l) => String(l.thought || '')).join(' '),
     ...(notes.length ? { laterNotes: notes } : {}),
-    ...(happenedOn(r) ? { happened: happenedOn(r) } : {}),
+    ...(happenedOn(r) ? { happened: happenedOn(r), day: r.day } : {}),
     ...(saidByThem(r) ? { speaker: 'user' } : {}),
     origin: 'own-time',
     author: 'self'
@@ -80,12 +80,9 @@ export function recall(dir, query, { includeDiary = false, limit = 4, minOverlap
 function withTwin(item, rowOf) {
   const own = rowOf.get(item)
   if (!own) return item
-  let twin = null, last = null
-  for (const row of rowOf.values()) {
-    if (row === own || row.then.text !== own.then.text) continue
-    const note = afterwards(row).at(-1)
-    if (note && (!last || note.at >= last.at)) { twin = row; last = note }
-  }
+  const others = [...rowOf.values()].filter((row) => row !== own && row.then.text === own.then.text)
+    .map((row) => ({ twin: row, last: afterwards(row).at(-1) })).filter((x) => x.last)
+  const { twin, last } = byTime(others, (x) => x.last).at(-1) || {}
   if (!twin || last.thought === afterwards(own).at(-1)?.thought) return item
   return { ...item, sameTextLater: { id: twin.id, day: twin.day || localDay(twin.at), laterNotes: afterwards(twin).map((l) => l.thought) } }
 }
@@ -98,7 +95,7 @@ function twinHint(twin, lang, maxChars) {
 }
 
 const titleOf = (items, lang) => Array.isArray(items) && items.some((r) => r?.speaker === 'user')
-  ? (lang === 'en' ? '[Your memories (words after "' + SAID.en + '" are theirs; thoughts and the rest are yours)]' : '【我的记忆（「' + SAID.zh + '」后面是对方的话，想的和别的是我自己的）】')
+  ? (lang === 'en' ? '[Your memories ("' + SAID.en + '" marks their words; the rest is yours)]' : '【我的记忆（「' + SAID.zh + '」是对方的话，别的是我的）】')
   : (lang === 'en' ? '[Your own memories (yours, not something someone told you)]' : '【我的记忆（我自己的，不是谁告诉我的）】')
 
 export function renderBlock(items, { lang = 'zh', title = titleOf(items, lang), maxChars = 320 } = {}) {
@@ -108,8 +105,9 @@ export function renderBlock(items, { lang = 'zh', title = titleOf(items, lang), 
   const lines = [title]
   let skipped = false
   for (const r of items) {
-    const wrote = r.day || localDay(r.at), when = r.happened ? toldOn(wrote, r.happened, lang) : wrote.slice(5, 10)
-    const head = '- ' + (when ? when + ' ' : '') + theirWords(r.speaker === 'user', lang) + clipText(String(r.text), 70)
+    const wrote = r.day || localDay(r.at), short = (day) => (!r.happened || r.happened.slice(0, 4) === wrote.slice(0, 4) ? day.slice(5, 10) : day)
+    const when = r.happened ? toldOn(short(wrote), short(r.happened), lang) : short(wrote)
+    const lead = '- ' + (when ? when + ' ' : '') + theirWords(r.speaker === 'user', lang), text = String(r.text), head = lead + clipText(text, 70)
     const thought = r.thought ? thoughtOf(clipText(String(r.thought), 40)) : ''
     const later = (n, lastOnly) => (laterHint(r.laterNotes, lang, n, lastOnly) || laterHint([r.later], lang, n)) + twinHint(r.sameTextLater, lang, n)
     const long = later()
@@ -119,8 +117,9 @@ export function renderBlock(items, { lang = 'zh', title = titleOf(items, lang), 
       lines.push(head + thought)
       continue
     }
-    // 后来那笔一定跟着原话。放不下先省「当时想」，再把后来那笔缩短，还不行这条就不递：只剩前半句，取消了的约会看着还在
-    const line = [head + thought + long, head + long, head + later(60), head + later(24), head + later(24, true)].find((s) => joinLines([...lines, s]).length <= maxChars)
+    // 后来那笔一定跟着原话。放不下先省「当时想」，再把后来那笔、原话缩短，还不行这条就不递：只剩前半句，取消了的约会看着还在
+    const brief = text.length > 30 ? lead + clipText(text, 30) + '…' : head
+    const line = [head + thought + long, head + long, head + later(60), head + later(24), head + later(24, true), brief + later(24), brief + later(24, true)].find((s) => joinLines([...lines, s]).length <= maxChars)
     if (line) lines.push(line)
     else skipped = true
   }

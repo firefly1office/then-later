@@ -44,3 +44,17 @@ export function localDay(at) {
   const t = Date.parse(s)
   return Number.isFinite(t) ? dayOf(t) : s.slice(0, 10)
 }
+
+/** 认不出的时间给 null。1970-01-01 也是时间，不能当成没写。只认文字：写坏成对象的，拿去解析会当场抛错，连累整库读不了 */
+export const timeOf = (value) => { const time = typeof value === 'string' ? Date.parse(value) : NaN; return Number.isFinite(time) ? time : null }
+
+// 后来的几笔按写下的先后排。同一刻有人写 +08:00、有人写 Z，按字面排会把先后弄反，最近那句就不是最近的了。
+// 只写了日子的，算那天刚开始；都认不出的跟着前一笔走，不然会把两头本来排得对的也搅乱。一样早的照原来的次序
+export function byTime(notes, noteOf = (x) => x) {
+  let last = -Infinity
+  return notes.map((x, n) => {
+    const note = noteOf(x)
+    last = timeOf(note?.at) ?? (/^\d{4}-\d{2}-\d{2}$/.test(note?.day) ? timeOf(note.day + 'T00:00') : null) ?? last
+    return { x, n, t: last }
+  }).sort((a, b) => (a.t === b.t ? 0 : a.t - b.t) || a.n - b.n).map((one) => one.x)
+}

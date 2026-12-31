@@ -3,7 +3,7 @@ import type { AsOf } from './self-experience.js'
 export interface DetailEvidence {
   field: 'then.text' | 'then.scene' | 'then.thought' | 'then.quote' | 'then.quote.source' | 'then.feeling' | 'later.thought' | 'later.feeling'
   at: string
-  /** at 是世界时；这是本机的哪一天，认不出时间就没有这一项 */
+  /** at 是世界时；这是写下那天，跟别处说的是同一天。认不出时间就没有这一项 */
   day?: string
   text: string
   source?: string

@@ -4,7 +4,7 @@ import { assertSealReadable } from './visibility.js'
 import { queryTerms, matchedTerms } from './query-match.js'
 import { beforeImaginedLabel } from './event-evidence.js'
 import { withConsistentRead } from './consistent-read.js'
-import { localDay } from './as-of.js'
+import { localDay, timeOf } from './as-of.js'
 import { saidByThem } from './stored-lines.js'
 import { happenedOn } from './with-person.js'
 
@@ -132,7 +132,10 @@ function candidate(row, topic, attribute, terms, clues) {
   if (!hit) return null
   const [field, text, at] = hit
   // at 照原样是世界时，夜里写的会差一天：哪天看 day，跟别的口说的是同一天
-  const on = at => { const day = at === row.at ? row.day : localDay(at); return day ? { day } : {} }
+  const on = at => {
+    const day = at === row.at ? row.day : row.later.find(note => note.at === at)?.day || (timeOf(at) === null ? '' : localDay(at))
+    return day ? { day } : {}
+  }
   const evidence = [{ field, at, ...on(at), ...excerpt(text, anchor) }]
   if (field === 'then.quote' && row.then.quote.source) evidence[0].source = row.then.quote.source
   // 最近一笔可能只写了感受，前一笔「取消了」不能因此不附

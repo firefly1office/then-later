@@ -96,6 +96,16 @@ test('memory：后来有两笔，字数紧时先省前一笔，最近那笔「�
   }
 })
 
+test('memory：原话很长、字数又紧时，缩短原话也要带上「取消了」，不整条丢掉', t => {
+  const { dir } = vault(t, ['取消了'])
+  exp.addExperience(dir, { text: '灯笼会的安排：' + '先到渡口集合再一起走过去，'.repeat(6) })
+  exp.reviseExperience(dir, { id: exp.loadAll(dir).at(-1).id, thought: '改期了' })
+  const items = memory.recall(dir, '灯笼会')
+  const block = memory.renderBlock(items, { maxChars: 80 })
+  assert.match(block, /灯笼会的安排.*…（后来想：改期了）/)
+  assert.ok(block.length <= 80)
+})
+
 test('醒来：昨天那件、没弄完的、到了日子的，都带着后来那笔', t => {
   const { data } = vault(t)
   const line = '（后来想：' + OFF + '）'

@@ -1,3 +1,4 @@
+import { byTime } from './as-of.js'
 import { beforeImaginedLabel } from './event-evidence.js'
 import { clipText, wholeRange } from './text-boundary.js'
 
@@ -78,8 +79,7 @@ export function laterHint(thoughts, lang, maxChars = 120, lastOnly = false) {
 export function afterwards(row) {
   const st = row?.unfinishedState
   const note = st && ['done', 'shelved'].includes(st.choice) && row.then?.unfinished ? [{ at: st.at, thought: st.note }] : []
-  return [...(Array.isArray(row?.later) ? row.later : []), ...note].filter((l) => typeof l?.thought === 'string' && l.thought.trim())
-    .map((l, n) => ({ at: Date.parse(l.at) || 0, n, thought: l.thought, raw: l })).sort((a, b) => a.at - b.at || a.n - b.n)
+  return byTime([...(Array.isArray(row?.later) ? row.later : []), ...note].filter((l) => typeof l?.thought === 'string' && l.thought.trim()))
 }
 
 // 正文写着「他说了下面这句」，原话在 quote 里：摘要里提一声，按 id 另读

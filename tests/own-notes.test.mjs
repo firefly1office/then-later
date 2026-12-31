@@ -153,6 +153,34 @@ test('最近一笔只写了感受，前一笔「取消了」哪个口都还说�
   assert.doesNotMatch(card, /全部/)
 })
 
+test('只写了日子的按那天排；时间写坏的一笔挡不住别的，也不冒充日子', (t) => {
+  const row = (id, text, later) => ({ id, ...day(1), then: { text }, later })
+  const mem = store(t, [
+    row('exp_a', '灯会', [{ at: '2026-03-12T10:00:00+08:00', day: '2026-03-12', thought: '已经取消' }, { day: '2026-03-09', thought: '照常出发' }]),
+    row('exp_b', '渡轮', [{ at: '2026-03-12T10:00:00+08:00', day: '2026-03-12', thought: '照常出发' }, { day: '2026-03-13', thought: '已经取消' }]),
+    row('exp_c', '风铃', [{ at: { toString: '不详' }, thought: '挂在檐下' }]),
+    row('exp_d', '陶罐', [{ at: '坏时间', thought: '裂了一道' }])
+  ])
+  assert.equal(exp.loadAll(mem).length, 4)
+  for (const id of ['exp_a', 'exp_b']) assert.match(exp.renderTwoPart(exp.currentView(mem, id)), /后来你想过：已经取消/)
+  for (const query of ['灯会', '渡轮']) {
+    const items = selfMemory.recall(mem, query)
+    for (let maxChars = 1; maxChars <= 200; maxChars++) {
+      const block = selfMemory.renderBlock(items, { maxChars })
+      assert.ok(!block.includes('照常') || block.includes('取消'), query + maxChars + '：' + block)
+    }
+  }
+  assert.equal('day' in recallDetail(mem, '陶罐').candidates[0].evidence.at(-1), false)
+})
+
+test('只有一笔、只写了感受：那笔已经说全了，不再说还有没列出的', (t) => {
+  const mem = store(t, [{ id: 'exp_a', ...day(1), then: { text: '河口' }, later: [{ ...day(3), thought: '', feeling: ['松了口气'] }] }])
+  const card = exp.renderTwoPart(exp.currentView(mem, 'exp_a'))
+  assert.match(card, /松了口气/)
+  assert.doesNotMatch(card, /没列出/)
+  assert.match(card, /以上是这条写下的全部/)
+})
+
 test('全量读出来的条目交给默认渲染，封着的那笔后记不写出来；说明要看才写', (t) => {
   const mem = store(t, [{ id: 'exp_a', ...day(1), then: { text: '河口' }, later: [{ ...day(3), thought: '照常' }, { ...day(4), thought: '封着的', sealed: true }] }])
   const [row] = exp.loadAll(mem, { includeSealed: true, reason: 'test' })
