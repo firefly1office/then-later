@@ -464,3 +464,20 @@ test('零条也核对 who，但不附碰词提醒', (t) => {
   for (const who of [undefined, ['乙']]) assert.deepEqual(ask(who), { ok: true, items: [] })
   assert.equal(ask(['乙', ' ']).ok, false)
 })
+
+test('按人查重看的是同一批人，有一边没标照常比', (t) => {
+  const { call } = mcp(t, { similarCheck: true })
+  const text = '明天下午的体检约好了，地点还是上次的西门'
+  const write = who => call('memory_write', { text, ...(who && { who }) })
+  const a = write(['甲'])
+  const b = write(['乙'])
+  assert.ok(b.id && !b.similar)
+  const both = write(['甲', '乙'])
+  assert.ok(both.id)
+  assert.equal(write(['乙', '甲']).similar.id, both.id)
+  assert.equal(write(['甲']).similar.id, a.id)
+  assert.equal(write().similar.text, text)
+  const { call: plain } = mcp(t, { similarCheck: true })
+  const first = plain('memory_write', { text })
+  assert.equal(plain('memory_write', { text, who: ['甲'] }).similar.id, first.id)
+})
