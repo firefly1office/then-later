@@ -10,7 +10,7 @@ This library used to be called whale-memory. It is now **then-later**: *then* is
 Going back before 0.13 (tested on 0.1.0 and 0.12.0) makes sealed text searchable. Always restore with the new version. Overwriting with 0.20.0 restored withdrawn and sealed text.
 If you used SQLite-only writes (tested on 0.30.0, 0.40.0 and 0.42.0), copy the entire memory directory, including the database, side files, tombstones and audit log. Follow the three steps below before upgrading.
 
-If you used `dualWrite: false`, some records and events may exist only in SQLite. Reading the files directly in the new version can miss them or fail if seal histories differ. Export to files with the version that wrote the database first. The regular `export` command packages existing files without filling in missing rows. The experience view from `exportMemory` omits details such as seal notes.
+If you used `dualWrite: false`, some records and events may exist only in SQLite. Reading the files directly in the new version can miss them or fail if the SQLite seal log runs ahead of the file log or diverges from it. Export to files with the version that wrote the database first. The regular `export` command packages existing files without filling in missing rows. The experience view from `exportMemory` omits details such as seal notes.
 
 On the copy, call `readSnapshot(memoryDir)` from `packages/core/lib/sqlite-store.js` in that version’s source tree. This is an internal function. Check the records and all six event types.
 

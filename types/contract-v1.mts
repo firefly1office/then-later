@@ -52,7 +52,7 @@ const hits: ReadExperience[] = reader.recall(dir, '契约', {
   mark: false
 })
 
-// §0.1-4 / §3.4-*：封存的返回形状是「必有 ok，其余可选」，失败走 error 而不是异常
+// §0.1-4 / §3.4-*：封存的返回形状是「必有 ok，其余可选」，业务失败看 error，存储选项不合法可能抛异常
 const sealRes = setSealed(dir, { id, sealed: true, note: '理由' })
 const sealOk: boolean = sealRes.ok
 const sealNoop: boolean | undefined = sealRes.ok ? sealRes.noop : undefined

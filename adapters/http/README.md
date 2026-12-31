@@ -148,7 +148,7 @@ HTTP 错误（4xx / 5xx）：
 | 状态码 | 错误码 | 什么时候会遇到、该怎么办 |
 | --- | --- | --- |
 | 400 | `invalid_json` | 请求体不是合法 JSON，或者不是 UTF-8 编码。改成 UTF-8 的合法 JSON；Windows 命令行里直接发中文，常常不是 UTF-8。 |
-| 400 | `invalid_arguments` | 参数没过工具的 `inputSchema`：字段名拼错、缺必填、类型不对、多出字段；或者字符串超长、`asOf` 写法不对（见「参数校验」）。按 `GET /v1/tools` 改参数。`memory_search` 的 `limit`、`maxChars` 校验失败回 `rejected`。 |
+| 400 | `invalid_arguments` | 参数没过工具的 `inputSchema`：字段名拼错、缺必填、类型不对、多出字段；或者字符串超长、`asOf` 写法不对（见「参数校验」）。按 `GET /v1/tools` 改参数。`memory_search` 的 `limit`、`maxChars` 校验失败，或 `memory_read`、`memory_recall` 的 `limit` 数值越界，回 `rejected`。 |
 | 400 | `rejected` | 库拒绝这组参数，比如空正文、超长、找不到引用。按 `message` 改内容，别原样重试。 |
 | 400 | `invalid_idempotency_key` | 写工具带了 `Idempotency-Key`，但不是 1–128 个 `A-Z a-z 0-9 _ . : -`。换合法键，或去掉。 |
 | 401 | `unauthorized` | 没带令牌，或令牌不对。加 `Authorization: Bearer $TOKEN`。响应带 `WWW-Authenticate: Bearer`。 |
@@ -174,7 +174,7 @@ HTTP 错误（4xx / 5xx）：
 
 必填、类型、枚举也一样校验。
 
-字符串有长度上限（按字数算）：`memory_recall` 和 `memory_detail` 的 `query` 最多 500 字，其余没写上限的字符串最多 2000 字（数组里的、嵌套对象里的也算）。`memory_search` 自身也限制 `query` 最多 500 字。`GET /v1/tools` 不列 HTTP 额外加的限制，上限写在 `GET /v1/info` 的 `limits.stringChars` / `limits.fieldChars` 里。
+`memory_recall` 和 `memory_search` 的 `query` 最多 500 个码点，`memory_detail` 的最多 500 个 UTF-16 码元。其余没写上限的字符串最多 2000 个码点（数组里的、嵌套对象里的也算）。`GET /v1/tools` 不列 HTTP 额外加的限制，上限写在 `GET /v1/info` 的 `limits.stringChars` / `limits.fieldChars` 里。
 
 写入时，库还会按 UTF-16 码元检查正文，最多 2000 个。Python 可用 `len(text.encode('utf-16-le')) // 2` 计算。`'😀' * 1000` 刚好写得下，再加一个就会收到 `400 rejected`。
 

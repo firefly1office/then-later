@@ -86,7 +86,7 @@ The file stores no supersession links. The next event for the same key supplies 
 
 ## Checking the file
 
-`then-later doctor <memory-dir>` checks for invalid UTF-8 in this file. It skips `isValid`. For a count across event files, run `then-later selftest --data <data-root> --lang en`. The memory directory must be at `<data-root>/plugin-data/biomimetic-memory/`. With one invalid fact row, the English result included the following check.
+`then-later doctor <memory-dir>` checks this file for invalid UTF-8 and malformed fact events. For a count across event files, run `then-later selftest --data <data-root> --lang en`. The memory directory must be at `<data-root>/plugin-data/biomimetic-memory/`. With one invalid fact row, the English result included the following check.
 
 ```json
 {
