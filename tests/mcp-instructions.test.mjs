@@ -48,3 +48,14 @@ test('读写和只读说明都不预设角色或性别，两个抽屉都只限�
     assert.match(rules[2], /sealed.*only the owner.*unsaid.*imagined.*封存.*本人.*没说出口.*想象.*发生过/i)
   }
 })
+
+test('memory_write 的 weight 说明三档、默认值和自动想起的影响', () => {
+  for (const lang of ['zh', 'en']) {
+    const handle = createServer({ ...cfg, readonly: false, lang })
+    const { tools } = handle({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }).result
+    const weight = tools.find(x => x.name === 'memory_write').inputSchema.properties.weight
+    for (const level of weight.enum) assert.ok(weight.description?.includes(level), level)
+    assert.match(weight.description, lang === 'zh' ? /normal.*默认/ : /normal.*default/)
+    assert.match(weight.description, lang === 'zh' ? /important.*自动/ : /important.*automatically/)
+  }
+})

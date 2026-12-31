@@ -467,7 +467,11 @@ export function buildTools(cfg) {
         remindOn: str(say('可选：哪天想起没弄完的这件，YYYY-MM-DD，要连 unfinished 一起写。到那天醒来时会看到。改日子就把这件结掉、另写一件，写的时候带 confirm: true', 'Optional: the day to come back to the unfinished thing, YYYY-MM-DD, together with unfinished. You will see it when you wake up that day. To change the day, mark this one done and write another with confirm: true')),
         remindWhen: strs(say('可选：碰到哪几个词想起没弄完的这件，最多 3 个，写具体的，要连 unfinished 一起写。以后拿来找的话里有这个词，就会附上这件', 'Optional: up to 3 specific words that should bring the unfinished thing back, together with unfinished. When a later search contains one of them, this comes with the result')),
         quote: { type: 'object', properties: { text: str(say('原文', 'The original text')), source: str(say('出处', 'Where it comes from')) }, required: ['text'], additionalProperties: false, description: say('当时读到的原文锚，可不填', 'Optional: the passage read at the time') },
-        weight: { type: 'string', enum: ['important', 'normal', 'minor'] }, kind: str(say('读书 / 发呆 / 写东西 / 想事 / 回想 / 其它', 'reading / daydreaming / writing / thinking / look-back; leave it out for anything else')),
+        weight: { type: 'string', enum: ['important', 'normal', 'minor'], description: say(
+          'important 留给要紧的事，相关时更容易自动想起。normal 是日常记录（默认），minor 是随手记的小事。',
+          'Use important for things that matter most. They are more likely to come up automatically when relevant. Use normal for everyday entries (default) and minor for small details.'
+        ) },
+        kind: str(say('读书 / 发呆 / 写东西 / 想事 / 回想 / 其它', 'reading / daydreaming / writing / thinking / look-back; leave it out for anything else')),
         refs: strs(say('这段是从哪几段经历想到的（id），可不填。对方改了主意，就填原来那件的，改成了什么写在最前面：以后想起原来那件，卡片上常会带出这条的开头', 'Optional: ids of the experiences this one grew out of. If someone changed their mind, give the id of the earlier entry and start with what changed: when the earlier entry comes up, its card will often show the opening words of this one')),
         confirm: { type: 'boolean', description: say('回执说最近记过相近的一条、你看过后仍要写下时填 true；平时不填', 'Set it to true only when the reply showed a similar recent entry and, having looked, you still want this one written; otherwise leave it out') }
       }, ['text']),
