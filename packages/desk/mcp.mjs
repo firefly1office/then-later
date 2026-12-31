@@ -67,7 +67,7 @@ function tools() {
     },
     {
       name: 'desk_wait', title: 'Wait for an offered time slot', annotations: READ,
-      description: 'Wait for the current plan to leave scheduled state, normally until offered. It never enters the slot or starts a writer. timeoutMs is optional and capped at 60000.',
+      description: 'Wait for the current plan to leave scheduled state, normally until offered. It never enters the slot or starts a writer. If set, timeoutMs must be an integer from 1 to 60000.',
       inputSchema: S({ timeoutMs: int('Optional wait limit, 1–60000 milliseconds; default 10000.') }),
       [runOperation]: true,
     },

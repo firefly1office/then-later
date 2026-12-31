@@ -51,7 +51,7 @@ log.summarize({ days: 7 })
 | `at` | 你/库 | 毫秒时间戳；可传入，默认 `Date.now()` |
 | `action` | 你 | 白名单在 `createSelfActionLog({ actions })` 时传入，库不内置词表；传空数组则不限制。超过 40 个码元会被截断 |
 | `source` | 你声明 | `asked` / `self` / `unknown`；传别的值一律记 `unknown`，不猜 |
-| `outcome` | 你声明 | 小写短标识（`ok` / `conflict` / `disabled` …），以字母开头、最长 24 个字符；非法值记 `unknown`；默认 `ok` |
+| `outcome` | 你声明 | 先去首尾空白、转小写。英文字母开头，只用英文字母、数字和下划线，最长 24 个字符；非法值记 `unknown`；默认 `ok` |
 | `itemRef` | 你 | 指向被操作对象的 id，可选；超过 64 个码元会被截断 |
 | `triggerLen` | 你 | 触发文本长度，可选 |
 | `triggerDigest` | 你 | 你自己算的摘要（建议 HMAC），可选 |

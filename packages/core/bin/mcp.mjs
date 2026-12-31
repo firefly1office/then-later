@@ -896,7 +896,7 @@ const USAGE_EN = `then-later-mcp ${VERSION} — MCP server (stdio or local HTTP)
   --similar-check false  Skip the recent-entry check before memory_write.
   --profile compact|full Limit tools to everyday tasks or use the full set (default).
   --search-extensions true  Allow basisChars in memory_search.
-  --lang zh|en           Language for help and model text. Defaults to THEN_LATER_LANG or system locale.
+  --lang zh|en           Language for help and model text. Checks THEN_LATER_LANG, then WHALE_LANG, then the system locale.
   --http [host:]port     Use local HTTP on a loopback address, e.g. --http 7412.
   --token-file <file>    Read or create an HTTP token file, or set THEN_LATER_MCP_TOKEN.
   --help, -h             Show help.
@@ -919,7 +919,7 @@ export const USAGE = [
   '  --profile     compact = 只给日常的几个工具；默认 full',
   '  --search-extensions',
   '                true = memory_search 可以连引用的原文一起要（basisChars，默认不开）',
-  '  --lang        给模型看的文字用中文还是英文；不给看 THEN_LATER_LANG，再看系统语言',
+  '  --lang        给模型看的文字用中文还是英文；不给依次看 THEN_LATER_LANG、WHALE_LANG 和系统语言',
   '  --http        改用本机 HTTP，比如 --http 7412；只接受回环地址',
   '  --token-file  HTTP 方式的令牌文件；不存在就生成一个，也可以用环境变量 THEN_LATER_MCP_TOKEN',
   '  --help, -h    打印这一页',

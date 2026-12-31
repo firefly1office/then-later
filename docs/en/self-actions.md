@@ -52,7 +52,7 @@ Length limits below count UTF-16 code units, like `.length` on a JavaScript stri
 | `at` | You / library | Timestamp in milliseconds. Optional; defaults to `Date.now()`. |
 | `action` | You | The allowlist is passed as `actions` to `createSelfActionLog`; the library has no built-in vocabulary. An empty array disables the allowlist. Values longer than 40 code units are truncated. |
 | `source` | Your declaration | `asked`, `self`, or `unknown`. Any other value is recorded as `unknown`; the library does not guess. |
-| `outcome` | Your declaration | A lowercase identifier, such as `ok`, `conflict`, or `disabled`. It must start with a letter and be at most 24 characters. Invalid values become `unknown`; the default is `ok`. |
+| `outcome` | Your declaration | Trimmed and lowercased before validation. Use up to 24 ASCII letters, digits or underscores, starting with a letter. Invalid values become `unknown`; the default is `ok`. |
 | `itemRef` | You | Optional ID of the object involved; values longer than 64 code units are truncated. |
 | `triggerLen` | You | Optional length of the triggering text. |
 | `triggerDigest` | You | Optional digest you calculate yourself (HMAC recommended). |

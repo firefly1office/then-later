@@ -62,7 +62,7 @@ const look = cueTable.lookupCues(table, '你还记得灯塔那个守灯人吗')
 | `turn` | `0` | 当前轮次，频控用 |
 | `cueHint` | `true` | 传了线索表后，要不要插迟疑提醒。`false` 仍查表，但不插提醒 |
 | `cueMinCover` | `0.6` | 覆盖率门槛 |
-| `cuePrefilter` | `false` | 只有传了表且没有可见线索命中时才可能跳过全库检索。`false` 不跳过，`'short'` 只跳过有 1 到 6 个不同词的消息，`'any'` 跳过任何非空消息（含 0 个词）。跳过时返回 `reason: 'no-cue'` |
+| `cuePrefilter` | `false` | 只有传了表且没有可见线索命中时才可能跳过全库检索。`false` 不跳过，`'short'` 只跳过有 1 到 6 个不同词的消息，`'any'` 跳过任何非空消息（含 0 个词）。有提醒先递提醒，否则跳过时返回 `reason: 'no-cue'` |
 | `lang` | `'zh'` | `'en'` 让库写的文字和提醒用英文，原文不翻译 |
 
 `surface` 没有出 block 时，`reason` 可能是 `vetoed` / `not-private` / `no-cue` / `no-hit` / `in-history` / `recently-shown`。守卫否决、非私聊、空白消息都在查表前返回，没有 `cue`。`in-history` 表示原文去掉首尾空白后长度至少为 8（按 JS 的 `.length` 算），且已在传入的 `history` 中。

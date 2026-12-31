@@ -68,7 +68,7 @@ The English question leaves two units, `lighthouse` and `keeper`. The question i
 | `turn` | `0` | The turn number your host supplies to the gate. |
 | `cueHint` | `true` | Set to `false` to keep lookup but omit the hint. |
 | `cueMinCover` | `0.6` | Minimum coverage for a hint. |
-| `cuePrefilter` | `false` | Skip full recall only with a table and no visible cue matches. `false` never skips. `'short'` skips messages with 1 to 6 distinct units. `'any'` skips any nonblank message, even one with zero units. A skip returns `reason: 'no-cue'`. |
+| `cuePrefilter` | `false` | Skip full recall only with a table and no visible cue matches. `false` never skips. `'short'` skips messages with 1 to 6 distinct units. `'any'` skips any nonblank message, even one with zero units. Reminders take priority. Otherwise, a skip returns `reason: 'no-cue'`. |
 | `lang` | `'zh'` | `'en'` switches the library's wording and hint to English. Stored text stays as written. |
 
 For an empty block, check `reason`. A guard veto (`vetoed`), a nonprivate chat (`not-private`) or blank text (`no-hit`) stops the call before lookup, so there is no `cue`. Other outcomes include `no-cue`, `no-hit`, `in-history` and `recently-shown`. You get `in-history` if the trimmed original text has a JavaScript `.length` of at least 8 and already appears in the supplied `history`.

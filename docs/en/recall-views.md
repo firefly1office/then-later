@@ -14,7 +14,7 @@ Set `candidates: true` on `memory_recall` when checking a possibly mistaken prem
 
 `memory_recall`, `memory_read` and `memory_search` accept `who`, a list of names spelled as when written. They return experiences all of those people were part of. Being there does not mean they are the one speaking, and the text or a quotation in it may mention others. To read everyone's, leave `who` out; an empty string or an empty list counts as leaving it out. A blank name, such as a space, is an error, on its own or inside a list.
 
-- `memory_recall` takes two or three keywords, such as `Zhou moving`. If fewer than `limit` entries meet the match, your most recent times with them fill in, marked `latest`, unless you asked for `candidates` and there are some. `matched` is how many of the returned `items` met the match, not how many there are in all. Entries that fill in, candidates and `lastMention` (below) are not counted, and the number is left out when you give no query. Results run in the order things happened, newest last.
+- `memory_recall` takes two or three keywords, such as `Zhou moving`. If fewer than `limit` entries meet the match, your most recent times with them fill in, marked `latest`, unless you asked for `candidates` and there are some. `matched` is how many of the returned `items` met the match, not how many there are in all. Entries that fill in, candidates and `lastMention` (below) are not counted, and `matched` is omitted when you give no query or set `limit` to 0. Results run in the order things happened, newest last.
 - `memory_read` needs no keywords. It returns the last entries with them, in the order they were written.
 - `memory_search` returns the original wording and times, grouped by conversation.
 

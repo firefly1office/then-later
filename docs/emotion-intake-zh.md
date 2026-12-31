@@ -89,7 +89,7 @@ if (r.write && allowWrite(state, { turnIndex: 1, now })) {
 状态函数：
 
 - `allowWrite(state, { turnIndex, now })`：只读，不修改 `state`。`turnIndex` 默认 0，请传递增的回合号。`recordWrite` 和 `recordMoment` 本身不检查配额。
-- `recordWrite(state, { turnIndex, now, write })`：不修改入参，返回新 state（`intakeLog` 保留最近 100 条）。`state` 要传对象（可用 `{}`，不能为 `null`），还要传有限的毫秒时间戳 `now`，以及 `dim` 为 `'v'` 或 `'a'`、`value` 为有限数、`source` 为非空白字符串的候选。缺失或不合格返回 `null`，不占配额。
+- `recordWrite(state, { turnIndex, now, write })`：不修改入参，返回新 state（`intakeLog` 保留最近 100 条）。`state` 要传对象（可用 `{}`，不能为 `null`），还要传 `now`（毫秒时间戳、`Date` 或 ISO 时间串），以及 `dim` 为 `'v'` 或 `'a'`、`value` 为有限数、`source` 为非空白字符串的候选。缺失或不合格返回 `null`，不占配额。
 - `momentDue` 只读。`recordMoment` / `mergeMomentWindow` **会原地更新**你传入的 `state`，请自备状态容器。
 - 另有 `classifyClause`、`featureFlags`、`categoryOf`、`wordsInText`、`askedSelf`、`toneFactor` 等纯函数可单独使用。
 

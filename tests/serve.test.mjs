@@ -769,7 +769,7 @@ test('复审 4.5：令牌文件的权限——Windows 上新建后去掉继承�
   assert.equal(loadToken({ tokenFile: file }).created, false)
 })
 
-test('复审 4.6：令牌文件放在数据根里面（备份会把它带走）拒绝启动', (t) => {
+test('复审 4.6：令牌文件放在数据根里面时拒绝启动', (t) => {
   const base = tmp(t)
   const data = path.join(base, 'data')
   fs.mkdirSync(data)

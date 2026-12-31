@@ -117,9 +117,9 @@ export function parseServeArgs(argv, env = process.env) {
   const exitOnStdinClose = flag('exit-on-stdin-close')
   const tokenFile = get('token-file') ? path.resolve(get('token-file')) : ''
   if (given('token-file') && !tokenFile) throw new Error('--token-file needs a path（--token-file 后面要跟文件路径）')
-  // 令牌文件放进数据根，备份 / 导出就会把它一起带走（导入别人的包还会把它换掉）
+  // 令牌文件放在数据根之外，免得跟记忆一起导出
   if (tokenFile && inside(tokenFile, base.data)) {
-    throw new Error('--token-file must be outside the data root ' + base.data + ': backups and exports would carry the token away. Put it somewhere only you can read, e.g. %APPDATA%\\then-later\\serve.token or ~/.config/then-later/serve.token（令牌文件不能放在数据根 ' + base.data + ' 里面：备份和导出会把令牌一起带走。请放到数据根之外、只有你自己能读的地方）')
+    throw new Error('--token-file must be outside the data root ' + base.data + '. Put it somewhere only you can read, e.g. %APPDATA%\\then-later\\serve.token or ~/.config/then-later/serve.token（令牌文件不能放在数据根 ' + base.data + ' 里面。请放到只有你自己能读的地方）')
   }
   if (!tokenFile && !String(readEnv('SERVE_TOKEN', env) || '').trim()) {
     throw new Error('A token is required: pass --token-file <path> (created if missing) or set THEN_LATER_SERVE_TOKEN（必须有令牌：用 --token-file <文件>（不存在会生成），或者设环境变量 THEN_LATER_SERVE_TOKEN。没有令牌就不启动）')
@@ -654,7 +654,7 @@ const USAGE_EN = `then-later-serve ${VERSION} — Local HTTP/JSON server (loopba
   --quiet true           Skip request logs. Server errors still go to stderr.
   --exit-on-stdin-close true  Finish pending requests and stop at EOF. Requires piped stdin.
   --similar-check true   Ask before writing a similar recent entry. Off by default.
-  --lang zh|en           Language for help and model text. Defaults to THEN_LATER_LANG or system locale.
+  --lang zh|en           Language for help and model text. Checks THEN_LATER_LANG, then WHALE_LANG, then the system locale.
 
 Use --name value or --name=value. Unknown, repeated or extra arguments exit with code 2.
 GET /healthz (no token), /v1/info, /v1/tools, /v1/doctor, /v1/metrics
@@ -668,7 +668,7 @@ export const USAGE = [
   '                     [--similar-check true] [--lang zh|en]',
   '',
   '  --data        数据根目录（下面有 plugin-data/）；不给就看 THEN_LATER_DATA_DIR 或旧名 WHALE_DATA_DIR，指向不同目录时报错，都没设用 ./data',
-  '  --token-file  令牌文件；不存在就生成一个。必须在数据根之外（备份会带走数据根里的文件）。',
+  '  --token-file  令牌文件；不存在就生成一个。必须放在数据根之外。',
   '                也可以改用环境变量 THEN_LATER_SERVE_TOKEN。两个都没有不启动',
   '  --port        端口，默认 ' + DEFAULT_PORT + '；0 = 让系统挑（启动后 stdout 第一行 JSON 里有实际地址）',
   '  --host        只接受 127.0.0.1 / ::1 / localhost（localhost 按 127.0.0.1 监听）',
@@ -680,7 +680,7 @@ export const USAGE = [
   '                那里 SIGINT / SIGTERM 都是硬杀。要求父进程用管道接 stdin；stdin 不是管道就不启动',
   '  --similar-check',
   '                true = memory_write 发现最近记过相近的一条时先不写、请对方确认（这里默认关，见 http/README）',
-  '  --lang        给模型看的文字用中文还是英文；不给看 THEN_LATER_LANG，再看系统语言',
+  '  --lang        给模型看的文字用中文还是英文；不给依次看 THEN_LATER_LANG、WHALE_LANG 和系统语言',
   '',
   '  开关只认两个半角减号开头（--name value 或 --name=value）；拼错、单横线、长破折号、全角减号、',
   '  多出来的参数、同一个开关写两次，都直接报错退出（退出码 2），不会悄悄忽略。',

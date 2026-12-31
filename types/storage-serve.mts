@@ -8,11 +8,11 @@ const file: FileBackend = await openBackend({ dir })
 const sql: SqliteBackend = await openBackend({ dir, kind: 'sqlite' })
 const count: number = await sql.transaction(db => db.count())
 const rows = await dumpRecords(file)
-rows[0].id?.trim()
+rows[0]?.id?.trim()
 const record = { id: 'a', then: { text: '灯塔' }, tag: 1 }
 const tag: number = (await sql.appendWithEvents(record, [{ kind: 'seal', row: { id: 'a', action: 'seal' } }])).tag
 const links = await file.events('link')
-links[0].reason.trim()
+links[0]?.reason.trim()
 // @ts-expect-error 必须指定目录
 openBackend({})
 // @ts-expect-error 文件后端没有事务
@@ -22,8 +22,9 @@ sql.appendEvent('link', { id: 'a', reason: '风' })
 // @ts-expect-error SQLite 要求 id
 sql.append({ text: '风' })
 
-const args = parseServeArgs([], { THEN_LATER_SERVE_TOKEN: 'x'.repeat(24) })
-const cfg = { ...args, token: loadToken().token }
+const env = { THEN_LATER_SERVE_TOKEN: 'x'.repeat(24) }
+const args = parseServeArgs([], env)
+const cfg = { ...args, token: loadToken({ env }).token }
 const app = createApp({ ...cfg, profile: 'compact' }, { now: () => 1 })
 const status: number = (await app.handle({ method: 'GET', url: '/healthz', headers: { host: 'localhost' } })).status
 const server = await listen({ mem: dir, token: cfg.token, port: 0 })
