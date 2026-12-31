@@ -5,6 +5,8 @@ export interface RecapItem {
   day: string
   text: string
   hasQuote?: boolean
+  /** 宿主标了是对方说的；没标的没有这一项 */
+  speaker?: 'user'
 }
 
 export interface Recap {

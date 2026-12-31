@@ -7,6 +7,8 @@ export interface MemoryItem {
   later?: string
   /** Later thoughts in the order written; `renderBlock` shows the latest. 后来的想法，按写下的先后 */
   laterNotes?: string[]
+  /** 宿主标了是对方说的；没标的没有这一项 */
+  speaker?: 'user'
   /** The same text was written another time, not listed here, and had later thoughts. 同一句另外记过一次，没列出来，它有后来的想法 */
   sameTextLater?: { id: string; day: string; laterNotes: string[] }
   origin: 'own-time' | 'diary'
