@@ -334,6 +334,7 @@ export function buildTools(cfg) {
         const query = String(a.query || '')
         const who = whoOf(a)
         const options = { limit: n, mode, asOf: a.asOf || null, ranker, context: a.context, ...(who === undefined ? {} : { personId: who }) }
+        if (n === 0 && who !== undefined) withPeople(who)
         const related = a.candidates ? recallWithCandidates(M, query, { ...options, includeSealed: a.includeSealed }) : null
         // limit: 0 也要真的读一次：封存日志坏行这类错误照实报出去，不能回一个成功的空结果
         const found = n === 0 ? (exp.loadAll(M, { asOf: options.asOf }), []) : related?.hits ?? exp.recall(M, query, options)
@@ -361,7 +362,7 @@ export function buildTools(cfg) {
           text: exp.renderTwoPart(withMention(r), { lang: cfg.lang, excerpt: a.excerptChars === undefined ? undefined : { query: a.query || '', maxChars: a.excerptChars } })
         })
         // matched 只数交回来的 items 里对得上的。没写找什么、只要零条，都没在比
-        return { ok: true, ...(a.asOf ? { asOf: a.asOf } : {}), ...(everyone && query.trim() ? { matched: found.length } : {}), items: items.map(card), ...reminderIn(cfg, query, a.asOf, who),
+        return { ok: true, ...(a.asOf ? { asOf: a.asOf } : {}), ...(everyone && query.trim() ? { matched: found.length } : {}), items: items.map(card), ...(n && reminderIn(cfg, query, a.asOf, who)),
           ...(lastMention ? { lastMention: card(lastMention) } : {}), ...(notes.length ? { note: notes.join(lang === 'en' ? ' ' : '') } : {}),
           // 候选为空时不再附「这些记录字面相关」那句说明
           ...(related ? { candidates, ...(candidates.length ? { candidateNote: cfg.lang === 'en'

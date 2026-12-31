@@ -455,3 +455,12 @@ test('编号列不能漏一格，末尾和中间也一样', (t) => {
   }
   assert.deepEqual(readTimeline(dir, { personId: ['甲', '甲'] }).rows.map(r => r.id), [id])
 })
+
+test('零条也核对 who，但不附碰词提醒', (t) => {
+  const { put, call } = mcp(t)
+  const id = put('开会', '乙', null, { unfinished: '带雨具', remindWhen: ['雨伞'] })
+  const ask = (who, limit = 0) => call('memory_recall', { query: '雨伞', limit, ...(who && { who }) })
+  assert.equal(ask(['乙'], 1).reminder.id, id)
+  for (const who of [undefined, ['乙']]) assert.deepEqual(ask(who), { ok: true, items: [] })
+  assert.equal(ask(['乙', ' ']).ok, false)
+})
