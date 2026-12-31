@@ -5,6 +5,8 @@ export interface DetailEvidence {
   at: string
   text: string
   source?: string
+  /** 原话太长只摘了一段；全文按编号读。 */
+  truncated?: true
 }
 export interface DetailResult {
   status: 'supported' | 'related' | 'ambiguous' | 'unmatched'

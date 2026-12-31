@@ -53,11 +53,12 @@ function directValue(row, topic, attribute, prefix) {
   return value
 }
 
+// 摘出来的原话一字不改，方便拿回去核对。两头截掉了的另标 truncated，要看全文按编号读
 function excerpt(text, topic) {
   const index = text.indexOf(topic)
   const start = Math.max(0, index - 48)
   const part = wholeRange(text, start, start + Math.max(144, topic.length + 48))
-  return (part.offset ? '…' : '') + part.text + (part.end < text.length ? '…' : '')
+  return { text: part.text, ...(part.text !== text ? { truncated: true } : {}) }
 }
 
 // “我织的那条围巾”“去年冬天织的围巾”这类说法，中心词在“的”后面。
@@ -127,12 +128,12 @@ function candidate(row, topic, attribute, terms, clues) {
   }
   if (!hit) return null
   const [field, text, at] = hit
-  const evidence = [{ field, at, text: excerpt(text, anchor) }]
+  const evidence = [{ field, at, ...excerpt(text, anchor) }]
   if (field === 'then.quote' && row.then.quote.source) evidence[0].source = row.then.quote.source
   const latest = row.later.at(-1)
   const thought = beforeImaginedLabel(latest?.thought)
   if (thought.trim() && (field !== 'later.thought' || at !== latest.at || text !== thought)) {
-    evidence.push({ field: 'later.thought', at: latest.at, text: excerpt(thought, topic) })
+    evidence.push({ field: 'later.thought', at: latest.at, ...excerpt(thought, topic) })
   }
   return { id: row.id, day: row.day, match, evidence }
 }

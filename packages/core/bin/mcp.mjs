@@ -317,7 +317,7 @@ export function buildTools(cfg) {
   const tools = [
     {
       name: 'memory_detail', title: say('回想一件事的细节', 'Look up a detail'), annotations: READ,
-      description: 'Look up a detail in visible experiences. Only supported supplies a value. Related gives excerpts to check, ambiguous gives alternatives, unmatched means this search found nothing.（查经历的细节，只有 supported 提供值。related 给原文待核对，ambiguous 有多条可能，unmatched 表示本次没查到。）',
+      description: 'Look up a detail in visible experiences. Only supported supplies a value. Related gives excerpts to check (truncated marks a shortened one; read by id for the full text), ambiguous gives alternatives, unmatched means this search found nothing.（查经历的细节，只有 supported 提供值。related 给原文待核对，摘短了的标 truncated，全文用 id 看，ambiguous 有多条可能，unmatched 表示本次没查到。）',
       inputSchema: S({ query: str(say('完整问题，保留人物、时间和否定，最多 500 字', 'Full question including names, dates and negation, up to 500 characters')), context: str(say('可选，同一会话上轮话题，用于省略主语的结果追问', 'Optional: the previous topic in the same conversation, for follow-ups that leave out the subject')), asOf: ASOF }, ['query']),
       run: (a) => recallDetail(M, a.query, { asOf: a.asOf || null, context: a.context })
     },

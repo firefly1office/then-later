@@ -32,7 +32,7 @@ test('recallDetail 引文保留来源，窗口留前 48 字共 144 字，后记�
     status: 'related', value: null, attribute: 'detail',
     candidates: [{
       id: 'map', day: entry.day, match: 'phrase', evidence: [
-        { field: 'then.quote', at: entry.at, source: '浮岛图鉴', text: '雾'.repeat(48) + '星盘' + '海'.repeat(94) },
+        { field: 'then.quote', at: entry.at, source: '浮岛图鉴', text: '雾'.repeat(48) + '星盘' + '海'.repeat(94), truncated: true },
         { field: 'later.thought', at: latest.at, text: '尚未称重' }
       ]
     }]
