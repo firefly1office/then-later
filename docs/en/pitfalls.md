@@ -29,7 +29,7 @@ After sealing, it is no longer actively recalled, but the original text, later n
 - An imagined-drawer row copied into the experience file counts as corrupt and blocks default reads. The erasure API fails with `ERASE_RECORDS_CORRUPT`. Whole-store export and import carry the row along. Move it out of the file by hand.
 - Imagined drawer reads and writes take the store write lock. The same module’s `withWriteLock` can re-enter it on the same synchronous call stack. Other writers wait up to 30 seconds by default.
 
-## 4. One writer only
+## 4. Multiple windows on one computer are fine. Keep live stores off synced drives.
 
 The contract does not promise concurrent writers (see [contract §6-2](contract-v1.md#6-what-v1-does-not-guarantee)). The implementation adds a layer of protection: every "append one line" write in the same directory (record, later note, seal, recall, resolve, link, erase) goes through one directory write lock, `.write.lock`, so writers using that lock on the same machine queue up and can time out. But note:
 

@@ -224,7 +224,7 @@ Same as MCP:
 
 ## Writing alongside other processes
 
-Use one writer. Do not mix versions on the same directory. The library has a directory write lock, so writers on the same machine and the same directory are serialized. Waiting for the lock is a synchronous busy wait, and the whole service stops answering meanwhile (`/healthz` too), so a service started from the command line waits at most 3 seconds (the library default is 30) and then returns `503 busy` with `Retry-After`.
+Keep the live directory on one computer, outside synced folders. Do not mix versions. The library has a directory write lock, so writers on the same machine and the same directory are serialized. Waiting for the lock is a synchronous busy wait, and the whole service stops answering meanwhile (`/healthz` too), so a service started from the command line waits at most 3 seconds (the library default is 30) and then returns `503 busy` with `Retry-After`.
 
 ## Stopping
 

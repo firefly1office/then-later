@@ -111,6 +111,8 @@ The directory creation cases are covered in `tests/mkdir-behavior.test.mjs`.
 
 ## Concurrency
 
+Several windows on the same computer can use the same version to add entries to one local folder. The library queues writes from separate processes and reports a timeout if the wait is too long. Do not write from two computers or sync a live folder through a cloud drive. The local lock cannot coordinate those writes.
+
 **Close every program using this memory before restoring.** If a program keeps writing to the old location after the restore, those entries will be missing from the new one.
 
 - `import --into <new-data-root>` checks and syncs the files in a sibling `*.import-stage-*` folder before renaming it. You can retry after an interruption. A leftover staging folder may contain private text. Delete it once you no longer need it. Import briefly takes the current library’s outer write lock for the final check and rename. See [library selection and interruption handling](storage-files.md#withdrawals-and-restoring-backups). If withdrawals or seals change, it retries once and stops if they change again. It also stops if the current directory disappears or is replaced.
@@ -137,7 +139,7 @@ In-place import first prepares a complete copy in an `.import-stage-*` directory
 
 Import adds a seal if merging the logs would reveal a currently sealed experience. The logs must share a common prefix with one extending the other. The original order is kept without deduplication. Divergent histories raise `IMPORT_SEAL_LOG_DIVERGED` and require manual review. Import checks SQLite against JSONL in both the package and the current library. Diverging seal histories or extra seal events in SQLite raise `IMPORT_STORAGE_DIVERGED`. If only JSONL has additional seal events at the end, restoring under a new root or replacing a nonempty directory adds them to SQLite. The current seal log is checked again before replacement.
 
-**Stop the host before export, import or purge.** Do not let two host processes write to the same directory at the same time.
+**Stop the host before export, import or purge.**
 
 ## Recall results
 
