@@ -889,7 +889,7 @@ export function startHttp(cfg, token) {
 
 const USAGE_EN = `then-later-mcp ${VERSION} — MCP server (stdio or local HTTP)
 
-  --data <data-root>     Contains plugin-data/. Defaults to THEN_LATER_DATA_DIR, an existing ./data or ~/.then-later/data.
+  --data <data-root>     Contains plugin-data/. Checks THEN_LATER_DATA_DIR or WHALE_DATA_DIR first (conflicts fail), then ./data if it contains plugin-data/, then ~/.then-later/data or the old ~/.whale-memory/data.
   --readonly true        Offer read tools only.
   --owner true           Enable the private unsaid drawer for the local owner.
   --imagined true        Enable the experimental imagined drawer. Requires --owner true.
@@ -910,7 +910,7 @@ export const USAGE = [
   '                   [--similar-check false] [--profile full|compact] [--lang zh|en]',
   '                   [--http [主机:]端口] [--token-file <文件>]',
   '',
-  '  --data        数据根目录（下面有 plugin-data/）；不给用 THEN_LATER_DATA_DIR，再不给沿用已有的 ./data，否则用 ~/.then-later/data',
+  '  --data        数据根目录（下面有 plugin-data/）；不给先看 THEN_LATER_DATA_DIR 或旧名 WHALE_DATA_DIR（冲突时报错）。都没设时，有 ./data/plugin-data/ 才沿用 ./data，否则用 ~/.then-later/data 或旧库 ~/.whale-memory/data',
   '  --readonly    true = 只给读的工具',
   '  --owner       true = 打开「没说出口的抽屉」（只有她自己在本机用时才开）',
   '  --imagined    true = 打开想象的抽屉（测试功能），要和 --owner true 一起用',

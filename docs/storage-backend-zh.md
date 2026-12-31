@@ -105,9 +105,9 @@ When the JSONL reader checks seal history against SQLite, it waits briefly for a
 ```js
 addExperience(dir, { text: '海边' }, { backend: 'sqlite' })   // 同一行先写 JSONL，再写库
 reviseExperience(dir, { id, thought }, { backend: 'sqlite' })
-setSealed(dir, { id, sealed: true }, { backend: 'sqlite' })
 markRecalled(dir, id, { backend: 'sqlite', query: '码头' })
 recall(dir, '码头', { backend: 'sqlite', mark: true })                          // sqlite 下也可以 mark
+setSealed(dir, { id, sealed: true }, { backend: 'sqlite' })
 ```
 
 - **JSONL 为准。** 先写 JSONL，再写库。库写失败时 JSONL 已经生效，回 `{ ok: true, storeStale: true }`（新增经历的回执是在原行上带 `storeStale: true`）；库按过期处理，重新迁移前拒绝 sqlite 读取。

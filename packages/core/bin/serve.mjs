@@ -645,7 +645,7 @@ export function listen(cfg, deps = {}) {
 
 const USAGE_EN = `then-later-serve ${VERSION} — Local HTTP/JSON server (loopback only, token required)
 
-  --data <data-root>     Contains plugin-data/. Defaults to THEN_LATER_DATA_DIR or ./data.
+  --data <data-root>     Contains plugin-data/. Defaults to THEN_LATER_DATA_DIR or WHALE_DATA_DIR, then ./data. Conflicting paths cause an error.
   --token-file <file>    Read or create a token outside the data root, or set THEN_LATER_SERVE_TOKEN.
   --port <port>          Default ${DEFAULT_PORT}. Use 0 for an assigned port. The first JSON line gives the address.
   --host <address>       127.0.0.1, ::1 or localhost (127.0.0.1).
@@ -667,7 +667,7 @@ export const USAGE = [
   '                     [--owner true] [--readonly true] [--quiet true] [--exit-on-stdin-close true]',
   '                     [--similar-check true] [--lang zh|en]',
   '',
-  '  --data        数据根目录（下面有 plugin-data/）；不给用 THEN_LATER_DATA_DIR，再不给用 ./data',
+  '  --data        数据根目录（下面有 plugin-data/）；不给就看 THEN_LATER_DATA_DIR 或旧名 WHALE_DATA_DIR，指向不同目录时报错，都没设用 ./data',
   '  --token-file  令牌文件；不存在就生成一个。必须在数据根之外（备份会带走数据根里的文件）。',
   '                也可以改用环境变量 THEN_LATER_SERVE_TOKEN。两个都没有不启动',
   '  --port        端口，默认 ' + DEFAULT_PORT + '；0 = 让系统挑（启动后 stdout 第一行 JSON 里有实际地址）',

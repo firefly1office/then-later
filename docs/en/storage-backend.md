@@ -103,9 +103,9 @@ These four write operations also accept `backend`:
 ```js
 addExperience(dir, { text: 'by the sea' }, { backend: 'sqlite' }) // write the same row to JSONL first, then SQLite
 reviseExperience(dir, { id, thought }, { backend: 'sqlite' })
-setSealed(dir, { id, sealed: true }, { backend: 'sqlite' })
 markRecalled(dir, id, { backend: 'sqlite', query: 'pier' })
 recall(dir, 'pier', { backend: 'sqlite', mark: true }) // marking is supported with SQLite
+setSealed(dir, { id, sealed: true }, { backend: 'sqlite' })
 ```
 
 - **JSONL is authoritative.** It is written first, then SQLite. If the database write fails, JSONL has already changed and the result is `{ ok: true, storeStale: true }` (for a new experience, `storeStale: true` is added to the usual returned row). SQLite is treated as stale and refuses reads until migration.
