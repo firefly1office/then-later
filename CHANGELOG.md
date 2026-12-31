@@ -13,8 +13,8 @@
 ### Added — 到时候想起
 
 - **没弄完的事，可以写上哪天想起。**以前醒来那段只摆最新的一件，别的轮着来，说好下周三问的事，下周三不一定轮得到。现在记的时候写 `remindOn`（YYYY-MM-DD），没到那天先不摆，到了那天排在前头，最多三件。过了七天还没弄完，就回到平常那堆里接着轮，不会没了。已经过去的日子当场报错，免得跨年时把年份写错。
-- **也可以写上碰到哪个词想起。**`remindWhen` 最多三个词。宿主用 `injection.surface` 的，对方的话里有这个词，就先递这一件，说清碰到的是哪个词；还是一轮一块、一天内不重复，刚写下六小时内的不递。MCP 看不到聊天，是在 `memory_recall`、`memory_search` 拿来找的话里认，结果多一栏 `reminder`。中文、日文、韩文按字找，英文这样的要整个词对上。「今天」「什么」这样天天说的词不收。
-- MCP 和本机服务的 `memory_write`、命令行的 `write`（`--remind-on`、`--remind-when`）、直接调库的 `addExperience` 都能写，要连 `unfinished` 一起。存在 `then.state` 里，不多文件，没写的跟以前一样。想通了、先放下、封存了的不提，引用了封存那件的也不提。只把当时留的那句递出来，提不提她自己定。
+- **也可以写上碰到哪个词想起。**`remindWhen` 最多三个词。宿主用 `injection.surface` 的，对方的话里有这个词，就先递这一件，说清碰到的是哪个词；还是一轮一块、一天内不重复，刚写下六小时内的不递。MCP 看不到聊天，是在 `memory_recall`、`memory_search` 拿来找的话里认，每次最多附一件提醒（`reminder`）。中文、日文、韩文按字找，英文这样的要整个词对上。「今天」「什么」这样天天说的词不收。
+- MCP 完整档（默认 `full`）和本机服务的 `memory_write`、命令行的 `write`（`--remind-on`、`--remind-when`）、直接调库的 `addExperience` 都能写，要连 `unfinished` 一起。提醒存在 `then.state` 里，不多文件，没写的跟以前一样。MCP 精简档（`compact`）仍可记 `unfinished`，写入时不收这两个提醒参数。想通了、先放下、封存了的不提，引用了封存那件的也不提。只把当时留的那句递出来，提不提她自己定。
 - 做法和认词的代码来自[栖-自传体记忆系统](https://github.com/zyssnhai/qi-autobiographical-memory)（MIT），谢谢 [@zyssnhai](https://github.com/zyssnhai)。
 
 ### Added — 隔着几层的依据改了，也看得出来

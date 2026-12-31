@@ -18,7 +18,7 @@ npx -y then-later-mcp
 | --- | --- |
 | `--owner true` | 打开**没说出口的抽屉**（`memory_unsaid`），按 `local:owner` 处理，只读时只允许 `list`。只在你自己的机器上、给角色自己用时才打开 |
 | `--imagined true` | 再打开**想象的抽屉**（`memory_imagined`，0.40 起，测试功能），要和 `--owner true` 一起用。默认关闭：工具表里有它，但只是关着的一版（不收参数、不存东西，调用只返回测试提示和打开方法）；已经开着 `--owner` 的连接升级后也不会自动打开。打开之前，先按 [宿主边界](../../docs/host-boundary-zh.md) 第四节做到「整次调用不进会话下游」 |
-| `--profile compact` | 只列出 `memory_detail`、`memory_recall`、`memory_read`、`memory_write` 和 `memory_revise`，只读时只列前三项。默认 `full` |
+| `--profile compact` | 只列出 `memory_detail`、`memory_recall`、`memory_read`、`memory_write` 和 `memory_revise`，只读时只列前三项。能记 `unfinished`，写入时传 `remindOn` 或 `remindWhen` 会整笔拒绝。要设提醒、醒来查看或结案，请用默认的 `full` 档 |
 | `--readonly true` | 只给读的工具；醒来块只看，不占用当天那一次 |
 | `--search-extensions true` | `memory_search` 多一个 `basisChars` 参数，连搜到的记录引用的原文一起交（实验，默认关，见[搜到一条，再看它依据什么](../../docs/search-evidence-zh.md)） |
 | `--similar-check false` | 关掉 `memory_write` 的写前比相近（默认开着，见下面「一件事记一次」） |
@@ -44,7 +44,7 @@ claude mcp add then-later -- npx -y then-later-mcp
 | `memory_recap` | 读 | 这几天发生了什么（只列事实） |
 | `memory_chapters` | 读 | 人生章节，以及每章有几条经历 |
 | `memory_book` | 读 | 按章节排成的书（Markdown），封存的不收 |
-| `memory_waking` | 读* | 今天第一次醒来时看的那一段，写了 `remindOn` 的到那天排在前头；每天只出一次，`peek` 只看不占用 |
+| `memory_waking` | 读* | 今天第一次醒来时看的那一段。写了 `remindOn` 的到期事项排在前头，最多列 3 件。每天只出一次，`peek` 只看不占用 |
 | `memory_write` | 写 | 用 `text` 记下一段经历。写下后原文永远不改。`who` 写跟谁：一列名字，同一个人每次写成一样的，几个人都在场就都写上，每个最多 100 字。留着没弄完的事（`unfinished`）时，可以写 `remindOn`（哪天想起，YYYY-MM-DD，不能是过去的日子）和 `remindWhen`（碰到哪几个词想起，最多 3 个）。最近记过相近的一条时先不写、请它确认（`confirm`） |
 | `memory_revise` | 写 | 改主意了：传 `id`、`thought` 追加今天的想法和现在的感觉 |
 | `memory_unfinished` | 写 | 传 `id`、`state` 更新没弄完的事：`done` 想通 / `shelved` 先放下 / `reopen` 再接着想 |
@@ -54,6 +54,8 @@ claude mcp add then-later -- npx -y then-later-mcp
 | `memory_unsaid` | 写 | 没说出口的话（需要 `--owner true`）。必传 `action`。`leave` 要 `text`，`spoken` 和 `discard` 要 `id`，只读时仅允许 `list` |
 | `memory_search` | 读 | 实验层。查以前的对话：按对话分组、从旧到新给出最相关的原文，要原话和时间时用它。只交出会话范围内、现在看得见的记录。带 `who` 就只查这个人在场的，见[按人翻](#按人翻who)。接上算向量的服务，就[也按意思找](#也按意思找)。见下面「查以前的对话」 |
 | `memory_imagined` | 写 | 测试功能。想象的以后：盼的、怕的、随便想想的（要 `--owner true --imagined true` 才打开；没打开时列出的是关着的一版，调用只返回打开方法）。不会自己出现，不能拿来证明事情发生过。打开后要传 `action`，`leave` 要 `text`，`letgo` 要 `id`，只读时仅允许 `list`。list 一次最多 200 条（默认 50，给最近写下的），用 `limit` / `before` 翻页；本机 HTTP 服务（serve）第一版只列关着的一版 |
+
+只有 `full` 档的 `memory_write` 接受 `remindOn` 和 `remindWhen`。查找时碰到留下的词，`memory_recall` 或 `memory_search` 每次最多附一件提醒（`reminder`）。带 `asOf` 回看过去时不附。
 
 所有工具都有 `annotations`（`readOnlyHint` 等），结果里同时有文字和 `structuredContent`。`ok: false` 的结果会标 `isError: true`。
 
