@@ -10,6 +10,7 @@ import * as exp from './self-experience.js'
 import { assertSealReadable } from './visibility.js'
 import { isPrivateScope } from './scope-key.js'
 import { withConsistentRead } from './consistent-read.js'
+import { sourcedVisibleRows } from './memory-layers.js'
 import { joinLines, quoteHint } from './stored-lines.js'
 import { REMIND_LIMITS, remindDay, sortByDay, stillOpen } from './remind.js'
 
@@ -91,8 +92,10 @@ export function buildWakingBlock(dataDir, chatKey, { now = new Date(), allowGrou
     return withConsistentRead(dir, () => {
       // 用合并后的视图：明确想通/暂放的不再进入未完列表；旧库没有状态事件，行为不变
       // 她封存了的经历不出现在醒来块里，昨天的、没弄完的都一样
-      const loaded = exp.loadAll(dir)
-      const rows = loaded.filter((r) => !r.sealed).map((r) => ({
+      // 出处封存了、撤回了的，跟着它的也不出现：跟搜索、到时候想起同一条规矩。
+      // 默认视图已经把指向封存的引用剥掉，光看 refs 认不出来，要问 sourcedVisibleRows
+      const sourced = new Set(sourcedVisibleRows(dir).map((r) => r.id))
+      const rows = exp.loadAll(dir).filter((r) => !r.sealed && sourced.has(r.id)).map((r) => ({
         id: r.id, day: r.day,
         wrote: r.day || localDay(r.at),
         text: r.then.text,

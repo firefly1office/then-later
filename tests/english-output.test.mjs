@@ -197,8 +197,12 @@ test('命令行：--lang en 时，每个命令交回的文字都是英文', (t) 
     ['chapter', 'open', '--name', 'Short days', '--from', '2026-02-01', '--to', '2026-02-03'], ['book'], ['waking'], ['memory', '--query', 'lighthouse'],
     ['unsaid', 'leave', '--text', 'Never mind', '--chat', PRIVATE], ['unsaid', 'list', '--chat', PRIVATE], ['imagined', 'leave', '--text', 'A house by the sea', '--chat', PRIVATE], ['imagined', 'list', '--chat', PRIVATE],
     ['settings', 'get'], ['settings', 'set', '--json', '{"readingPerDay":60}'], ['settings', 'get'], ['purge']]) run(...args)
-  // 库里有一处引用指向撤回了的经历：体检该报这一处；空目录体检另有几句话
+  // 库里有一处引用指向撤回了的经历，不算缺；另放一处真找不到的，体检只报这一处；空目录体检另有几句话
+  runIn(data, 0, 'doctor')
+  const own = path.join(lib.mem, 'self-experience.jsonl'), kept = fs.readFileSync(own)
+  fs.appendFileSync(own, JSON.stringify({ id: 'exp_lost1', at: '2026-01-01T00:00:00.000Z', day: '2026-01-01', then: { text: 'Cites a lost line', refs: ['exp_nowhere1'] } }) + '\n')
   assert.deepEqual(runIn(data, 1, 'doctor').checks.filter((c) => !c.ok).map((c) => c.name), ['Refs are complete'])
+  fs.writeFileSync(own, kept)
   const empty = tmpDir('english-output-'); t.after(() => safeRemove(empty))
   runIn(empty, 0, 'doctor')
   const first = run('prompt', 'set', '--text', 'Speak softly').version
