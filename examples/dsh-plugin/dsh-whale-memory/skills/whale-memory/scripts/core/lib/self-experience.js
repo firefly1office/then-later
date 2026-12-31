@@ -460,15 +460,17 @@ function sealedOf(r, side) {
 }
 
 // 旧格式把后记夹在经历那一行里，可以不写编号。写了就得是这一条的，不然会把别的事带出来。
-const ownNote = (note, identity) => Boolean(note) && (!note.id || Boolean(identity?.S.has(note.id)))
+const ownNote = (note, identity) => Boolean(note) && (note.id == null || Boolean(identity?.S.has(note.id)))
 
 // 行内的后记 + 事件里的后记，截到 until，按时间排。mergeRow 和逐条读的指路表共用。
 // 默认视图里，写着别条编号的、标了封存的不给。只写在这一处，列表、召回、搜索、醒来才不会各说各的
 function laterNotes(inlineNotes, id, representative, side) {
   const identity = side.table.byCur.get(id)
+  // null 是损坏的槽位，不能当作一笔被过滤的隐藏后记。
+  if (side.currentSeal && Array.isArray(inlineNotes) && inlineNotes.includes(null)) throw experienceCorrupt(1)
   const given = (l) => !side.currentSeal || (ownNote(l, identity) && !l.sealed)
   const inline = (inlineNotes || []).filter((l) => given(l) && before(l, side.until)).map((l) => ({ l, inline: true }))
-  const extra = representative ? (side.laterMap.get(id) || []).map((l) => ({ l, inline: false })) : []
+  const extra = representative ? (side.laterMap.get(id) || []).filter(given).map((l) => ({ l, inline: false })) : []
   return [...inline, ...extra]
     .sort((a, b) => String(a.l.at || '').localeCompare(String(b.l.at || '')) || Number(b.inline) - Number(a.inline))
     .map((x) => x.l)
