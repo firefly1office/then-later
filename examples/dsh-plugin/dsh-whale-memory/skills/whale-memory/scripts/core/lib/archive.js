@@ -1178,7 +1178,8 @@ export function importArchive(fromDir, memDir, opts = {}) {
           }
           if (original && lockable()) return withOuterWriteLock(memDir, install)
           install()
-          // 没锁着装的，装完再核一眼：换了别的账号还能写的，变了就撤下来重做
+          if (!original) return // 本来就没有现库，新装的这份可能正好在那个位置上
+          // 有现库却没锁着装的，装完再核一眼：换了别的账号还能写的，变了就撤下来重做
           try { same() } catch (error) { fs.renameSync(target, stage); throw error }
         }
         try { return stageImport(fromDir, live, target, { ...opts, looked: live || !memDir ? '' : path.resolve(memDir) }, publish) } catch (error) {
