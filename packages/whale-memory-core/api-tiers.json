@@ -171,6 +171,7 @@
     "refreshVectors": "experimental",
     "relativeWindow": "experimental",
     "renderHitsForContext": "experimental",
+    "revisionEvidence": "experimental",
     "scopeKey": "experimental",
     "sealEvents": "experimental",
     "searchMemory": "experimental",
