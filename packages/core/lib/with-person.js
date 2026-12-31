@@ -36,17 +36,15 @@ export function withPeople(personId) {
  * 旧格式的行换成现在的样子时没留下人名，说不准是谁的，也不带。导出不用这条，那边从严。 */
 export const besides = (isWith) => (row) => isWith(row) || (!row.legacy && !peopleIn(row).length)
 
-// 旧行内的后记可以没写编号；写了就得属于这条经历。事件日志里的后记已按身份归好。
-export const ownNotes = (row) => {
-  const belongs = note => !note?.id || note.id === row.id || note.id === row.formerId
+// 旧行内的后记可以没写编号；写了就得属于这条经历。默认读出来的已经在 self-experience 的 laterNotes 挑过，
+// 这里管的是按人导出全量那一路。ids：这条经历认得的全部编号；同一编号记过两行的，旧编号不止一个
+export const ownNotes = (row, ids = new Set([row.id, row.formerId])) => {
+  const belongs = note => !note?.id || ids.has(note.id)
   return row.later?.every(belongs) ? row.later : row.later?.filter(belongs)
 }
 
 /** 按人挑行。不传 personId 就原样交回；null 不算没传，多半是宿主没取到编号。 */
-export const onlyPeople = (rows, personId) => personId === undefined ? rows : rows.filter(withPeople(personId)).map(row => {
-  const later = ownNotes(row)
-  return later === row.later ? row : { ...row, later }
-})
+export const onlyPeople = (rows, personId) => personId === undefined ? rows : rows.filter(withPeople(personId))
 
 /** 认不出的时间给 null。1970-01-01 也是时间，不能当成没写。 */
 export const timeOf = (value) => { const time = Date.parse(value); return Number.isFinite(time) ? time : null }

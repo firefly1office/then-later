@@ -410,7 +410,7 @@ function readSide(src, { until, rawMode, allowSealCorrupt, dir = null, currentSe
   const chapterList = src.chapters(until, rawMode ? () => [] : null)
   const identityThenState = sealState(table, sealedMap)
   const identityNowState = sealState(table, sealedNowMap)
-  const events = indexEvents({ laterRows, unfinishedRows, linkRows }, table, until)
+  const events = indexEvents({ laterRows, unfinishedRows, linkRows, currentSeal }, table, until)
   return { until, rawMode, currentSeal, counts, ...events, sealedMap, sealedNowMap, chapterList, table, identityThenState, identityNowState }
 }
 
@@ -427,7 +427,7 @@ function indexEvents(side, table, until) {
     if (list) list.push(event)
     else map.set(id, [event])
   }
-  const visible = (event) => before(event, until)
+  const visible = (event) => before(event, until) && !(side.currentSeal && event.sealed)
   for (const event of side.laterRows.filter(visible)) add(laterMap, owner(event.id), event)
   for (const event of side.unfinishedRows.filter(visible)) add(unfinishedMap, owner(event.id), event)
   for (const event of side.linkRows) {
@@ -462,6 +462,12 @@ function sealedOf(r, side) {
 // 旧格式把后记夹在经历那一行里，可以不写编号。写了就得是这一条的，不然会把别的事带出来。
 const ownNote = (note, identity) => Boolean(note) && (note.id == null || Boolean(identity?.S.has(note.id)))
 
+// 按时刻比：同一刻有人写 +08:00、有人写 Z，按字面排会把先后弄反，最近那句就不是最近的了
+function byInstant(a, b) {
+  const x = Date.parse(a), y = Date.parse(b)
+  return Number.isNaN(x) || Number.isNaN(y) ? String(a || '').localeCompare(String(b || '')) : x - y
+}
+
 // 行内的后记 + 事件里的后记，截到 until，按时间排。mergeRow 和逐条读的指路表共用。
 // 默认视图里，写着别条编号的、标了封存的不给。只写在这一处，列表、召回、搜索、醒来才不会各说各的
 function laterNotes(inlineNotes, id, representative, side) {
@@ -472,7 +478,7 @@ function laterNotes(inlineNotes, id, representative, side) {
   const inline = (inlineNotes || []).filter((l) => given(l) && before(l, side.until)).map((l) => ({ l, inline: true }))
   const extra = representative ? (side.laterMap.get(id) || []).filter(given).map((l) => ({ l, inline: false })) : []
   return [...inline, ...extra]
-    .sort((a, b) => String(a.l.at || '').localeCompare(String(b.l.at || '')) || Number(b.inline) - Number(a.inline))
+    .sort((a, b) => byInstant(a.l.at, b.l.at) || Number(b.inline) - Number(a.inline))
     .map((x) => x.l)
 }
 
@@ -698,7 +704,7 @@ function loadFull(dir, { refsFor, asOf = null, allowSealCorrupt = false, allowCo
   let pairs = viewed.map((row, seq) => ({ seq, row }))
   if (refsFor) {
     pairs = pairs.filter(({ row }) => !row.retired && !(currentSeal && row.sealed) && refsFor(row))
-    for (const { row } of pairs) row.later = ownNotes(row)
+    for (const { row } of pairs) row.later = ownNotes(row, rowMeta(row)?.identity?.S)
   }
   const cross = buildCrossRef(pairs, side.representatives, side)
   if (refsFor) keepKnownRefs(pairs, cross.pointers)
@@ -799,8 +805,8 @@ async function buildIndex(dir, { until }) {
       dup: dup ? row.id : '',
       sealed: row.sealed,
       refs: (row.then && Array.isArray(row.then.refs) && row.then.refs.length) ? row.then.refs : null,
-      // 行内的后记只留时间（正文不进索引）：判断「依据后来有没有更新」只用得到这个
-      later: row.later.length ? row.later.map((l) => ({ at: l?.at, day: l?.day })) : null
+      // 行内的后记不留正文：判断「依据后来有没有更新」要时间，也要知道这一笔默认给不给
+      later: row.later.length ? row.later.map((l) => ({ at: l?.at, day: l?.day, id: l?.id, sealed: l?.sealed })) : null
     }
     entries.push(entry)
     bySeq[mySeq] = entry
@@ -1842,7 +1848,7 @@ export function renderTwoPart(entry, { now = new Date(), lang = 'zh', excerpt, i
   }
   if (entry.sealed) lines.push(L.sealed(entry.sealed))
   lines.push(L.recalls(Number(entry.recalls || 0), localDay(entry.lastRecalledAt)))
-  const later = Array.isArray(entry.later) ? entry.later : []
+  const later = (Array.isArray(entry.later) ? entry.later : []).filter((l) => showSealed || !l?.sealed)
   if (allLater === true && later.length) {
     for (const note of later.filter(Boolean)) {
       const day = laterDay(note), when = day ? L.day(day) : '', thought = String(note?.thought || '')
@@ -1854,7 +1860,7 @@ export function renderTwoPart(entry, { now = new Date(), lang = 'zh', excerpt, i
     // 旧格式有只写感受、没写想法的一笔：想法那行取最近真写了的，都没写就不摆，感受在下面照说
     const last = later.findLast((l) => String(l?.thought || '').trim())
     const hits = (entry.matchedLater || []).filter((l) => !last || !sameLater(l, last))
-    for (const l of hits) lines.push(L.hit + String(l.thought || '') + L.day(laterDay(l)))
+    for (const l of hits) lines.push(L.hit + (String(l.thought || '').trim() ? l.thought : (l.feeling || []).join(L.feelSep)) + L.day(laterDay(l)))
     if (last) lines.push((hits.length ? L.latest : L.laterOnly) + String(last.thought) + L.day(laterDay(last)))
     const shown = hits.length + (last ? 1 : 0)
     if (later.length > shown) lines.push(L.more(later.length, later.length - shown))

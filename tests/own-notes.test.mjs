@@ -83,3 +83,68 @@ test('迁过的目录边翻边写：追加正文和后记不打断，封存照�
   exp.setSealed(f.mem, { id: one.id, sealed: true })
   await assert.rejects(async () => { while (!(await again.next()).done); }, { code: 'MEMORY_CHANGED' })
 })
+
+const day = (n) => ({ at: `2026-03-0${n}T04:00:00.000Z`, day: `2026-03-0${n}` })
+function store(t, rows, events = {}) {
+  const { mem } = seed(t)
+  const put = (name, list) => fs.writeFileSync(path.join(mem, name), list.map((r) => JSON.stringify(r) + '\n').join(''))
+  put('self-experience.jsonl', rows)
+  for (const [name, list] of Object.entries(events)) put(name, list)
+  return mem
+}
+
+test('「依据后来有更新」数几笔，整读、分页、逐条说的一样，藏着的那笔连日期都不带出来', async (t) => {
+  const mem = store(t, [
+    { id: 'exp_a', ...day(1), then: { text: '依据纸船' }, later: [{ ...day(3), thought: '改了' }, { ...day(4), thought: '别条的', id: 'exp_x' }, { ...day(5), thought: '封着的', sealed: true }] },
+    { id: 'exp_b', ...day(2), then: { text: '引用它', refs: ['exp_a'] } }
+  ])
+  const listed = []
+  for await (const row of exp.iterate(mem)) listed.push(row)
+  for (const rows of [exp.loadAll(mem), (await exp.page(mem)).rows, listed]) {
+    assert.deepEqual(rows.find((r) => r.id === 'exp_b').refsInfo[0].laterSince, { count: 1, ...day(3) })
+  }
+})
+
+test('事件日志里标了封存的备注和后记，默认也不给', (t) => {
+  const mem = store(t, [{ id: 'exp_a', ...day(1), then: { text: '画船计划', unfinished: '交画稿' }, later: [] }], {
+    'later-events.jsonl': [{ id: 'exp_a', ...day(3), thought: '封着的黄帆', reason: '', sealed: true }],
+    'unfinished-events.jsonl': [{ id: 'exp_a', ...day(4), choice: 'done', note: '封着的绿帆', sealed: true }]
+  })
+  const seen = JSON.stringify([exp.loadAll(mem), exp.currentView(mem, 'exp_a')]) + selfMemory.renderBlock(selfMemory.recall(mem, ''))
+  assert.doesNotMatch(seen, /封着的/)
+})
+
+test('同一编号记了两行、各有旧编号：按人翻时后记不少', (t) => {
+  const mem = store(t, [
+    { id: 'exp_a', formerId: 'old_1', ...day(1), then: { text: '头一行', state: { personId: '松' } }, later: [{ ...day(3), thought: '行内那笔', id: 'old_2' }] },
+    { id: 'exp_a', formerId: 'old_2', ...day(1), then: { text: '第二行', state: { personId: '松' } }, later: [] }
+  ], { 'later-events.jsonl': [{ id: 'old_2', ...day(4), thought: '旧号那笔', reason: '' }] })
+  const notes = (opts) => exp.readTimeline(mem, opts).rows.flatMap((r) => r.later.map((l) => l.thought))
+  assert.deepEqual(notes({}), ['行内那笔', '旧号那笔'])
+  assert.deepEqual(notes({ personId: '松' }), notes({}))
+})
+
+test('时区写法不一样，谁先谁后按时刻算，别按字面排', (t) => {
+  const mem = store(t, [{ id: 'exp_a', ...day(1), then: { text: '白帆航程', unfinished: '等开船' }, later: [] }], {
+    'later-events.jsonl': [
+      { id: 'exp_a', at: '2026-03-03T09:00:00+08:00', day: '2026-03-03', thought: '照常出发', reason: '' },
+      { id: 'exp_a', at: '2026-03-03T02:00:00Z', day: '2026-03-03', thought: '已经取消', reason: '' }
+    ]
+  })
+  assert.deepEqual(exp.currentView(mem, 'exp_a').later.map((l) => l.thought), ['照常出发', '已经取消'])
+  assert.match(exp.renderTwoPart(exp.currentView(mem, 'exp_a')), /后来你想过：已经取消/)
+})
+
+test('全量读出来的条目交给默认渲染，封着的那笔后记不写出来；说明要看才写', (t) => {
+  const mem = store(t, [{ id: 'exp_a', ...day(1), then: { text: '河口' }, later: [{ ...day(3), thought: '照常' }, { ...day(4), thought: '封着的', sealed: true }] }])
+  const [row] = exp.loadAll(mem, { includeSealed: true, reason: 'test' })
+  assert.match(exp.renderTwoPart(row), /照常/)
+  assert.doesNotMatch(exp.renderTwoPart(row), /封着的/)
+  assert.match(exp.renderTwoPart(row, { includeSealed: true, reason: 'test' }), /封着的/)
+})
+
+test('靠后来写下的感受想起的，那一行写出是哪种感受', (t) => {
+  const mem = store(t, [{ id: 'exp_a', ...day(1), then: { text: '河口' }, later: [{ ...day(3), thought: '', feeling: ['怅然若失'] }, { ...day(4), thought: '', feeling: ['心满意足'] }] }])
+  const [hit] = exp.recall(mem, '怅然若失')
+  assert.match(exp.renderTwoPart(hit), /因为后来写过：怅然若失/)
+})

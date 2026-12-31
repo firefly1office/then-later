@@ -113,7 +113,7 @@ export function renderBlock(items, { lang = 'zh', title = lang === 'en' ? '[Your
       continue
     }
     // 后来那笔一定跟着原话。放不下先省「当时想」，再把后来那笔缩短，还不行这条就不递：只剩前半句，取消了的约会看着还在
-    const line = [head + thought + long, head + long, head + later(60)].find((s) => joinLines([...lines, s]).length <= maxChars)
+    const line = [head + thought + long, head + long, head + later(60), head + later(24)].find((s) => joinLines([...lines, s]).length <= maxChars)
     if (line) lines.push(line)
     else skipped = true
   }

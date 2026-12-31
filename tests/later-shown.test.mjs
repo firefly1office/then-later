@@ -258,3 +258,9 @@ test('最近一笔只写了感受：点开那条时，想法那行说真写过�
   assert.match(only, /松了口气/)
   assert.doesNotMatch(only, /undefined|你想过：|后来你想过/)
 })
+
+test('字数很紧时，放得下最近那句「取消」就不能只剩省略号', t => {
+  const { dir } = vault(t, ['中间说过一些别的话，长长的，跟结果没什么关系，再多写几个字凑长一点', '取消'], { unfinished: undefined })
+  const hits = memory.recall(dir, '')
+  for (let maxChars = 320; maxChars >= 74; maxChars--) assert.match(memory.renderBlock(hits, { maxChars }), /取消）/, String(maxChars))
+})
