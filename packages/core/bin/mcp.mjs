@@ -265,8 +265,8 @@ function searchTool(cfg) {
   const allowed = extensions ? new Set([...SEARCH_ARGS, 'basisChars']) : SEARCH_ARGS
   const reply = ({ status, text, vectors, basis, storage }) => ({ ok: true, status, text,
     ...(vectors ? { vectors } : {}), ...(basis ? { basis } : {}), ...(storage ? { storage } : {}) })
-  // 只按 code 重新造一个：不带库里那个错误对象上的任何别的东西
-  const fail = (e) => { throw searchError(typeof e?.code === 'string' ? e.code : 'SEARCH_INTERNAL') }
+  // 按错误码和可选的缺行数重建提示，不带路径和原文。
+  const fail = (e) => { throw searchError(typeof e?.code === 'string' ? e.code : 'SEARCH_INTERNAL', e?.missing) }
   // 直接调用工具也要保留 SEARCH_ARG_INVALID。
   const invalid = () => searchError('SEARCH_ARG_INVALID')
   return {

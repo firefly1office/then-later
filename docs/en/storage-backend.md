@@ -120,9 +120,11 @@ setSealed(dir, { id, sealed: true }, { backend: 'sqlite' })
 
 ### Searching after migration
 
-`searchMemory` and the full profile's `memory_search` use the default experience view. The reader compares records and each of the six event streams in order. SQLite must match the JSONL originals or contain an exact prefix of each stream. Database-only rows, divergent streams or unverifiable data stop the read. Search reports an error. Keep both copies for inspection. Explicit SQLite reads still enforce freshness.
+Default reads, `searchMemory` and the full profile's `memory_search` follow the JSONL originals. Records are counted by ID. Events are counted separately in each stream by subject and timestamp, including both ends of a link. Repeated keys count once per occurrence. Edits and reordering are allowed. Withdrawn records and events removed with them do not count as missing. Seal history still requires an exact prefix. Dropping an alias or inline marker must not unseal a record. Explicit SQLite reads still check freshness and re-signing requires an exact match.
 
-Migrated directories use wording alone and skip vector requests and refresh. Results include `vectors: { used: false, reason: 'sqlite' }` and `storage.backend` is `file`. A `storage.relation` of `equal` means the rows match. With `store-prefix`, SQLite trails the originals. Copies with identical rows may still need re-signing because file identities changed. The first check after a change may read all rows.
+When SQLite has extra records or events, the reader stops and reports how many are missing. A copy may be incomplete or a file truncated. Save the whole directory first and recover the originals. Only if you intend to discard the extra rows, stop writers and move `memory.sqlite`, `memory.sqlite-wal` and `memory.sqlite-shm` out together before reading the remaining files. Investigate invalid rows or divergent seal history separately.
+
+Migrated directories use wording alone and skip vector requests and refresh. Results include `vectors: { used: false, reason: 'sqlite' }` and `storage.backend` is `file`. In `storage.relation`, `equal` means the rows match, `store-prefix` means JSONL has only appended rows, and `differs` means the originals remain readable despite other differences such as edits or reordering. The first check after a change may read all rows.
 
 ### Check and repair seal history
 

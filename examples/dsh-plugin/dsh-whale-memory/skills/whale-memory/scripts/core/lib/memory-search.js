@@ -7,7 +7,7 @@ import path from 'node:path'
 import { parseAsOf } from './as-of.js'
 import { isThenable, sourcedVisibleRows } from './memory-layers.js'
 import { laterNoteHasContent, passagesOf, projectRecord, searchRows } from './search-core.js'
-import { DB_FILE, checkFileSources } from './sqlite-store.js'
+import { DB_FILE, checkFileSources, missingSourceMessage } from './sqlite-store.js'
 import { notesSince, sourceGraph, updatedThrough } from './refs-updated.js'
 import { keyOf, readVectors, sameModel, unit } from './vector-file.js'
 import { languageOf } from './embed-quiz.js'
@@ -27,11 +27,15 @@ export const SEARCH_ERROR_MESSAGES = Object.freeze({
   SEARCH_INTERNAL: 'Internal error in search.（查询内部出错。）'
 })
 
-export function searchError(code) {
+export function searchError(code, missing) {
   const known = Object.prototype.hasOwnProperty.call(SEARCH_ERROR_MESSAGES, code) ? code : 'SEARCH_INTERNAL'
   const error = new Error(known + '：' + SEARCH_ERROR_MESSAGES[known])
   error.code = known
-  // 说明是固定的一句，不带路径、原文：标上 publicMessage，MCP 的失败通道才会原样交出（见 write-receipt.js）。
+  // 只从计数重建说明，不能透传路径或原文。
+  if (known === 'SEARCH_STORE_UNREADABLE' && Number.isSafeInteger(missing) && missing > 0) {
+    error.missing = missing
+    error.message = known + '：' + missingSourceMessage(missing)
+  }
   // HTTP 那边 serve 的 classify 先按 SEARCH_* 分流，不会因为这个标记把库坏了当成 400
   error.publicMessage = true
   return error
@@ -198,7 +202,7 @@ function visibleRows(dir, { asOf = null, allows, strictEvidence = false } = {}, 
   } catch (error) {
     if (marker?.has(error)) throw searchError('SEARCH_ALLOWS_INVALID')
     if (error?.code === 'MEMORY_CHANGED' || error?.code === 'STORE_BUSY') throw searchError('SEARCH_STORE_BUSY')
-    throw searchError('SEARCH_STORE_UNREADABLE')
+    throw searchError('SEARCH_STORE_UNREADABLE', error?.code === 'STORAGE_SOURCE_DIVERGED' ? error.missing : undefined)
   }
 }
 
@@ -259,7 +263,7 @@ export function searchMemory(dir, query, options = {}, probe = null) {
   let storage
   if (migrated) {
     try { storage = { backend: 'file', relation: checkFileSources(dir) } }
-    catch (e) { throw searchError(e.code === 'STORE_BUSY' ? 'SEARCH_STORE_BUSY' : 'SEARCH_STORE_UNREADABLE') }
+    catch (e) { throw searchError(e.code === 'STORE_BUSY' ? 'SEARCH_STORE_BUSY' : 'SEARCH_STORE_UNREADABLE', e.missing) }
     if (storage.relation === 'none') throw searchError('SEARCH_STORE_BUSY')
   }
   try {

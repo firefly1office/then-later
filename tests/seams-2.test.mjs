@@ -135,15 +135,35 @@ sq('读取末尾只有 WAL 多出封存，作废旧结果，重新核对',t=>{
 sq('仅余库文件时默认读、召回和搜索都不报空结果',t=>{
   const {dir}=seed(t),copy=fresh(t)
   fs.copyFileSync(path.join(dir,DB_FILE),path.join(copy,DB_FILE))
-  assert.throws(()=>exp.loadAll(copy),{code:'STORAGE_SOURCE_DIVERGED'})
+  function missing(error) {
+    assert.equal(error.missing,2)
+    assert.match(error.message,/漏拷.*截断.*另存.*memory\.sqlite.*-wal.*-shm/)
+    assert.ok(!error.message.includes(copy) && !error.message.includes('薄荷'))
+    return true
+  }
+  assert.throws(()=>exp.loadAll(copy),missing)
+  assert.throws(()=>searchMemory(copy,'薄荷书签',opts),missing)
+  const tool=buildTools({data:copy,mem:copy,lang:'zh',profile:'full',owner:true}).find(t=>t.name==='memory_search')
+  assert.throws(()=>tool.run({query:'薄荷书签'}),missing)
   assert.throws(()=>exp.recall(copy,'薄荷书签'),{code:'STORAGE_SOURCE_DIVERGED'})
   assert.throws(()=>searchMemory(copy,'薄荷书签',opts),{code:'SEARCH_STORE_UNREADABLE'})
 })
-sq('先暖读，再同长改正文、只保留文件尾行、删除后记原件均须停',t=>{
+sq('先暖读，同长改字和换序以原件为准，缺行仍然拒读',t=>{
   const {dir,a}=seed(t),file=path.join(dir,RECORDS_FILE)
   const initial=fs.readFileSync(file,'utf8')
   assert.equal(exp.loadAll(dir).length,2)
-  for(const replaced of [initial.replace('薄荷','柠檬'),initial.slice(initial.indexOf('\n')+1)]){
+  for(const replaced of [initial.replace('薄荷','柠檬'),initial.trimEnd().split('\n').reverse().join('\n')+'\n']){
+    fs.writeFileSync(file,replaced)
+    const rows=exp.loadAll(dir)
+    const query=replaced.includes('柠檬')?'柠檬书签':'薄荷书签'
+    assert.ok(rows.find(r=>r.id===a.id).then.text.includes(query))
+    const found=searchMemory(dir,query,opts)
+    assert.equal(found.storage.relation,'differs')
+    assert.ok(found.text.includes(query))
+    assert.throws(()=>exp.loadAll(dir,{backend:'sqlite'}),{code:'STORAGE_STALE'})
+  }
+  const [head,tail]=initial.trimEnd().split('\n')
+  for(const replaced of [head+'\n',tail+'\n',tail+'\n'+tail+'\n']){
     fs.writeFileSync(file,replaced)
     assert.throws(()=>exp.loadAll(dir),{code:'STORAGE_SOURCE_DIVERGED'})
     assert.throws(()=>searchMemory(dir,'薄荷书签',opts),{code:'SEARCH_STORE_UNREADABLE'})
@@ -158,4 +178,45 @@ sq('迁移后指定双写，后记命中。移除原件后拒绝仅存在于库�
   assert.match(searchMemory(dir,'蓝莓书签',opts).text,/蓝莓书签/)
   fs.writeFileSync(path.join(dir,'later-events.jsonl'),'')
   assert.throws(()=>exp.loadAll(dir),{code:'STORAGE_SOURCE_DIVERGED'})
+})
+
+sq('已撤回的经历和关联后记不算丢，撤回凭据改变立即重核',t=>{
+  const {dir,a,ref}=seed(t)
+  assert.ok(exp.reviseExperience(dir,{id:a.id,thought:'风车改期'},{backend:'sqlite'}).ok)
+  const file=path.join(dir,RECORDS_FILE), tomb=path.join(dir,'tombstones.jsonl')
+  const rows=fs.readFileSync(file,'utf8').trim().split('\n').map(line=>JSON.parse(line))
+  fs.writeFileSync(file,JSON.stringify(rows.find(r=>r.id===ref.id))+'\n')
+  fs.writeFileSync(path.join(dir,'later-events.jsonl'),'')
+  const mark={v:1,id:'former-paper',ids:['former-paper',a.id],at:'2025-06-01T00:00:00Z',hash:'a'.repeat(64),reason:'测试',actor:'self'}
+  fs.writeFileSync(tomb,JSON.stringify(mark)+'\n')
+  assert.deepEqual(exp.loadAll(dir).map(r=>r.id),[ref.id])
+  assert.equal(searchMemory(dir,'丁香',opts).storage.relation,'differs')
+  fs.writeFileSync(tomb,'')
+  assert.throws(()=>exp.loadAll(dir),{code:'STORAGE_SOURCE_DIVERGED',missing:2})
+})
+
+for (const kind of ['inline','alias']) sq('同号改字不能丢掉封存保护 '+kind,t=>{
+  const dir=fresh(t)
+  const row=exp.addExperience(dir,{text:'蓝鲸风车'})
+  const file=path.join(dir,RECORDS_FILE)
+  const prior=kind==='inline'?{...row,sealed:true}:{...row,formerId:'old-paper'}
+  fs.writeFileSync(file,JSON.stringify(prior)+'\n')
+  if(kind==='alias') fs.writeFileSync(path.join(dir,'seal-events.jsonl'),JSON.stringify(buildRow({id:'old-paper',action:'seal'}))+'\n')
+  execFileSync(process.execPath,[migrate,dir,'--write'],{stdio:'pipe'})
+  assert.deepEqual(exp.loadAll(dir),[])
+  fs.writeFileSync(file,JSON.stringify(row)+'\n')
+  assert.throws(()=>exp.loadAll(dir),{code:'STORAGE_SEAL_DIVERGED'})
+})
+
+sq('同一经历的两笔后记分开计数，换序和改字可读，拿另一笔补位不行',t=>{
+  const {dir,a}=seed(t)
+  for(const thought of ['风车改期','展览取消']){
+    assert.ok(exp.reviseExperience(dir,{id:a.id,thought},{backend:'sqlite'}).ok)
+  }
+  const file=path.join(dir,'later-events.jsonl')
+  const [a1,a2]=fs.readFileSync(file,'utf8').trim().split('\n').map(line=>JSON.parse(line))
+  fs.writeFileSync(file,[a2,{...a1,thought:'明日改期'}].map(row=>JSON.stringify(row)).join('\n')+'\n')
+  assert.equal(searchMemory(dir,'明日改期',opts).storage.relation,'differs')
+  fs.writeFileSync(file,JSON.stringify({...a2,at:'2099-02-02T00:00:00Z'})+'\n'+JSON.stringify(a2)+'\n')
+  assert.throws(()=>exp.loadAll(dir),{code:'STORAGE_SOURCE_DIVERGED',missing:1})
 })
