@@ -12,6 +12,18 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const store = (t) => { const dir = tmpDir('meet-again-'); t.after(() => safeRemove(dir)); return dir }
 const texts = (rows) => rows.map((row) => row.then.text)
 
+test('再见面演示搜到后记时，搜索结果里也要有后记', t => {
+  const dir = store(t)
+  const id = remember(dir, { who: 'zhou', text: '约好看灯' })
+  later(dir, id, '暴雨取消')
+  const code = fs.readFileSync(path.join(root, 'examples/meet-again/run.mjs'), 'utf8')
+  const block = code.split('console.log(STORY.found)')[1].split(/\n  console\.log\(`/)[0]
+  const show = new Function('searchMemory', 'dir', 'lang', 'STORY', 'console', block)
+  const lines = []
+  show(searchMemory, dir, 'zh', { now: '取消' }, { log: s => lines.push(s) })
+  assert.match(lines.join(''), /约好看灯[^]*暴雨取消/)
+})
+
 test('再见面演示：拿眼前去搜先翻出别人的，只翻这个人的才接得上；中英都跑得通，不留文件', (t) => {
   const temp = store(t)
   const run = (...args) => {
@@ -20,11 +32,11 @@ test('再见面演示：拿眼前去搜先翻出别人的，只翻这个人的�
     return r.stdout
   }
   const zh = run()
-  assert.match(zh, /^1\. 跟老方的/m)
+  assert.match(zh.split('只翻跟小周的')[0], /老方在往船板[^]*阿朴[^]*小周靠着邮箱[^]*后来（.*）想的：第二天小周说/)
   assert.match(zh, /你和小周的上回[^]*- 2026-03-01　小周蹲在[^]*- 2026-03-02　小周靠着邮箱[^]*后来：第二天小周说/)
   assert.match(zh, /翻不到。小周的事，没有递给老方。/)
   const en = run('--lang', 'en')
-  assert.match(en, /^1\. with Fang/m)
+  assert.match(en.split('Looking only')[0], /Fang was nailing[^]*umbrella stall[^]*Zhou sat[^]*Later \(.*\) thought: The next day Zhou said/)
   assert.match(en, /Your last times with Zhou[^]*2026-03-01[^]*2026-03-02[^]*Later: The next day Zhou said/)
   assert.match(en, /Nothing\. What happened with Zhou is not handed to Fang\./)
   assert.deepEqual(fs.readdirSync(temp), [])
