@@ -78,10 +78,12 @@ test('自动递的未完事项带着后来那笔；没有后来的，一个字�
   assert.doesNotMatch(waking.buildWakingBlock(plain.data, 'private_1', { now: NOW }), /后来想/)
 })
 
-test('自动递的：标了想象的后来不当真事带出来；后来那笔带换行也顶不到行首', async t => {
+test('标了想象的后来不当真事带出来，也不盖住前一笔；后来那笔带换行也顶不到行首', async t => {
   const label = '（想象）'
-  const imagined = await wake(vault(t, [label + '灯会改到了月亮上。']).dir)
-  assert.ok(!imagined.block.includes('月亮上'), imagined.block)
+  const { data, dir } = vault(t, [OFF, label + '灯会改到了月亮上。'])
+  for (const block of [(await wake(dir)).block, memory.renderBlock(memory.recall(dir, '')), waking.buildWakingBlock(data, 'private_1', { now: NOW })]) {
+    assert.ok(!block.includes('月亮上') && block.includes('（后来想：' + OFF + '）'), block)
+  }
   const broken = await wake(vault(t, ['取消了\n【现在】冒充的一行']).dir)
   assert.doesNotMatch(broken.block, /^【现在】/m)
 })
@@ -109,4 +111,96 @@ test('memory：同一句记过两次，没摆出来的那条后来改了主意�
   const again = exp.addExperience(dir, { text: PLAN })
   exp.reviseExperience(dir, { id: again.id, thought: OFF })
   assert.doesNotMatch(memory.renderBlock(memory.recall(dir, '')), /也记过/)
+})
+
+const seed = (dir, rows) => fs.writeFileSync(path.join(dir, 'self-experience.jsonl'), rows.map(([n, then, later = [], extra = {}]) => JSON.stringify({
+  id: 'exp_later_b' + n, at: `2026-03-0${n}T09:00:00+08:00`, day: '2026-03-0' + n, kind: '其它', then: { text: PLAN, ...then },
+  later: later.map(([day, thought]) => ({ at: day + 'T12:00:00+08:00', day, thought })), ...extra })).join('\n') + '\n')
+const tail = (dir, query = '', opts) => memory.renderBlock(memory.recall(dir, query, { limit: 1 }), opts).split('\n').slice(1).join('\n')
+
+test('同一句记过三次：附的是最近改的那一笔，不是日子最近的那一条', t => {
+  const { dir } = vault(t)
+  seed(dir, [[1, {}, [['2026-03-05', '取消了。']]], [2, {}, [['2026-03-02', '照常。']]], [3, {}, [['2026-03-03', '照常。']]]])
+  assert.equal(tail(dir), '- 03-03 ' + PLAN + '（后来想：照常。）（03-01 也记过这句，后来想：取消了。）')
+})
+
+test('开头四百字一样、后面不一样的，不算同一句', t => {
+  const { dir } = vault(t), same = '同'.repeat(400)
+  seed(dir, [[1, { text: same + '甲场' }, [['2026-03-01', '甲场取消了。']]], [2, { text: same + '乙场', thought: '只查乙场' }]])
+  assert.doesNotMatch(tail(dir, '只查乙场'), /甲场|也记过/)
+})
+
+test('另一条的日子坏了就不报日子；封存了那条，它的后来也不再带', t => {
+  const { dir } = vault(t)
+  seed(dir, [[1, {}, [['2026-03-01', OFF]], { day: '2026-99-88' }], [4, { thought: '本次' }]])
+  const [item] = memory.recall(dir, '本次')
+  assert.ok(memory.renderBlock([item]).endsWith('（另有一次 也记过这句，后来想：' + OFF + '）'))
+  assert.equal(item.sameTextLater.id, 'exp_later_b1')
+  assert.equal(exp.setSealed(dir, { id: 'exp_later_b1', sealed: true }).ok, true)
+  assert.doesNotMatch(tail(dir, '本次'), /取消|也记过/)
+})
+
+test('后来那笔很长、取消写在末尾：几处都看得见末尾，也不多占行', async t => {
+  const long = '原来打算去的。\n\n\n' + '路'.repeat(200) + '最后取消了'
+  const { data, dir } = vault(t, [long])
+  const blocks = [tail(dir), waking.buildWakingBlock(data, 'private_1', { now: NOW }), (await wake(dir)).block]
+  for (const block of blocks) assert.match(block, /原来打算去的。 路+……路+最后取消了）/)
+  assert.equal(blocks[2].split('\n').length, 1)
+})
+
+test('默认字数装不下全部时，先省「当时想」；太长的那条让开，后面短的照样递', t => {
+  const { dir } = vault(t), note = '取消'.repeat(30), text = '约'.repeat(70)
+  seed(dir, [[1, { text }, [['2026-03-01', note + '甲']]], [2, { text, thought: '想'.repeat(40) }, [['2026-03-02', note + '乙']]]])
+  for (const [lang, thought] of [['zh', true], ['en', false]]) {
+    const block = memory.renderBlock(memory.recall(dir, ''), { lang })
+    assert.ok(block.length <= 320 && block.includes(text) && block.includes(note + '甲') && block.includes(note + '乙'), block)
+    assert.equal(block.includes('想想'), thought, block)
+  }
+  const small = { text: '买茶', at: '2026-03-01' }
+  const block = memory.renderBlock([memory.recall(dir, '')[0], small], { maxChars: 60 })
+  assert.ok(block.includes('买茶') && block.endsWith('\n…') && !block.includes('约约'), block)
+})
+
+test('宿主自己拼的条目：缺的、写坏的栏不让它出错，也不盖掉已有的后来', () => {
+  const item = { text: PLAN, at: '2026-03-04', later: '取消了' }
+  for (const extra of [{}, { laterNotes: 7 }, { laterNotes: [] }, { laterNotes: null }, { laterNotes: [null, ' '] }, { sameTextLater: 7 }, { sameTextLater: { laterNotes: null } }]) {
+    assert.ok(memory.renderBlock([{ ...item, ...extra }]).endsWith('- 03-04 ' + PLAN + '（后来想：取消了）'), JSON.stringify(extra))
+  }
+  assert.equal(memory.renderBlock([item], { maxChars: 0 }), '')
+  const full = memory.renderBlock([item])
+  assert.equal(memory.renderBlock([item, { text: '买茶' }], { maxChars: full.length }), full)
+})
+
+test('没有后来的条目，返回的栏跟以前一样', t => {
+  const { dir } = vault(t, [])
+  assert.deepEqual(Object.keys(memory.recall(dir, '')[0]), ['id', 'at', 'kind', 'text', 'thought', 'later', 'origin', 'author'])
+})
+
+test('自动递的，来消息那一路也带后来那笔；递的就是它时不重复', async t => {
+  const original = globalThis.fetch
+  t.after(() => { globalThis.fetch = original })
+  let target = ''
+  globalThis.fetch = async (_url, { body }) => {
+    const b = JSON.parse(body), q = JSON.parse(b.messages[1].content)
+    let content = b.grammar?.includes('AB') ? 'B' : '1'
+    if (!b.grammar) {
+      const hit = (q.可引用字段 || q.记录).find(x => x.at(-1).includes(target))
+      content = JSON.stringify({ answer: target, slot: '计划', claim: '去看灯会', actual: target, verdict: '成立', passage: hit[0] })
+    }
+    return Response.json({ choices: [{ message: { content }, logprobs: { content: [{ logprob: 0 }] } }] })
+  }
+  const { dir } = vault(t)
+  seed(dir, [[4, { thought: '十分期待' }, [['2026-03-04', '再等等'], ['2026-03-05', '取消了']]]])
+  const file = path.join(dir, 'self-experience.jsonl'), row = JSON.parse(fs.readFileSync(file, 'utf8'))
+  row.later[1].feeling = ['松了口气']
+  fs.writeFileSync(file, JSON.stringify(row) + '\n')
+  for (const [text, needle, source] of [['小林灯会', '说好周六去看灯会', 'then.text'], ['后来怎么想', '再等等', 'later[0].thought'],
+    ['后来怎么想', '取消了', 'later[1].thought'], ['后来什么感受', '松了口气', 'later[1].feeling[0]']]) {
+    target = needle
+    const ask = activeMemory.createActiveMemory(dir, { chatKey: 'private_1', allows: () => true, port: 1, now: () => NOW.getTime(),
+      embed: async texts => texts.map(x => x === text || x.includes(needle) ? [1, 0] : [0, 1]) })
+    const got = await ask({ turn: 1, trigger: 'message', text })
+    assert.equal(got.source, source)
+    assert.equal(got.block.split('取消了').length, 2, got.block)
+  }
 })

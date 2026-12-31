@@ -63,10 +63,10 @@ export function createActiveMemory(dir, { chatKey, allows, port, embed, now = Da
       }
       const labels = LABELS[lang === 'en' ? 'en' : 'zh']
       const date = writtenOn(field.day, lang)
-      // 递的就是最近那笔想法时不用再说一遍
-      const later = row.fields.filter(f => /^later\[\d+\]\.thought$/.test(f.source))
-      const last = later.at(-1)?.source.replace('thought', '')
-      const hint = last && !field.source.startsWith(last) ? laterHint(later.map(f => f.text), lang) : ''
+      // 递的已经是最近那笔想法的全文，就不用再说一遍
+      const later = row.fields.filter(f => /^later\[\d+\]\.thought$/.test(f.source)), last = later.at(-1)
+      const said = last && field.source === last.source && item.passage.text.includes(last.text)
+      const hint = said ? '' : laterHint(later.map(f => f.text), lang)
       const result = { block: joinLines([labels[item.layer] + item.passage.text + date + hint]), id: item.id, source: item.passage.source,
         layer: item.layer, reason: item.layer === 'working' ? 'open-item' : 'related-passage' }
       return { result, item }
