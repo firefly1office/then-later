@@ -12,7 +12,7 @@ import { lineSplitter, strictDecoder, readWhole } from './jsonl-stream.js'
 import { pathToFileURL } from 'node:url'
 import { checkImportSource, otherImportLibrary } from './env.js'
 import { loadAll } from './self-experience.js'
-import { writeFileAtomic, fsyncDir, internals as lock, withOuterWriteLock } from './file-lock.js'
+import { writeFileAtomic, fsyncDir, internals as lock, outerWriteLockPath, withOuterWriteLock } from './file-lock.js'
 import { conflictMessage, IMPORT_JOURNAL_FORMAT, importJournalPath, readImportJournal, journalArtifacts, scanInterruptedSiblings } from './import-state.js'
 export { importJournalPath, importInterrupted } from './import-state.js'
 import { appendLog } from './append-line.js'
@@ -1159,6 +1159,10 @@ export function importArchive(fromDir, memDir, opts = {}) {
         }
         if (original && (inside(entry, memDir) || inside(memDir, entry))) throw archiveArgument('--into', '--into and the current library must not overlap.（新目录与现库不能互相包含。）')
         const changed = () => version() !== before
+        // 现库在只读的盘上：旁边建不了锁，写者也一样建不了。不等那三十秒，核对完直接装。
+        const lockable = () => {
+          try { fs.rmdirSync(fs.mkdtempSync(outerWriteLockPath(memDir) + '.probe-')); return true } catch { return false }
+        }
         // 只在最后核对到改名之间挡住写者。锁在现库旁，现库为空时也要拿。
         const publish = stage => {
           const install = () => {
@@ -1166,7 +1170,7 @@ export function importArchive(fromDir, memDir, opts = {}) {
             if (changed()) throw new Error('Current library changed.（现库变了。）')
             fs.renameSync(stage, target)
           }
-          return original ? withOuterWriteLock(memDir, install) : install()
+          return original && lockable() ? withOuterWriteLock(memDir, install) : install()
         }
         try { return stageImport(fromDir, live, target, { ...opts, looked: live || !memDir ? '' : path.resolve(memDir) }, publish) } catch (error) {
           if (!changed()) throw error

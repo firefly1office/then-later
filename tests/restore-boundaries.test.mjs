@@ -69,6 +69,22 @@ test('另存最后核对前完成的撤回和封存会重算，核对后写者�
   assert.deepEqual(loadAll(into), [])
 })
 
+test('现库旁边写不进东西（只读的盘），另存照样装好，不用等锁', t => {
+  const { mem, pack, into } = setup(t)
+  const from = pack()
+  for (const name of ['mkdirSync', 'mkdtempSync']) {
+    const real = fs[name]
+    t.mock.method(fs, name, (p, ...args) => {
+      if (String(p).includes('.write.lock') && !String(p).startsWith(into)) throw Object.assign(Error('read-only'), { code: 'EPERM' })
+      return real(p, ...args)
+    })
+  }
+  const at = Date.now()
+  assert.ok(importArchive(from, mem, { into }).ok)
+  assert.ok(Date.now() - at < 5000)
+  assert.equal(loadAll(into).length, 1)
+})
+
 test('现库没变时按原样另存，随后仍能写', t => {
   const { mem, id, pack, into } = setup(t)
   const r = importArchive(pack(), mem, { into })
