@@ -118,6 +118,22 @@ test('小客户端随 npm 包发出去，教程那行 cp 拷得到；中英两�
   assert.equal(bones(found[1]), bones(found[0]))
 })
 
+for (const { doc } of LANGS) test(doc + ' 上次和本次回放都在原话后带最近的想法和日期', async () => {
+  const source = read('packages/core/' + copyLine(doc).file)
+  const code = source.slice(source.indexOf('const when ='), source.indexOf('function addLater'))
+  const later = [{ at: '2026-01-02', thought: '改期' }, { at: '2026-01-03T12:00:00', thought: '取消' }]
+  const events = () => ['2026-01-01', '9999-01-01'].map(at => ({ at, then: { text: '看灯', thought: '好' }, later }))
+  let seen
+  const answer = new Function('events', 'think', 'searchMemory', 'memory',
+    "const PERSONA = '', MEMORY = '', kindOf = () => 'asked'\n" + code + 'return answer')
+  await answer(events, messages => { seen = messages; return '好' }, () => ({ items: [], text: '' }), { addExperience() {} })('海星？')
+  for (const { content } of seen.slice(0, 2)) {
+    assert.match(content, /看灯[^]*2026-01-03[^]*取消/)
+    assert.doesNotMatch(content, /改期/)
+  }
+  assert.equal(seen[2].content, '好')
+})
+
 const readme = (lang) => [...read('examples/my-own-ai/README.md').matchAll(new RegExp('^```' + lang + '\\n([\\s\\S]*?)^```$', 'gm'))].map((m) => m[1])
 
 test('例子说明里直接用记忆库的写法，照抄就能跑，写下的找得到', async (t) => {

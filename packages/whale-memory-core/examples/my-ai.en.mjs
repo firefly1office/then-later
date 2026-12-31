@@ -77,6 +77,11 @@ const now = () => new Date().toLocaleString('sv-SE', { timeZoneName: 'longOffset
 const opened = new Date().toISOString() // when you opened it this time
 let recalled // what it just remembered; /later adds to this one
 
+function replay({ then, later }) {
+  const note = later.findLast((entry) => entry.thought)
+  return then.text + (note ? `\n${when(note.at)} Later, the user added: ${note.thought}` : '')
+}
+
 async function answer(line) {
   // Look the line up by its words; allows says what may be read. The three kinds are looked up separately, so asking the same thing many times never pushes out what you told it.
   const look = (kind, limit) => searchMemory(MEMORY, line.slice(0, 500),
@@ -86,11 +91,11 @@ async function answer(line) {
   const [top] = (told.items.length ? told : maybe).items.toSorted((a, b) => a.rank - b.rank)
   const best = top && memory.currentView(MEMORY, top.records[0].id) // the closest match: then is what you said, later is what you added
   const before = events().filter((event) => event.at < opened).slice(-8) // the last lines of the previous chat
-    .map((event) => `${when(event.at)} The user said: ${event.then.text}`).join('\n') || '(none)'
+    .map((event) => `${when(event.at)} The user said: ${replay(event)}`).join('\n') || '(none)'
   const today = events().filter((event) => event.at >= opened).slice(-8) // since you opened it
   const reply = await think([
     { role: 'system', content: `${PERSONA}\nIt is now ${when(Date.now())}. Below is your memory. Use what helps. If something is not there, say you do not remember; do not make it up. "Later ... thought" is what the user added afterwards.\n\n${found}\n\nThe last lines of the previous chat:\n${before}` },
-    ...today.flatMap((event) => [{ role: 'user', content: event.then.text }, { role: 'assistant', content: event.then.thought }]),
+    ...today.flatMap((event) => [{ role: 'user', content: replay(event) }, { role: 'assistant', content: event.then.thought }]),
     { role: 'user', content: line }
   ], best)
   if (!reply) throw new Error('the model sent back nothing')
