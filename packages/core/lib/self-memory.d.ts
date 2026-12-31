@@ -5,6 +5,8 @@ export interface MemoryItem {
   text: string
   thought: string
   later?: string
+  /** Later thoughts in the order written; `renderBlock` shows the latest. 后来的想法，按写下的先后 */
+  laterNotes?: string[]
   origin: 'own-time' | 'diary'
   author: string
 }

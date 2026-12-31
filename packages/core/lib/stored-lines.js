@@ -1,3 +1,5 @@
+import { clipText } from './text-boundary.js'
+
 // 存进去的话（别人说的、她写的）可能带换行。渲染成文字时，库自己写的标题和字段都顶格，
 // 所以原文从第二行起一律往里缩：别人一句带换行的话，冒充不了「【现在】」「- 现在时间：」这样的行，
 // 也冒充不了宿主自己拼在旁边的标题。不去认「像不像」，每一行都缩，就没有换个写法绕过去这回事。
@@ -31,6 +33,16 @@ export const oneLine = (text) => String(text).replace(BREAK_RUN, ' ')
 export function jsonText(value, space) {
   const text = JSON.stringify(value, null, space)
   return text === undefined ? text : text.replace(/[\u0085\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))
+}
+
+// 短的那几处（memory、醒来、自动递的）跟在原话后面的一句：约好的事后来取消了，不能只递出约好那半句。
+// thoughts 按写下的先后；只摆最近一次，不止一次就说清几次。没有后来的想法时是空的
+export function laterHint(thoughts, lang, maxChars = 60) {
+  const all = thoughts.filter((s) => typeof s === 'string' && s.trim())
+  if (!all.length) return ''
+  const last = all[all.length - 1], text = clipText(last, maxChars) + (last.length > maxChars ? '…' : '')
+  if (lang === 'en') return (all.length > 1 ? ' (' + all.length + ' later thoughts, latest: ' : ' (thought later: ') + text + ')'
+  return (all.length > 1 ? '（后来想过 ' + all.length + ' 次，最近一次：' : '（后来想：') + text + '）'
 }
 
 // 正文写着「他说了下面这句」，原话在 quote 里：摘要里提一声，按 id 另读

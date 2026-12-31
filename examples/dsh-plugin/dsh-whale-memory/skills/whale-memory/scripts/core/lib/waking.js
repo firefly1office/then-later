@@ -6,11 +6,11 @@ import path from 'node:path'
 import { appendLine } from './append-line.js'
 import { readLogText } from './jsonl-stream.js'
 import { withFileLock, withWriteLock, writeFileAtomic } from './file-lock.js'
-import * as exp from './self-experience.js'
 import { assertSealReadable } from './visibility.js'
 import { isPrivateScope } from './scope-key.js'
 import { withConsistentRead } from './consistent-read.js'
-import { joinLines, quoteHint } from './stored-lines.js'
+import { sourcedVisibleRows } from './memory-layers.js'
+import { joinLines, laterHint, quoteHint } from './stored-lines.js'
 import { REMIND_LIMITS, remindDay, sortByDay, stillOpen } from './remind.js'
 
 function readJsonl(file) {
@@ -91,13 +91,13 @@ export function buildWakingBlock(dataDir, chatKey, { now = new Date(), allowGrou
     return withConsistentRead(dir, () => {
       // 用合并后的视图：明确想通/暂放的不再进入未完列表；旧库没有状态事件，行为不变
       // 她封存了的经历不出现在醒来块里，昨天的、没弄完的都一样
-      const loaded = exp.loadAll(dir)
-      const rows = loaded.filter((r) => !r.sealed).map((r) => ({
+      // 出处封存了、撤回了的，跟着它的也不出现：跟搜索、到时候想起用同一份取行
+      const rows = sourcedVisibleRows(dir).map((r) => ({
         id: r.id, day: r.day,
         wrote: r.day || localDay(r.at),
         text: r.then.text,
         then: r.then,
-        duplicateOf: r.duplicateOf,
+        later: laterHint((r.later || []).map((l) => l.thought), lang),
         unfinishedState: r.unfinishedState || null
       })).filter((r) => r.text)
       const y = dayStr(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))
@@ -110,20 +110,19 @@ export function buildWakingBlock(dataDir, chatKey, { now = new Date(), allowGrou
         lines.push(W.yesterday)
         for (const r of yRows.slice(-3)) {
           const hint = quoteHint(r.then.quote?.text, lang)
-          lines.push('- ' + clipText(String(r.text), 60) + (hint ? hint + ' (' + r.id + ')' : ''))
+          lines.push('- ' + clipText(String(r.text), 60) + (hint ? hint + ' (' + r.id + ')' : '') + r.later)
         }
       } else {
         lines.push(W.none)
       }
       if (lastNote && lastNote.text) lines.push(W.note + clipText(String(lastNote.text), 120))
       // 写了日子的：没到先不摆，到了排在前头，多出来的跟没到的一起算进「还有几件」
-      // 结案和重开只记在同一编号的首行。
-      const unfinished = rows.filter(r => !r.duplicateOf && stillOpen(r))
+      const unfinished = rows.filter(stillOpen)
       const { due, usual } = sortByDay(unfinished, now)
       const dueNow = turnDue(due, today)
-      for (const r of dueNow) lines.push(W.due(remindDay(r)) + clipText(String(r.then.unfinished), 120) + writtenOn(r.wrote, lang))
+      for (const r of dueNow) lines.push(W.due(remindDay(r)) + clipText(String(r.then.unfinished), 120) + writtenOn(r.wrote, lang) + r.later)
       const shown = turnUnfinished(usual, now)
-      for (const r of shown) lines.push(W.unfinished + clipText(String(r.then.unfinished), 50) + writtenOn(r.wrote, lang))
+      for (const r of shown) lines.push(W.unfinished + clipText(String(r.then.unfinished), 50) + writtenOn(r.wrote, lang) + r.later)
       const left = unfinished.length - dueNow.length - shown.length
       if (left > 0) lines.push(W.more(left))
       lines.push(W.tail)

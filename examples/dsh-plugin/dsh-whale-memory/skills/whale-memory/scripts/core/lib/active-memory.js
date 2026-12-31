@@ -4,7 +4,7 @@ import { hasReminders, sortByDay, stillOpen } from './remind.js'
 import { recallDual } from './dual-recall.js'
 import { isPrivateKey } from './waking.js'
 import { withConsistentReadAsync } from './consistent-read.js'
-import { joinLines } from './stored-lines.js'
+import { joinLines, laterHint } from './stored-lines.js'
 
 const DAY = 86400000
 // 递出来的那句前面的标签：zh（默认，原样不变）/ en
@@ -56,14 +56,18 @@ export function createActiveMemory(dir, { chatKey, allows, port, embed, now = Da
         if (hit) item = { id: hit.id, layer: hit.layer, passage: hit.passages[0] }
       }
       if (!item || recent(item.id)) return { result: quiet('nothing-due') }
-      const row = readLayers(dir, { ...options, layer: item.layer, includeDay: true }).find(r => r.id === item.id)
+      const row = readLayers(dir, { ...options, includeDay: true }).find(r => r.id === item.id)
       const field = row?.fields.find(f => f.source === item.passage.source && f.text.includes(item.passage.text))
       if (!field) {
         return { result: quiet('no-longer-open') }
       }
       const labels = LABELS[lang === 'en' ? 'en' : 'zh']
       const date = writtenOn(field.day, lang)
-      const result = { block: joinLines([labels[item.layer] + item.passage.text + date]), id: item.id, source: item.passage.source,
+      // 递的就是最近那笔想法时不用再说一遍
+      const later = row.fields.filter(f => /^later\[\d+\]\.thought$/.test(f.source))
+      const last = later.at(-1)?.source.replace('thought', '')
+      const hint = last && !field.source.startsWith(last) ? laterHint(later.map(f => f.text), lang) : ''
+      const result = { block: joinLines([labels[item.layer] + item.passage.text + date + hint]), id: item.id, source: item.passage.source,
         layer: item.layer, reason: item.layer === 'working' ? 'open-item' : 'related-passage' }
       return { result, item }
     }, { retry: trigger === 'wake' })

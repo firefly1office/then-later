@@ -23,6 +23,8 @@ import * as laterEvents from './core/lib/later-events.js'
 import * as recallEvents from './core/lib/recall-events.js'
 import * as unfinishedEvents from './core/lib/unfinished-events.js'
 import * as sealEvents from './core/lib/seal-events.js'
+import * as tombstones from './core/lib/tombstones.js'
+import { withdrawnIds } from './core/lib/withdrawal-plan.js'
 import * as recapLib from './core/lib/recap.js'
 import * as linkEvents from './core/lib/link-events.js'
 import * as chapterEvents from './core/lib/chapter-events.js'
@@ -363,7 +365,8 @@ function doDoctor() {
 
   add(say('出处完整', 'Refs are complete'), () => {
     if (!fs.existsSync(MEM_DIR)) return { ok: true, detail: noData }
-    const missing = exp.loadAll(MEM_DIR, { includeSealed: true, reason: 'cli:doctor-refs' }).flatMap((r) => (r.refsInfo || []).filter((x) => x.missing).map((x) => r.id + ' → ' + x.id))
+    const erased = withdrawnIds(tombstones.readAll(MEM_DIR).rows) // 撤回过的不算缺，跟恢复演练同一个判断
+    const missing = exp.loadAll(MEM_DIR, { includeSealed: true, reason: 'cli:doctor-refs' }).flatMap((r) => (r.refsInfo || []).filter((x) => x.missing && !erased.has(x.id)).map((x) => r.id + ' → ' + x.id))
     return { ok: missing.length === 0, detail: missing.length ? say('有 ' + missing.length + ' 处出处指向找不到的经历（可能是只恢复了部分文件）：' + missing.slice(0, 5).join('，'), missing.length + ' ref(s) point to experiences that cannot be found (perhaps only some of the files were restored): ' + missing.slice(0, 5).join(', '))
       : say('每条回想引用的经历都在', 'Every experience that is referred to is there') }
   })
@@ -559,8 +562,9 @@ else try {
     const asOf = arg('as-of', '') || null
     const only = arg('id', '') || ''
     const includeSealed = String(arg('sealed', 'false')) === 'true'
-    const { rows, sealedHidden } = exp.readTimeline(MEM_DIR, { asOf, id: only, limit: n, includeSealed, ...(includeSealed ? { reason: 'cli:read --sealed' } : {}),
-      from: arg('from') ?? undefined, to: arg('to') ?? undefined })
+    const timeline = { asOf, id: only, limit: n, includeSealed, ...(includeSealed ? { reason: 'cli:read --sealed' } : {}),
+      from: arg('from') ?? undefined, to: arg('to') ?? undefined }
+    const { rows, sealedHidden } = exp.readTimeline(MEM_DIR, timeline)
     const feelingNow = (r) => { const l = [...(r.later || [])].reverse().find((x) => Array.isArray(x.feeling) && x.feeling.length); return l ? l.feeling : [] }
     // 翻回那天（--as-of）的展示一律不带封存理由（契约 §2.3-2：CLI read --as-of 的视图不写 note），
     // 不管那天是后来才封存、还是那时已经封存着
@@ -594,7 +598,8 @@ else try {
       }))
     }
     if (sealedHidden) res.sealedHidden = sealedHidden
-    if (only && !rows.length) res.note = asOf ? say('截至 ' + asOf + ' 还没有这条经历。', 'There is no such experience as of ' + asOf + '.') : say('找不到这条经历：', 'No experience found with this id: ') + only
+    // --limit 0 是一条都不要，不等于找不到
+    if (only && !rows.length && !(n === 0 && exp.readTimeline(MEM_DIR, { ...timeline, limit: 1 }).rows.length)) res.note = asOf ? say('截至 ' + asOf + ' 还没有这条经历。', 'There is no such experience as of ' + asOf + '.') : say('找不到这条经历：', 'No experience found with this id: ') + only
     // 旧 id 有几条记录共用、认不出归属的事件：原样留着，提醒人来核对
     // 默认视图：涉及看不见的经历的歧义组不报（候选 id 也不露）；--sealed true 才给完整清单
     const pending = exp.pendingLegacyEvents(MEM_DIR, includeSealed ? { includeSealed: true, reason: 'cli:read --sealed' } : {})

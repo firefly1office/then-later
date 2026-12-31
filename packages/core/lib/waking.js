@@ -10,7 +10,7 @@ import { assertSealReadable } from './visibility.js'
 import { isPrivateScope } from './scope-key.js'
 import { withConsistentRead } from './consistent-read.js'
 import { sourcedVisibleRows } from './memory-layers.js'
-import { joinLines, quoteHint } from './stored-lines.js'
+import { joinLines, laterHint, quoteHint } from './stored-lines.js'
 import { REMIND_LIMITS, remindDay, sortByDay, stillOpen } from './remind.js'
 
 function readJsonl(file) {
@@ -97,6 +97,7 @@ export function buildWakingBlock(dataDir, chatKey, { now = new Date(), allowGrou
         wrote: r.day || localDay(r.at),
         text: r.then.text,
         then: r.then,
+        later: laterHint((r.later || []).map((l) => l.thought), lang),
         unfinishedState: r.unfinishedState || null
       })).filter((r) => r.text)
       const y = dayStr(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))
@@ -109,7 +110,7 @@ export function buildWakingBlock(dataDir, chatKey, { now = new Date(), allowGrou
         lines.push(W.yesterday)
         for (const r of yRows.slice(-3)) {
           const hint = quoteHint(r.then.quote?.text, lang)
-          lines.push('- ' + clipText(String(r.text), 60) + (hint ? hint + ' (' + r.id + ')' : ''))
+          lines.push('- ' + clipText(String(r.text), 60) + (hint ? hint + ' (' + r.id + ')' : '') + r.later)
         }
       } else {
         lines.push(W.none)
@@ -119,9 +120,9 @@ export function buildWakingBlock(dataDir, chatKey, { now = new Date(), allowGrou
       const unfinished = rows.filter(stillOpen)
       const { due, usual } = sortByDay(unfinished, now)
       const dueNow = turnDue(due, today)
-      for (const r of dueNow) lines.push(W.due(remindDay(r)) + clipText(String(r.then.unfinished), 120) + writtenOn(r.wrote, lang))
+      for (const r of dueNow) lines.push(W.due(remindDay(r)) + clipText(String(r.then.unfinished), 120) + writtenOn(r.wrote, lang) + r.later)
       const shown = turnUnfinished(usual, now)
-      for (const r of shown) lines.push(W.unfinished + clipText(String(r.then.unfinished), 50) + writtenOn(r.wrote, lang))
+      for (const r of shown) lines.push(W.unfinished + clipText(String(r.then.unfinished), 50) + writtenOn(r.wrote, lang) + r.later)
       const left = unfinished.length - dueNow.length - shown.length
       if (left > 0) lines.push(W.more(left))
       lines.push(W.tail)

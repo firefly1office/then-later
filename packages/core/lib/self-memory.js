@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { loadAll } from './self-experience.js'
 import { queryTerms, requiredOverlap, matchedTerms, contentUnits, coverage, MIN_COVER } from './query-match.js'
-import { joinLines } from './stored-lines.js'
+import { joinLines, laterHint } from './stored-lines.js'
 
 function readJsonl(file) {
   try {
@@ -24,6 +24,7 @@ export function loadExperiences(dir) {
     text: clipText(String(r.then.text || ''), 400),
     thought: clipText(String(r.then.thought || ''), 200),
     later: (r.later || []).map((l) => String(l.thought || '')).join(' '),
+    laterNotes: (r.later || []).map((l) => String(l.thought || '')).filter((s) => s.trim()),
     origin: 'own-time',
     author: 'self'
   }))
@@ -68,7 +69,14 @@ export function renderBlock(items, { lang = 'zh', title = lang === 'en' ? '[Your
   const lines = [title]
   for (const r of items) {
     const when = (r.day || localDay(r.at)).slice(5, 10)
-    lines.push('- ' + (when ? when + ' ' : '') + clipText(String(r.text), 70) + (r.thought ? thought(clipText(String(r.thought), 40)) : ''))
+    const later = laterHint(r.laterNotes || [r.later], lang)
+    const line = '- ' + (when ? when + ' ' : '') + clipText(String(r.text), 70) + (r.thought ? thought(clipText(String(r.thought), 40)) : '') + later
+    // 后来那笔放不下，这条就整条不递：只剩前半句，取消了的约会看着还在
+    if (later && joinLines([...lines, line]).length > maxChars) {
+      if (joinLines([...lines, '…']).length <= maxChars) lines.push('…')
+      break
+    }
+    lines.push(line)
   }
   const out = joinLines(lines)
   return out.length <= maxChars ? out : clipText(out, maxChars - 1) + '…'
