@@ -4,7 +4,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { tmpDir, safeRemove } from './_safety.mjs'
 import { backup } from './_backup.mjs'
-import { verifyArchive } from '../packages/core/lib/archive.js'
+import { eraseExperience } from '../packages/core/lib/erase.js'
+import { importArchive, verifyArchive } from '../packages/core/lib/archive.js'
 import { addExperience } from '../packages/core/lib/self-experience.js'
 
 function setup(t) {
@@ -13,7 +14,7 @@ function setup(t) {
   const data = path.join(root, 'data'), out = path.join(root, 'out')
   const mem = path.join(data, 'plugin-data', 'biomimetic-memory')
   const row = addExperience(mem, { text: '虚构的纸船' })
-  return { out, mem, row, pack: () => backup({ data, out, keep: 1 }) }
+  return { out, mem, row, file: path.join(mem, 'self-experience.jsonl'), pack: () => backup({ data, out, keep: 1 }) }
 }
 
 test('两个 keep=1 交错：清单刚写完就打第二份，双方都不能删对方', t => {
@@ -46,4 +47,29 @@ test('单独跑 keep=1 照常轮换，旧包名字里的时间更晚也一样', 
   assert.equal(r.warning, undefined)
   assert.deepEqual(fs.readdirSync(out), r.kept)
   verifyArchive(r.dir)
+})
+
+for (const kind of ['换稿后撤回', '两条撤回记录互相矛盾', '原稿撤回']) test('无后记：' + kind, t => {
+  const { pack, mem, file, row, out } = setup(t)
+  const old = pack()
+  if (kind === '换稿后撤回') fs.writeFileSync(file, JSON.stringify({ ...row, then: { ...row.then, text: '改稿' } }) + '\r\n')
+  assert.ok(eraseExperience(mem, { id: row.id, actor: 'self', reason: '测试' }).ok)
+  if (kind === '两条撤回记录互相矛盾') {
+    const marks = path.join(mem, 'tombstones.jsonl')
+    fs.appendFileSync(marks, JSON.stringify({ ...JSON.parse(fs.readFileSync(marks)), hash: '0'.repeat(64) }) + '\n')
+  }
+  if (kind !== '原稿撤回') {
+    assert.throws(() => importArchive(old.dir, mem, { into: path.join(out, 'copy') }), { code: 'IMPORT_TOMBSTONE_UNCERTAIN' })
+  }
+  const r = pack()
+  if (kind === '原稿撤回') {
+    assert.deepEqual(r.removed, [path.basename(old.dir)])
+    assert.equal(r.warning, undefined)
+  } else {
+    assert.deepEqual(r.removed, [])
+    assert.ok(r.kept.includes(path.basename(old.dir)))
+    verifyArchive(old.dir)
+    assert.match(r.warning, /撤回/)
+    assert.ok(!r.warning.includes(row.id) && !r.warning.includes(row.then.text))
+  }
 })

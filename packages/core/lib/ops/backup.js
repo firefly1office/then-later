@@ -7,7 +7,7 @@
 //   - --keep N：只保留最近 N 份；只会清理本工具自己建的 memory-backup-* 目录，别的东西一律不碰
 //   - --keep 0：一份都不删，全部留着（"万一她哪天想翻翻"）。磁盘会一直涨，自己留意空间
 //     旧备份只按目录名列在 kept 里，不校验。要核对某一份，跑 restore-check --from <备份包目录>
-//   - 轮换只删「新的这份顶得上」的旧备份：旧的里面每一条经历，新的里要么正文相同，要么有撤回记录。
+//   - 轮换只删「新的这份顶得上」的旧备份：旧的里面每一条经历，新的里要么正文相同，要么撤回记录和原行对得上。
 //     缺了哪条经历、撤回记录或事件，封存对不上，或者读不出来核不了，那一份就留着，回执带 warning（主文件可能丢过，旧的里面可能有最后一份好的）
 //   - 打完再逐行看一遍：有打包之前就坏了的地方、文件末尾断了半行，照样算打好了，但说出是哪个文件、第几行，这一轮一份旧的都不删
 // 不改记忆目录里的数据内容（有 memory.sqlite 时，SQLite 打开库读一遍、关库可能合并 -wal、按回滚日志恢复，内容不变）
@@ -24,7 +24,7 @@ import { internals as unsaid } from '../unsaid.js'
 import { internals as imagined } from '../imagined.js'
 import { assertSealStorage, clearSealStorageCache } from '../seal-storage.js'
 import { readLines } from '../jsonl-stream.js'
-import { lineHash, ownersOf, withdrawnCurs } from '../withdrawal-plan.js'
+import { lineHash, ownersOf, tombKeys, withdrawnCurs } from '../withdrawal-plan.js'
 import { damageIn, readableInPlace } from './damage.js'
 import { eventsWithoutRecords, hasLines } from './inventory.js'
 import { languageArgs } from './language.js'
@@ -83,15 +83,28 @@ function experienceIds(dir, records) {
 // 撤回一条，它的后记、想起和连着它的关联跟着一起删，新包里没有不算缺。旧包里的一个 id 指着谁，照旧包自己的归属认（旧 id 后来可能换了主人）；
 // 那一条的原文还得对得上撤回时记下的哈希。认不准的当作没撤回，旧包就留着
 function erasedSince(now, old) {
-  const table = buildIdentityTable([...new Map(old.records.map((row) => [row.cur, row])).values()], old.marks)
-  // 同一行哈希可能对应多条墓碑，仍要由同一条墓碑同时证明哈希和身份。
-  const byHash = new Map()
+  if (!now.marks.length) return () => false
+  // 和恢复核对一致：碰到当前或旧编号的每条撤回记录，都得同时对上当前编号和任一容器的原行。
+  const byKey = new Map()
   for (const mark of now.marks) {
-    const ids = byHash.get(mark.hash) || new Set()
-    for (const id of withdrawnCurs([mark])) ids.add(id)
-    byHash.set(mark.hash, ids)
+    const curs = withdrawnCurs([mark])
+    for (const key of tombKeys([mark])) {
+      if (!byKey.has(key)) byKey.set(key, [])
+      byKey.get(key).push({ curs, hash: mark.hash })
+    }
   }
-  const erased = new Set(old.records.filter(({ cur, line }) => byHash.get(line)?.has(cur)).map(({ cur }) => cur))
+  const lines = new Map()
+  for (const { cur, line } of old.records) if (now.withdrawn.has(cur)) {
+    if (!lines.has(cur)) lines.set(cur, new Set())
+    lines.get(cur).add(line)
+  }
+  const erased = new Set(lines.keys())
+  for (const { cur, raw } of old.records) if (erased.has(cur)) {
+    for (const key of [cur, raw]) {
+      if (byKey.get(key)?.some(m => !m.curs.has(cur) || !lines.get(cur).has(m.hash))) erased.delete(cur)
+    }
+  }
+  const table = buildIdentityTable([...new Map(old.records.map((row) => [row.cur, row])).values()], old.marks)
   return (id) => erased.has(table.resolve(id).cur)
 }
 
@@ -260,7 +273,7 @@ function packAndRotate(memDir, outDir, name, keep, previous) {
   // 打包之前就坏了的，校验和看不出来：用恢复演练那一套逐行看。备份照样算打好了；最后一份好的可能就在旧的里面，这一轮一份都不删
   const { places, torn } = damageOf(made.dir)
   const hold = Boolean(places || torn.length)
-  let sealWarning = false
+  let sealWarning = false, uncertain = false
   let events, keptForEvents = 0, spared = 0
   const missing = new Set(), gaps = []
   const unchecked = hold || !expired.length ? [] : Object.entries(REWRITABLE)
@@ -273,11 +286,15 @@ function packAndRotate(memDir, outDir, name, keep, previous) {
     // 同一份旧包可能有几样都缺，经历少了也要报出抽屉各少几条。
     const seals = coversSeals(now, old)
     if (!seals) sealWarning = true
-    const same = [...old.ids].every(([id, hash]) => now.ids.get(id) === hash || now.withdrawn.has(id))
-    if (!same) spared++
     try {
+      const erased = erasedSince(now, old)
+      const same = [...old.ids].every(([id, hash]) => now.ids.get(id) === hash || erased(id))
+      if (!same) {
+        if ([...old.ids.keys()].some(id => now.withdrawn.has(id) && !erased(id))) uncertain = true
+        else spared++
+      }
       events ??= eventCounts(made.dir)
-      const before = eventCounts(path.join(outDir, n), erasedSince(now, old))
+      const before = eventCounts(path.join(outDir, n), erased)
       const details = []
       let coveredAll = coversMarks(now, old)
       for (const { file, drawer } of COUNTED) {
@@ -328,6 +345,7 @@ function packAndRotate(memDir, outDir, name, keep, previous) {
   if (missing.size) warning += ' 新包里缺少或读不出以下文件，已保留相关旧包（Missing or unreadable files, older copies kept）：' + [...missing].join('、') + '。'
   if (expired.some(n => keepCopies.has(n))) warning += ' 旧包里的冲突副本在新包里缺失或不同，已保留旧包。请先核对。（Older backups with missing or changed conflict copies were kept.）'
   if (copies.size) warning += ' 疑似冲突副本已备份，未计入经历。请用 doctor 查看文件名，逐份核对。（Possible conflict copies backed up but not counted. Check them with doctor.）'
+  if (uncertain) warning += ' 核不准撤回的是哪一稿，相关旧备份没删。（Could not confirm which version was withdrawn. Older backups kept.）'
   if (sealWarning) warning += ' 封存状态或日志核不上，已保留相关旧备份。请核对 seal-events.jsonl 和库里的封存记录。（Seal history or state could not be verified. Affected backups were kept.）'
   if (removalFailed.length) warning += ' 新包已校验 / New backup verified: ' + made.dir
     + '。旧包未删完，可能不完整，请核对。Check partially removed backups: ' + removalFailed.join(', ')
