@@ -439,3 +439,19 @@ test('memory_read、memory_search 带 who；填了 null 当没填；字段名写
   assert.deepEqual([none.status, none.note], ['none', '要看跟对方最近的几件，用 memory_read，带上同样的 who。'])
   assert.equal(call('memory_read', { whom: ['小周'] }).ok, false)
 })
+
+test('编号列不能漏一格，末尾和中间也一样', (t) => {
+  const { dir, put, call } = mcp(t)
+  const id = put('蓝桥甲', '甲')
+  put('蓝桥乙', '乙')
+  for (const personId of [Array(1), ['甲', ,], ['甲', , '乙'], [undefined]]) {
+    const opts = { personId }
+    assert.throws(() => readTimeline(dir, opts), { code: 'INVALID_INPUT' })
+    assert.throws(() => recall(dir, '蓝桥', opts), { code: 'INVALID_INPUT' })
+    assert.throws(() => searchMemory(dir, '蓝桥', { allows: everyone, personId }), { code: 'SEARCH_ARG_INVALID' })
+    for (const name of ['memory_read', 'memory_recall', 'memory_search']) {
+      assert.equal(call(name, { who: personId, ...(name === 'memory_read' ? {} : { query: '蓝桥' }) }).ok, false)
+    }
+  }
+  assert.deepEqual(readTimeline(dir, { personId: ['甲', '甲'] }).rows.map(r => r.id), [id])
+})
