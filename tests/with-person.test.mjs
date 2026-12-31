@@ -481,3 +481,17 @@ test('按人查重看的是同一批人，有一边没标照常比', (t) => {
   const first = plain('memory_write', { text })
   assert.equal(plain('memory_write', { text, who: ['甲'] }).similar.id, first.id)
 })
+
+test('旧库重号，翻得到乙时只说这次没匹配上', (t) => {
+  const { dir, put, call } = mcp(t)
+  const id = put('甲的旧事', '甲')
+  put('乙的旧事', '乙')
+  const file = path.join(dir, 'self-experience.jsonl')
+  fs.writeFileSync(file, loadAll(dir).map(r => JSON.stringify({ ...r, id }) + '\n').join(''))
+  const who = ['乙']
+  assert.equal(call('memory_read', { who }).items[0].text, '乙的旧事')
+  const ask = who => call('memory_recall', { who, query: '雨伞' })
+  assert.equal(ask(['甲']).note, LATEST)
+  assert.match(ask(['丙']).note, /^没有哪条写着是跟「丙」的。/)
+  assert.equal(ask(who).note, '这次没有找到相关的经历。可以说不确定，或者请对方补充，但不要编造。')
+})

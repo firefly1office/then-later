@@ -355,6 +355,8 @@ export function buildTools(cfg) {
         const withMention = (r) => (r.id === mention?.id && mention.matchedLater ? { ...r, matchedLater: r.later.filter((note) =>
           [...(r.matchedLater ?? []), ...mention.matchedLater].some((one) => one.at === note.at && one.thought === note.thought)) } : r)
         const notes = [latest.size ? LATEST_NOTE[lang] : n === 0 || found.length ? null : candidates.length ? CANDIDATES_ONLY_NOTE[lang]
+          // 重号的后几行不拿来补最近几件，按人翻却能翻到。
+          : everyone?.some(withPeople(who)) ? EMPTY_RECALL_NOTE[lang]
           : everyone ? nobodyNote(everyone, who, lang, findTool()) : EMPTY_RECALL_NOTE[lang] + (canSearch() ? TRY_SEARCH_NOTE[lang] : ''),
         lastMention && MENTION_NOTE[lang]].filter(Boolean)
         const card = (r) => ({
