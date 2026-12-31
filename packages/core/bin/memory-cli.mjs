@@ -24,6 +24,7 @@ import * as recallEvents from '../lib/recall-events.js'
 import * as unfinishedEvents from '../lib/unfinished-events.js'
 import * as sealEvents from '../lib/seal-events.js'
 import * as tombstones from '../lib/tombstones.js'
+import { withdrawnIds } from '../lib/withdrawal-plan.js'
 import * as recapLib from '../lib/recap.js'
 import * as linkEvents from '../lib/link-events.js'
 import * as chapterEvents from '../lib/chapter-events.js'
@@ -364,7 +365,7 @@ function doDoctor() {
 
   add(say('出处完整', 'Refs are complete'), () => {
     if (!fs.existsSync(MEM_DIR)) return { ok: true, detail: noData }
-    const erased = tombstones.ids(MEM_DIR) // 撤回过的不算缺
+    const erased = withdrawnIds(tombstones.readAll(MEM_DIR).rows) // 撤回过的不算缺，跟恢复演练同一个判断
     const missing = exp.loadAll(MEM_DIR, { includeSealed: true, reason: 'cli:doctor-refs' }).flatMap((r) => (r.refsInfo || []).filter((x) => x.missing && !erased.has(x.id)).map((x) => r.id + ' → ' + x.id))
     return { ok: missing.length === 0, detail: missing.length ? say('有 ' + missing.length + ' 处出处指向找不到的经历（可能是只恢复了部分文件）：' + missing.slice(0, 5).join('，'), missing.length + ' ref(s) point to experiences that cannot be found (perhaps only some of the files were restored): ' + missing.slice(0, 5).join(', '))
       : say('每条回想引用的经历都在', 'Every experience that is referred to is there') }

@@ -34,6 +34,35 @@ test('封存了出处，引用它的没弄完的事，醒来也不提；件数�
   assert.match(wake(data), /联系琴师/)
 })
 
+test('藏起来的不算进「还有几件」；出处好好的那些照旧在', (t) => {
+  const { data, mem } = setup(t)
+  const { id } = exp.addExperience(mem, { text: '写曲子的来由' })
+  const fine = exp.addExperience(mem, { text: '去年的菜谱' })
+  exp.addExperience(mem, { text: '排练计划', refs: [id], unfinished: '联系琴师' })
+  exp.addExperience(mem, { text: '请客', refs: [fine.id], unfinished: '买两条鱼' })
+  exp.addExperience(mem, { text: '给盆栽换土', unfinished: '买一袋土' })
+  assert.match(wake(data), /还有 1 件/)
+  exp.setSealed(mem, { id, sealed: true })
+  const block = wake(data)
+  assert.match(block, /买两条鱼/)
+  assert.match(block, /买一袋土/)
+  assert.doesNotMatch(block, /联系琴师|还有/)
+})
+
+test('同一个编号写了两行，第二行引用了封存的：第二行也不露', (t) => {
+  const { data, mem } = setup(t)
+  const { id } = exp.addExperience(mem, { text: '写曲子的来由' })
+  const plain = exp.addExperience(mem, { text: '给盆栽换土' })
+  const file = path.join(mem, 'self-experience.jsonl')
+  const row = JSON.parse(fs.readFileSync(file, 'utf8').trim().split('\n').at(-1))
+  assert.equal(row.id, plain.id)
+  fs.appendFileSync(file, JSON.stringify({ ...row, then: { ...row.then, text: '排练计划', refs: [id] } }) + '\n')
+  exp.setSealed(mem, { id, sealed: true })
+  const block = wake(data, new Date(Date.now() + 86400e3))
+  assert.match(block, /给盆栽换土/)
+  assert.doesNotMatch(block, /排练计划/)
+})
+
 test('隔着一层的也一样，写了日子的也一样', (t) => {
   const { data, mem } = setup(t)
   const first = exp.addExperience(mem, { text: '写曲子的来由' })
