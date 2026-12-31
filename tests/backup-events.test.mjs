@@ -165,6 +165,7 @@ test('旧包里只写进 SQLite 的后记也要核对', { skip: !sqliteAvailable
   safeRemove(file)
   backup({ data, out })
   assert.equal(backup({ data: moved, out, keep: 1 }).keptForEvents, 1)
+  assert.equal(backup({ data, out, keep: 1 }).kept.length, 1)
 })
 
 test('旧包里只写进 SQLite 的结案也要核对', { skip: !sqliteAvailable() }, (t) => {
@@ -176,4 +177,74 @@ test('旧包里只写进 SQLite 的结案也要核对', { skip: !sqliteAvailable
   safeRemove(file)
   backup({ data, out })
   assert.equal(backup({ data: moved, out, keep: 1 }).keptForEvents, 1)
+  assert.equal(backup({ data, out, keep: 1 }).kept.length, 1)
+})
+
+const line = row => JSON.stringify(row) + '\n'
+test('轮换抽屉：两份都少，分别报数；旧包里的坏行不算', t => {
+  const { data, out, mem, id } = setup(t)
+  const file = kind => path.join(mem, kind + '-events.jsonl')
+  const row = { id: 'imag_secret', day: '2026-01-01', at: '2026-01-01T00:00:00Z' }
+  exp.markRecalled(mem, id)
+  fs.writeFileSync(file('unsaid'), line({ ...row, status: 'spoken' }) + '{}\n')
+  fs.writeFileSync(file('imagined'), line({ ...row, imagined: true, act: 'leave', imagining: { text: '纸船' } }) +
+    line({ ...row, imagined: true, act: 'letgo' }) + '{}\n')
+  backup({ data, out })
+  for (const kind of ['recall', 'unsaid', 'imagined']) safeRemove(file(kind))
+  safeRemove(path.join(mem, 'self-experience.jsonl')) // 经历也丢了，不能只提醒这一样
+  const result = backup({ data, out, keep: 1 })
+  assert.equal(result.keptForEvents, 1)
+  assert.match(result.warning, /经历/)
+  assert.match(result.warning, /unsaid-events\.jsonl 少 1 条/)
+  assert.match(result.warning, /imagined-events\.jsonl 少 2 条/)
+  assert.doesNotMatch(JSON.stringify(result), /imag_secret|纸船/)
+})
+
+for (const kind of ['unsaid', 'imagined']) test('轮换抽屉：重复、改字、整份丢失都要数，回执不带内容和编号 ' + kind, t => {
+  const { data, out, mem } = setup(t)
+  const name = kind + '-events.jsonl', file = path.join(mem, name)
+  const base = { id: 'imag_private', day: '2026-01-01', at: '2026-01-01T00:00:00Z' }
+  const open = line(kind === 'unsaid' ? { ...base, kind: 'draft', status: 'open', text: '暗蓝' }
+    : { ...base, imagined: true, act: 'leave', imagining: { text: '暗蓝' } })
+  const close = line(kind === 'unsaid' ? { ...base, status: 'discarded' } : { ...base, imagined: true, act: 'letgo' })
+  const full = open + close + close
+  fs.writeFileSync(file, full)
+  const old = backup({ data, out })
+  for (const [next, count] of [[open + close, 1], [full.replace('暗蓝', '深红'), 1], ['', 3]]) {
+    if (next) fs.writeFileSync(file, next)
+    else safeRemove(file)
+    const result = backup({ data, out, keep: 1 })
+    assert.ok(fs.existsSync(old.dir))
+    assert.ok(result.keptForEvents > 0)
+    assert.ok(result.warning.includes(name + ' 少 ' + count + ' 条'), result.warning)
+    assert.doesNotMatch(JSON.stringify(result), /暗蓝|深红|imag_private/)
+  }
+  fs.writeFileSync(file, full)
+  // 只有改过字的那一包仍有新包里没有的记录。
+  assert.equal(backup({ data, out, keep: 1 }).keptForEvents, 1)
+})
+
+for (const [kind, row] of Object.entries({
+  'notes-to-tomorrow': { day: '2026-01-01', text: '暗蓝' }, autobiography: { event: '暗蓝' },
+  'fact-cards': { kind: 'like', value: '暗蓝' }, 'self-actions': { action: '暗蓝', at: 1 }
+})) test('轮换整份：丢失或读不出要留，改写和清空照常轮换 ' + kind, t => {
+  const { data, out, mem } = setup(t)
+  const name = kind + '.jsonl', file = path.join(mem, name)
+  const run = () => backup({ data, out, keep: 1 })
+  fs.writeFileSync(file, line(row).repeat(2))
+  const old = run()
+  safeRemove(file)
+  for (const next of [null, '{}\n', 'oops\n']) {
+    if (next) fs.writeFileSync(file, next)
+    const result = run()
+    assert.ok(fs.existsSync(old.dir))
+    assert.ok(result.warning.includes(name))
+    assert.doesNotMatch(result.warning, /暗蓝/)
+  }
+  for (const next of [line(row).replace('暗蓝', '浅灰'), '', null]) {
+    if (next === null) safeRemove(file)
+    else fs.writeFileSync(file, next)
+    const result = run()
+    assert.deepEqual([result.kept.length, result.warning], [1, undefined])
+  }
 })

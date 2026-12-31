@@ -34,4 +34,4 @@ export function drawerBytes(dir: string): number
 export function eventsFile(dir: string): string
 /** 抽屉的索引文件（0.41 起；位置和状态，没有正文，删了自动重建） */
 export function indexFile(dir: string): string
-export const internals: { FILE: string; INDEX: string }
+export const internals: { FILE: string; INDEX: string; valid(row: unknown): boolean }

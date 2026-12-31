@@ -14,11 +14,10 @@ export const KINDS = new Set(['draft', 'question', 'held'])
 const STATUSES = new Set(['open', 'spoken', 'discarded'])
 export const LIMITS = { text: 1000, reason: 200 }
 
-const log = createLog('unsaid-events.jsonl', {
-  valid: (r) => Boolean(r.id && STATUSES.has(r.status) && (r.status !== 'open' || (KINDS.has(r.kind) && r.text)))
-})
+const valid = (r) => Boolean(r?.id && STATUSES.has(r.status) && (r.status !== 'open' || (KINDS.has(r.kind) && r.text)))
+const log = createLog('unsaid-events.jsonl', { valid })
 export const eventsFile = log.eventsFile
-export const internals = { FILE: log.FILE }
+export const internals = { FILE: log.FILE, valid }
 
 // 坏行数（给 doctor 用）；只给数字，不给内容
 export const badLines = (dir) => log.readAll(dir).bad

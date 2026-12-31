@@ -58,7 +58,7 @@ export const NOTE = 'These are imaginings written down. They cannot show that an
 
 export const eventsFile = (dir) => path.join(dir, FILE)
 export const indexFile = (dir) => path.join(dir, INDEX)
-export const internals = { FILE, INDEX }
+export const internals = { FILE, INDEX, valid: validRow }
 
 const coded = (message, code, extra = {}) => Object.assign(new Error(message), { code }, extra)
 const fail = (error, extra = {}) => ({ ok: false, code: extra.code || 'INVALID_INPUT', error, ...extra })

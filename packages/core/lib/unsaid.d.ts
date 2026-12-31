@@ -25,4 +25,4 @@ export function discardUnsaid(dir: string, opts: { chatKey: string; id: string }
 /** 坏行数，只给数字 */
 export function badLines(dir: string): number
 export function eventsFile(dir: string): string
-export const internals: { FILE: string }
+export const internals: { FILE: string; valid(row: unknown): boolean }

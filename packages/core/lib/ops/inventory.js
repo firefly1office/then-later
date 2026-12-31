@@ -50,7 +50,7 @@ export function eventsWithoutRecords(dir, { storeHas = null } = {}) {
 }
 
 // 只剩空行也算没有。读不出来是另一回事，各处自己会报：不当成没有
-function hasLines(file) {
+export function hasLines(file) {
   let fd
   try { fd = fs.openSync(file, 'r') } catch (error) { return error?.code !== 'ENOENT' }
   try {

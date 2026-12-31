@@ -20,11 +20,13 @@ import { buildIdentityTable, classifyRow, sealState } from '../identity.js'
 import { internals as expInternals } from '../self-experience.js'
 import * as sealEvents from '../seal-events.js'
 import * as facts from '../fact-key.js'
+import { internals as unsaid } from '../unsaid.js'
+import { internals as imagined } from '../imagined.js'
 import { assertSealStorage, clearSealStorageCache } from '../seal-storage.js'
 import { readLines } from '../jsonl-stream.js'
 import { lineHash, ownersOf, withdrawnCurs } from '../withdrawal-plan.js'
 import { damageIn, readableInPlace } from './damage.js'
-import { eventsWithoutRecords } from './inventory.js'
+import { eventsWithoutRecords, hasLines } from './inventory.js'
 import { languageArgs } from './language.js'
 import { cliLang, cliMessage } from '../cli-language.js'
 import { parseFlags } from './flags.js'
@@ -93,11 +95,35 @@ function erasedSince(now, old) {
   return (id) => erased.has(table.resolve(id).cur)
 }
 
-// 轮换时逐行核的事件。封存要接得上旧日志，另外核（coversSeals）；撤回记录也另外核（coversMarks）。事实只写文件，库里没有
+// 轮换时逐行核的事件。封存要接得上旧日志，另外核（coversSeals）；撤回记录也另外核（coversMarks）。事实和两个抽屉只写文件
 const COUNTED = [
   ...['later', 'recall', 'link', 'chapter', 'unfinished'].map((kind) => ({ kind, file: EVENT_KINDS[kind].file, valid: EVENT_KINDS[kind].valid, owners: STORE_EVENT_OWNERS[kind] || [], stored: true })),
-  { kind: 'fact', file: path.basename(facts.eventsFile('.')), valid: facts.isValid, owners: ['expId'], stored: false }
+  { file: facts.internals.FILE, valid: facts.isValid, owners: ['expId'] },
+  ...[unsaid, imagined].map(({ FILE, valid }) => ({ file: FILE, valid, owners: [], drawer: true }))
 ]
+
+// 只看整份能不能读。空文件按主动清空处理；非空却一条也认不出的，不能当清空。
+const REWRITABLE = {
+  'notes-to-tomorrow.jsonl': r => typeof r?.text === 'string',
+  'autobiography.jsonl': r => r?.event || r?.text,
+  'fact-cards.jsonl': r => r?.kind && r.value,
+  'self-actions.jsonl': r => r?.action && Number.isFinite(Number(r.at))
+}
+
+function readableOrEmpty(file, valid) {
+  try {
+    const fd = fs.openSync(file, 'r')
+    try {
+      let empty = true
+      for (const { text } of readLines(fd, new TextDecoder('utf-8', { fatal: true }))) {
+        if (!text.trim()) continue
+        empty = false
+        if (valid(JSON.parse(text))) return true
+      }
+      return empty
+    } finally { fs.closeSync(fd) }
+  } catch { return false }
+}
 
 // 撤回记录只追加，导入时也原样并进来，所以旧包里的每一条新包里都该有。少了一条，撤回过的就可能从更早的备份里回来
 function coversMarks(now, old) {
@@ -108,18 +134,20 @@ function coversMarks(now, old) {
 // 同一毫秒的两次想起可能逐字相同。双写的两份算一次，各自重复的行都要数。
 // skip(id)：这个 id 名下的不数
 function eventCounts(dir, skip = () => false) {
-  const counts = new Map()
+  const byFile = new Map()
   const decoder = new TextDecoder('utf-8', { fatal: true })
-  const add = (map, { kind, valid, owners }, text) => {
+  const add = (map, { valid, owners }, text) => {
     // 损坏的行不是有效事件，修好新库后仍要能轮换掉坏包。
     let row
     try { row = JSON.parse(text) } catch { return }
     if (!valid(row)) return
     if (ownersOf(row, owners).some(skip)) return
-    const key = archive.sha256(kind + '\n' + JSON.stringify(row))
+    const key = archive.sha256(JSON.stringify(row))
     map.set(key, (map.get(key) || 0) + 1)
   }
   for (const spec of COUNTED) {
+    const counts = new Map()
+    byFile.set(spec.file, counts)
     const file = path.join(dir, spec.file)
     if (!present(file)) continue
     const fd = fs.openSync(file, 'r')
@@ -132,13 +160,13 @@ function eventCounts(dir, skip = () => false) {
       const query = db.prepare('SELECT CAST(json AS BLOB) AS bytes FROM events WHERE kind = ?')
       for (const spec of COUNTED) {
         if (!spec.stored) continue
-        const store = new Map()
+        const counts = byFile.get(spec.file), store = new Map()
         for (const row of (query.iterate ? query.iterate(spec.kind) : query.all(spec.kind))) add(store, spec, decoder.decode(row.bytes))
         for (const [key, n] of store) if ((counts.get(key) || 0) < n) counts.set(key, n)
       }
     } finally { db.close() }
   }
-  return counts
+  return byFile
 }
 
 function sealsOf(dir, records, marks) {
@@ -223,22 +251,34 @@ export function backup({ data, out, keep = 7 }) {
   const { places, torn } = damageOf(made.dir)
   const hold = Boolean(places || torn.length)
   let sealWarning = false
-  let events, keptForEvents = 0
+  let events, keptForEvents = 0, spared = 0
+  const missing = new Set(), gaps = []
+  const unchecked = hold || !expired.length ? [] : Object.entries(REWRITABLE)
+    .filter(([name, valid]) => !readableOrEmpty(path.join(made.dir, name), valid))
   const replaceable = (n) => {
-    if (!now || orphaned.length || keepCopies.has(n)) return false
+    const lost = unchecked.filter(([name]) => hasLines(path.join(outDir, n, name)))
+    for (const [name] of lost) missing.add(name)
     const old = covered(path.join(outDir, n))
-    if (!old) return false
-    if (!coversSeals(now, old)) {
-      sealWarning = true
-      return false
-    }
-    if (![...old.ids].every(([id, hash]) => now.ids.get(id) === hash || now.withdrawn.has(id))) return false
+    if (!now || !old) { spared++; return false }
+    // 同一份旧包可能有几样都缺，经历少了也要报出抽屉各少几条。
+    const seals = coversSeals(now, old)
+    if (!seals) sealWarning = true
+    const same = [...old.ids].every(([id, hash]) => now.ids.get(id) === hash || now.withdrawn.has(id))
+    if (!same) spared++
     try {
       events ??= eventCounts(made.dir)
       const before = eventCounts(path.join(outDir, n), erasedSince(now, old))
+      const details = []
       let coveredAll = coversMarks(now, old)
-      for (const [key, count] of before) if ((events.get(key) || 0) < count) { coveredAll = false; break }
-      if (coveredAll) return true
+      for (const { file, drawer } of COUNTED) {
+        let deficit = 0
+        for (const [key, count] of before.get(file)) deficit += Math.max(0, count - (events.get(file).get(key) || 0))
+        if (!deficit) continue
+        coveredAll = false
+        if (drawer) details.push(file + ' 少 ' + deficit + ' 条 (' + deficit + ' missing)')
+      }
+      if (details.length) gaps.push(details.join('、'))
+      if (coveredAll) return same && seals && !orphaned.length && !keepCopies.has(n) && !lost.length
     } catch { /* 核不清的也留下 */ }
     keptForEvents++
     return false
@@ -256,7 +296,6 @@ export function backup({ data, out, keep = 7 }) {
     }
   }
   const others = ours.filter(n => !candidates.includes(n))
-  const spared = expired.length - candidates.length - keptForEvents
   let warning = orphaned.length
     ? '这一份里经历主文件 ' + RECORDS_FILE + (fs.existsSync(path.join(made.dir, RECORDS_FILE)) ? ' 是空的' : ' 不见了') + '，事件文件却还指着经历（' + orphaned.join('、') + '）：主文件多半丢了（要是它是个链接，链接指向的内容本来就不打包）。这一轮没有删任何旧备份；先停掉写入，再从更早的备份里把它找回来。（' + RECORDS_FILE + ' is missing or empty while event files still point to experiences; this backup holds no experiences and no older backup was removed）'
     : spared && !hold
@@ -273,8 +312,10 @@ export function backup({ data, out, keep = 7 }) {
     warning += ' ' + torn.join('、') + ' 末尾断了半行，' + (places ? '' : '这一轮旧备份一份都没删。') + '先看更早的备份里这个文件：那里更长，或者有这一行的整行，就是被截短了，从那一份找回来，别删；都没有，才是没存成。怎么处理，跑 then-later restore-check --from <这一份>，看「文件末尾」。'
       + '（' + torn.join(', ') + ' ends with half a line' + (places ? '' : '; all older backups were kept') + '. First look at this file in earlier backups: if it is longer there, or has this line in full, the file was cut short, so recover it from there and do not delete anything. If neither, the line was never saved. Run then-later restore-check on this package and see its last entries.）'
   }
-  if (keptForEvents) warning += ' 有 ' + keptForEvents + ' 份旧备份没删。新包缺少旧包里的撤回记录，或者后记、想起、关联、章节、没弄完的事的结果、事实这几类事件，也可能是核不清。请先核对搬家前后的库。'
-    + '（Kept ' + keptForEvents + ' older backup(s) because withdrawal records, or later-note, recall, link, chapter, unfinished or fact events, were missing or could not be verified. Compare the two libraries before deleting them.）'
+  if (keptForEvents) warning += ' 有 ' + keptForEvents + ' 份旧备份没删。新包里的撤回记录或事件有缺失，或无法核对。请先核对搬家前后的库。'
+    + '（Kept ' + keptForEvents + ' older backup(s) because withdrawal records or events were missing or could not be verified. Compare both libraries before deleting them.）'
+  if (gaps.length) warning += ' 各旧包里新包缺的记录（Missing per backup）：' + gaps.join('；') + '。'
+  if (missing.size) warning += ' 新包里缺少或读不出以下文件，已保留相关旧包（Missing or unreadable files, older copies kept）：' + [...missing].join('、') + '。'
   if (expired.some(n => keepCopies.has(n))) warning += ' 旧包里的冲突副本在新包里缺失或不同，已保留旧包。请先核对。（Older backups with missing or changed conflict copies were kept.）'
   if (copies.size) warning += ' 疑似冲突副本已备份，未计入经历。请用 doctor 查看文件名，逐份核对。（Possible conflict copies backed up but not counted. Check them with doctor.）'
   if (sealWarning) warning += ' 封存状态或日志核不上，已保留相关旧备份。请核对 seal-events.jsonl 和库里的封存记录。（Seal history or state could not be verified. Affected backups were kept.）'
