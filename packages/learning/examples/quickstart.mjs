@@ -28,7 +28,7 @@ const ask = (i) => learner.ask({
   goal: 'resume',
   items: [{ id: 'done-' + i, score: 1 }, { id: 'open-' + i, score: 0.97 }] // 搜索给的先后和分数
 })
-const first = (asked) => text.get(asked.items[0].id)
+const first = (asked) => text.get(asked.items[0]?.id) ?? ''
 
 const receipts = []
 for (const i of [0, 1, 2]) {

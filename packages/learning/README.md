@@ -61,7 +61,8 @@ const found = searchMemory(dir, question, { allows: () => true, limit: 5 }).item
   .sort((a, b) => a.rank - b.rank)
   .map((x) => ({ id: x.records[0].id, score: x.score, text: x.records[0].fields.map((f) => f.text).join('\n') }))
 const asked = learner.ask({ question, goal: 'resume', items: found })
-console.log(asked.changed, asked.reason, asked.items.map((x) => x.text)) // 照这个先后放进提示词
+// 只用返回的条目。没核对可见性时先不递。
+if (asked.id || asked.reason === 'not-visible') console.log(asked.items.map((x) => x.text))
 
 // 二、后来对方自己接着做了哪一件，报给它
 // 这里假设对方接着做的是侧面那条。实际接入时报对方真选中的编号。
@@ -70,6 +71,8 @@ const seen = asked.id && learner.result({ forId: asked.id, target: side.id })
 // 三、报错了就撤回来，还可以重报（引用的只能撤）
 if (seen?.id) learner.takeBack(seen.id)
 ```
+
+`not-visible` 时，`asked.items` 只留重读时还看得见、没被忘掉的条目，可能一条也不剩。`changed` 为 `false` 只表示没调顺序，别换回 `found`。
 
 至少要有两条候选，所有候选都得可见、编号互不重复。第一条和至少一条其他候选得能跟问句对上，才会记下这一问。`asked.id` 为 `null` 时不用报结果。
 

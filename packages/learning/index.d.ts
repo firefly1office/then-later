@@ -86,7 +86,7 @@ export interface Asked<T extends Candidate> {
   /** Pass this to result(). null when nothing was recorded; result() accepts that and does nothing.
    *  报结果时用。没记下时是 null，照样递给 result() 也没关系，它什么都不做 */
   id: string | null
-  /** The same objects you passed in. 递进来的那几条，原对象交回 */
+  /** `not-visible` keeps only visible items in input order. 返回 not-visible 时只留可见的原对象，顺序不变 */
   items: readonly T[]
   changed: boolean
   reason: AskReason

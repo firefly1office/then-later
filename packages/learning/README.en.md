@@ -61,7 +61,8 @@ const found = searchMemory(dir, question, { allows: () => true, limit: 5 }).item
   .sort((a, b) => a.rank - b.rank)
   .map((x) => ({ id: x.records[0].id, score: x.score, text: x.records[0].fields.map((f) => f.text).join('\n') }))
 const asked = learner.ask({ question, goal: 'resume', items: found })
-console.log(asked.changed, asked.reason, asked.items.map((x) => x.text)) // use this order in the prompt
+// Use only the returned items. Skip them if visibility was not checked.
+if (asked.id || asked.reason === 'not-visible') console.log(asked.items.map((x) => x.text))
 
 // 2. Later, report which one the person picked back up on their own
 // This example assumes they picked up the side entry. Report the id they actually chose.
@@ -70,6 +71,8 @@ const seen = asked.id && learner.result({ forId: asked.id, target: side.id })
 // 3. Reported the wrong one? Take it back, then report again (a quote can only be taken back)
 if (seen?.id) learner.takeBack(seen.id)
 ```
+
+On `not-visible`, `asked.items` keeps only entries still visible and not forgotten. It may be empty. `changed: false` means the order stayed the same. Do not fall back to `found`.
 
 Provide at least two candidates. All must be visible and their ids must be distinct. The first and at least one other must match the question. Skip reporting if `asked.id` is `null`.
 

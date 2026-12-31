@@ -106,6 +106,19 @@ test('学过的那条封存或擦掉，靠它学到的跟着停；解封就回�
   assert.equal(next().changed, false)
 })
 
+test('搜完才封存或撤回，ask 只交回仍看得见的原文，先后不变', async (t) => {
+  const { dir, read, open, items } = await studio(t)
+  const learner = createLearner({ owner, read })
+  const text = new Map(read().map(e => [e.id, e.then.text]))
+  const [a, b, c, d] = [...items('纸灯'), ...items('木刻')].map(x => ({ ...x, text: text.get(x.id) }))
+  const ask = (...items) => learner.ask({ question: '接着做纸灯', items })
+  sealEvents.decide(dir, { id: open.纸灯, action: 'seal' })
+  assert.deepEqual(ask(a, b), { id: null, items: [a], changed: false, reason: 'not-visible', basis: [] })
+  eraseExperience(dir, { id: open.木刻, reason: '写错了', actor: 'owner' })
+  assert.deepEqual(ask(c, b, a, d).items, [c, a])
+  assert.deepEqual(ask(b, d).items, [])
+})
+
 test('问完、报之前封存了一条：这一问先不收，解封以后照样能报', async (t) => {
   const { dir, learner, open, done, items } = await taught(t)
   const asked = learner.ask({ question: '陶杯做到哪了', goal: 'resume', items: items('陶杯') })

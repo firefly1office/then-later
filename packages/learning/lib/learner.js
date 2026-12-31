@@ -160,7 +160,7 @@ export function createLearner({ owner, read, stamp, messageId, store = memorySto
   return Object.freeze({
     /**
      * 先选，后知道结果。items 是搜索给的几条，排在前面的更像；每条要有 id，score 可有可无。
-     * 交回同样的几条：没学到什么、或者只是旁观，就原样；否则只把学到的那条提到最前，别的先后不动。
+     * 有看不见的就只按原顺序交回可见的。都看得见时，最多把学到的那条提到最前。
      * 出什么错都不抛，原样交回，只多带一个代号。
      */
     ask(input) {
@@ -180,7 +180,8 @@ export function createLearner({ owner, read, stamp, messageId, store = memorySto
           const at = time()
           check(Number.isSafeInteger(at + Math.floor(within)), 'BAD_WINDOW')
           if (unread) return same('unavailable', { code: 'READ_FAILED' })
-          if (!ids.every((id) => card(id) && !state.forgotten.includes(hash('forgotten', scope, id)))) return same('not-visible')
+          const visible = items.filter((_, i) => card(ids[i]) && !state.forgotten.includes(hash('forgotten', scope, ids[i])))
+          if (visible.length !== items.length) return same('not-visible', { items: visible })
           const slate = observe(question, ids.map((id, i) => ({ ...card(id), score: scores[i] })))
           if (slate.length < 2 || slate[0].id !== ids[0]) return same('not-comparable')
           const { weights, basis } = learn(answers(state, goal))
