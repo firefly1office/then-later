@@ -271,7 +271,7 @@ test('混合档确实转给 hybrid，单个英文词不会让 related 开口', (
 const maybe = (dir, text, options) => ask(dir, text, { unsure: true, ...options })
 const loom = row('loom', '阿锦把织机搬到了北院', 2, '阿锦')
 const stars = row('stars', 'Tessa packed binoculars for stargazing', 1, 'Tessa')
-const withoutClock = block => block.replace(/^- (?:现在时间：|Current time: ).*$/m, '')
+const withoutClock = block => block.replace(/^- (?:现在时间：|Current time: ).*$/gm, '')
 const cases = [
   ['zh', loom, '织机', '织机搬到了北院', '【拿不准】这件旧事只沾了一点边，可能跟对方这句没关系。有关就用，没关系就当没看见，也别提。'],
   ['en', stars, 'binoculars', 'binoculars stargazing', "[Not sure] This older memory only loosely matches what was just said and may be unrelated. Use it if it fits. If not, ignore it and don't bring it up."]
