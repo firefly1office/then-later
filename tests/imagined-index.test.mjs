@@ -99,7 +99,7 @@ test('大抽屉：读一遍就存索引，里面没有正文；之后只读新�
   assert.ok(fs.existsSync(indexOf(mem)), '读过一遍以后有索引')
   const { raw, head } = readIdx(mem)
   assert.ok(!raw.includes(CANARY) && !raw.includes('aaaa'), '索引里没有正文')
-  assert.equal(head.v, 1)
+  assert.equal(head.v, 2)
 
   // 有了索引：写下、放下、再看，都只读新加的那点（外加核对最后一行、回读这一页），远少于整份文件
   const added = bytesRead(() => leave(mem, '索引之后写下的一件'))
@@ -125,6 +125,19 @@ test('大抽屉：读一遍就存索引，里面没有正文；之后只读新�
 })
 
 // 统一身份 ② 2.1：空操作只回 { ok, noop: true }，不交回原来那条的 id；改成核「文件一个字节没变」来证明查重找到了它
+test('旧索引可能把多一个空格的超长行算成好行，重新扫描后拒绝读写', t => {
+  const { mem } = layout(t)
+  const exact = leaveRow(0, 'edge').padEnd(imagined.LIMITS.lineBytes)
+  fs.writeFileSync(file(mem), exact + '\r\n' + leaveRow(1, 'tail') + '\n')
+  assert.equal(list(mem).total, 2)
+  // v1 在这里把空格和 CR 当成一样，记录的偏移、长度、末行摘要完全相同。
+  const { head, body } = readIdx(mem)
+  fs.writeFileSync(indexOf(mem), JSON.stringify({ ...head, v: 1 }) + '\n' + JSON.stringify(body))
+  patch(mem, imagined.LIMITS.lineBytes, ' ')
+  assert.equal(list(mem).code, 'DRAWER_HAS_BAD_LINES')
+  assert.equal(leave(mem, '新的一行').code, 'DRAWER_HAS_BAD_LINES')
+})
+
 test('有索引时判断重复照旧：同一句还开着是 noop、不写新行；放下以后再写是新的一条；字数一样的不算', (t) => {
   const { mem } = layout(t)
   big(mem)

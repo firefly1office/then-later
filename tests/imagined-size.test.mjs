@@ -105,6 +105,20 @@ test('行长上限不算行尾：刚好 lineBytes 的一行，LF、CRLF 都认',
   }
 })
 
+test('行长多一个字节只有 CRLF 的 CR 能豁免，末行也不能多留一字节', t => {
+  const base = leaveRow(0, '界')
+  const exact = base + ' '.repeat(imagined.LIMITS.lineBytes - Buffer.byteLength(base))
+  for (const suffix of [' \n', ' ', '\r', ' \r\n']) {
+    const { mem } = layout(t)
+    fs.writeFileSync(file(mem), exact + suffix)
+    assert.equal(imagined.badLines(mem), 1, JSON.stringify(suffix))
+    assert.equal(list(mem).code, 'DRAWER_HAS_BAD_LINES')
+  }
+  const { mem } = layout(t)
+  fs.writeFileSync(file(mem), exact)
+  assert.equal(list(mem).total, 1)
+})
+
 test('回读这一页时 readSync 一次读不满：接着读，不误报「抽屉变了」', (t) => {
   const { mem } = layout(t)
   fs.writeFileSync(file(mem), Array.from({ length: 3 }, (_, i) => leaveRow(i, '分几次才读得满的一条 ' + i)).join('\n') + '\n')

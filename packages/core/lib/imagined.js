@@ -42,7 +42,7 @@ import { isPrivateKey } from './waking.js'
 
 const FILE = 'imagined-events.jsonl'
 const INDEX = 'imagined-index.json'
-const INDEX_VERSION = 1
+const INDEX_VERSION = 2 // v1 可能收下超长一个字节的行，首次读取时重扫。
 const INDEX_ABOUT = 'Index of ' + FILE + ': positions and states only, no text. Safe to delete; it is rebuilt.'
 const ACTS = new Set(['leave', 'letgo'])
 const ID = /^imag_[a-z0-9]+$/
@@ -115,6 +115,8 @@ function eachLine(fd, onLine, start = 0) {
   let lineStart = start
   let pos = start
   const emit = (end, ended) => {
+    // 只有紧挨 LF 的 CR 不计入行长。末行没换行时，最后一个字节也算正文。
+    if (held > LIMITS.lineBytes && (!ended || parts.at(-1).at(-1) !== 13)) over = true
     const text = over ? null : parts.length === 1 ? parts[0].toString('utf8') : Buffer.concat(parts, held).toString('utf8')
     const from = lineStart
     parts = []
