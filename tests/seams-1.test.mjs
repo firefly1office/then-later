@@ -6,7 +6,7 @@ import test from 'node:test'
 import { Worker } from 'node:worker_threads'
 import { tmpDir, safeRemove } from './_safety.mjs'
 import { addExperience, currentView, loadAll } from '../packages/core/lib/self-experience.js'
-import { sqliteAvailable } from '../packages/core/lib/sqlite-store.js'
+import { RECORDS_FILE, sqliteAvailable } from '../packages/core/lib/sqlite-store.js'
 import { surface } from '../packages/core/lib/injection.js'
 import { save } from '../packages/core/lib/self-settings.js'
 import { backup } from '../packages/core/lib/ops/backup.js'
@@ -90,6 +90,28 @@ for (const entry of ['selfSettings.save', 'surface().confirm()']) {
   })
 }
 
+sq('原件少两条仍能恢复，另存、空目录和演练都说明按文件也读不了', async t => {
+  const { root, data, mem } = fixture(t)
+  addExperience(mem, { text: '另一只风筝' })
+  await migrate(mem, '--write')
+  fs.truncateSync(path.join(mem, RECORDS_FILE))
+  const { dir: from } = backup({ data, out: path.join(root, 'backups') })
+  for (const lang of ['zh', 'en']) {
+    const expected = lang === 'zh' ? /按文件也读不了.*缺.*2 条.*另存.*找齐/ : /file reads.*blocked.*missing 2.*back up.*recover/i
+    for (const fresh of [true, false]) {
+      const into = path.join(root, lang + fresh)
+      const saved = fresh ? importArchive(from, mem, { into, lang }) : importArchive(from, into, { lang })
+      assert.deepEqual([saved.ok, saved.needsResign], [true, true])
+      assert.throws(() => loadAll(into), { code: 'STORAGE_SOURCE_DIVERGED', missing: 2 })
+      assert.match(saved.warning, expected)
+      assert.doesNotMatch(saved.warning, /不受影响|works as usual|resign-storage|风筝/)
+    }
+    const drill = restoreCheck({ from, data, lang })
+    assert.ok(drill.checks.some(c => !c.ok && c.fatal === false && expected.test(c.detail)), JSON.stringify(drill))
+    assert.doesNotMatch(JSON.stringify(drill), /resign-storage|风筝/)
+  }
+})
+
 for (const stale of [false, true]) {
   sq('演练的临时副本未重签，另存后' + (stale ? '原本缺行的库仍过期' : '内容相同的库能读'), async t => {
     const { root, data, mem } = fixture(t)
@@ -103,6 +125,7 @@ for (const stale of [false, true]) {
     assert.equal(saved.ok, true)
     if (stale) {
       assert.equal(saved.needsResign, true)
+      assert.match(saved.warning, /按文件读写不受影响.*works as usual/)
       assert.throws(() => loadAll(into, sqlite), { code: 'STORAGE_STALE' })
     } else {
       assert.deepEqual(zh.diffs, [])

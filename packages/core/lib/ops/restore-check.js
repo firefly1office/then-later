@@ -304,7 +304,8 @@ function drill({ from, data, lang }) {
     const damaged = damagedLines(from, torn)
     checkContent('文件内容', damaged, () => damagedLines(origMem))
     const restored = path.join(tmp, 'plugin-data', 'biomimetic-memory')
-    const imported = archive.importArchive(from, restored, { force: Boolean(edited) })
+    const imported = archive.importArchive(from, restored, { force: Boolean(edited), lang })
+    if (imported.fileReadWarning) check('正常读取', false, imported.fileReadWarning, { fatal: false })
     const purged = (imported && imported.purged) || {}
     // 坏了几处，不等于整份没用：真的导进去过一遍，才说这一句
     const blocked = (data || edited || torn.length || damaged.length)
@@ -428,6 +429,8 @@ function drill({ from, data, lang }) {
           try { hasSources = storeContent(restored).sources !== null } catch { hasSources = true }
           if (!hasSources) check('库结构', false, say(DB_FILE + ' 缺 sources 表：读得通，但写入会报 STORAGE_INCOMPLETE。重新迁移之前，先把库里的内容导出来核对（只写进库的东西迁移时会丢）',
             DB_FILE + ' has no sources table: it can be read, but writes fail with STORAGE_INCOMPLETE. Before migrating again, export the database contents and check them. Anything written only to the database is lost in a migration'), { fatal: false })
+        } else if (back.code === 'STORAGE_STALE' && imported.fileReadWarning) {
+          check('库能读', false, say('临时副本读库报 STORAGE_STALE。请先核对原件。', 'SQLite reports STORAGE_STALE on the temporary copy. Check the originals first.'), { fatal: false })
         } else if (back.code === 'STORAGE_STALE') {
           // 严格读的是导入空目录的副本。--into 会另外逐行核对，能否自动重签要看另存回执。
           const orig = hasOrig && fs.existsSync(path.join(origMem, DB_FILE)) ? readStoreStrict(origMem) : null

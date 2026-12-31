@@ -60,7 +60,9 @@ export interface ImportReceipt {
   counts: { experiences: number }
   /** 允许另一默认库撤回或封存的经历重新可见 */
   allowRestoringWithdrawnOrSealed?: true
-  /** SQLite 读取会报 STORAGE_STALE，warning 给出重签命令 */
+  /** 默认按文件读取未通过核对，也会写进 warning */
+  fileReadWarning?: string
+  /** SQLite 读取会报 STORAGE_STALE */
   needsResign?: true
   /** 下面两项只在「清单对不上、给了 force」时有 */
   manifestMismatch?: true
