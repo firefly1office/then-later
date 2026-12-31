@@ -133,7 +133,6 @@ sq('有库的备份：库打成单文件；恢复后因文件身份变化提醒�
   exp.addExperience(mem, { text: '迁移前的一条' })
   migrate(mem)
   exp.addExperience(mem, { text: '双写的一条' }, { backend: 'sqlite' })
-  insertLegacyRecord(mem, legacyOnlyRecord(mem, '只在库里的一条'))
   const pkg = archive.exportArchive(mem, out, { name: 'with-db' })
   const names = JSON.parse(fs.readFileSync(path.join(pkg.dir, 'manifest.json'), 'utf8')).files.map((f) => f.name)
   assert.ok(names.includes('memory.sqlite'))
@@ -144,6 +143,15 @@ sq('有库的备份：库打成单文件；恢复后因文件身份变化提醒�
   assert.match(db.detail, /STORAGE_STALE/)
   assert.match(db.detail, /别对着它重签：先 import 到新目录.*then-later resign-storage <新的记忆目录> --write.*import it into a new directory first.*then-later resign-storage <new-memory-dir> --write/)
   assert.match(r.verdict, /^可恢复，且与原数据一致；要注意：库能读/)
+
+  // 库里比 JSONL 多一条：按文件也读不了，重签救不了它，就不能再叫人去重签
+  insertLegacyRecord(mem, legacyOnlyRecord(mem, '只在库里的一条'))
+  const more = restoreCheck({ from: archive.exportArchive(mem, out, { name: 'db-has-more' }).dir, data })
+  const say = (name) => more.checks.find((c) => c.name === name && !c.ok)?.detail || ''
+  assert.match(say('正常读取'), /按文件也读不了.*缺 1 条/)
+  assert.match(say('库能读'), /STORAGE_STALE/)
+  assert.doesNotMatch(JSON.stringify(more.checks), /resign-storage/)
+  assert.match(more.verdict, /^可恢复，且与原数据一致；要注意：正常读取、库能读/)
 })
 
 sq('恢复演练：备份里的库坏了就判不可恢复，不能因为 JSONL 读得出来就放行', (t) => {

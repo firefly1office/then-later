@@ -44,7 +44,8 @@ export function changedSince(dir, { days = 30, limit = 5, now = Date.now(), incl
     if (!entry) continue
     const later = Array.isArray(entry.later) ? entry.later : []
     if (!later.length) continue
-    const latest = later[later.length - 1]
+    // 最近一笔可能只写了感受：改没改主意，看最近一笔写了想法的
+    const latest = later.findLast((l) => String(l?.thought || '').trim())
     const nowText = String(latest?.thought || '').trim()
     const thenText = String(entry.then?.thought || '').trim()
     if (!nowText) continue

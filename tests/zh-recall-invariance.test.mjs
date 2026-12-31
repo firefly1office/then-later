@@ -11,7 +11,8 @@
 // 「依据后来有更新」是后加的一项（指路上的 laterSince、文字里单独的一行），比之前先去掉，去掉以后必须跟基线一字不差；
 // memory_recall 查空那句后面接的半句（请它换 memory_search）也一样，先去掉再比。
 // selfMemory.recall 的条目上后加的 laterNotes（把后来的想法一条条分开放）、sameTextLater（同一句另一次记的后来）也先去掉，找到哪几条、先后和别的字段都要一样。
-// memory_detail 摘短了的原话后加的 truncated 先去掉；卡片末句「那天留下的全部」改成了「这条写下的全部」，换回去再比。
+// memory_detail 摘短了的原话后加的 truncated、证据是本机哪一天的 day 先去掉；卡片末句「那天留下的全部」改成了「这条写下的全部」，
+// 上面说了还有几次没列出时不再说「全部」，都换回去再比。
 // 这几项本身对不对，由 refs-updated.test.mjs、empty-recall-note.test.mjs、later-shown.test.mjs、detail-recall.test.mjs、same-story.test.mjs 管。
 //
 // 只有「有意改变中文召回」的提交才可以重写基线：
@@ -110,12 +111,13 @@ const MEASURE_KEYS = ['id', 'day', 'at', 'matched', 'cover', 'score', 'required'
 const embed = (text) => Float64Array.from(vec(text))
 
 const NEW_END = '以上是这条写下的全部；没写下的，我不记得。', OLD_END = '以上是那天留下的全部；没留下的，我不记得。'
+const NEW_END_MORE = '没列出的那几次还留着；没写下的，我不记得。'
 const canonText = (v) => v.replace(/\n- 依据后来有更新：[^\n]*/g, '')
 function canon(x) {
   return JSON.stringify(x, function (k, v) {
     if (k === 'laterSince' || k === 'laterNotes' || k === 'sameTextLater') return undefined
-    if (k === 'truncated' && ['then.', 'later.'].some((s) => String(this.field).startsWith(s))) return undefined
-    if (typeof v === 'string' && v.includes(NEW_END)) return canonText(v.replaceAll(NEW_END, OLD_END))
+    if ((k === 'truncated' || k === 'day') && ['then.', 'later.'].some((s) => String(this.field).startsWith(s))) return undefined
+    if (typeof v === 'string' && (v.includes(NEW_END) || v.includes(NEW_END_MORE))) return canonText(v.replaceAll(NEW_END, OLD_END).replaceAll(NEW_END_MORE, OLD_END))
     if (k === 'note' && typeof v === 'string') return v.replace(mcp.TRY_SEARCH_NOTE.zh, '')
     if (typeof v === 'string') return canonText(v)
     if (v instanceof Set) return { $set: [...v] }

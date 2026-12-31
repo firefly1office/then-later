@@ -4,6 +4,8 @@ import { assertSealReadable } from './visibility.js'
 import { queryTerms, matchedTerms } from './query-match.js'
 import { beforeImaginedLabel } from './event-evidence.js'
 import { withConsistentRead } from './consistent-read.js'
+import { localDay } from './as-of.js'
+import { saidByThem } from './stored-lines.js'
 
 // Strip only the requested attribute and conversational wrappers. The remaining
 // subject keeps names, quantities, negation, and time qualifiers together.
@@ -128,14 +130,17 @@ function candidate(row, topic, attribute, terms, clues) {
   }
   if (!hit) return null
   const [field, text, at] = hit
-  const evidence = [{ field, at, ...excerpt(text, anchor) }]
+  // at 照原样是世界时，夜里写的会差一天：哪天看 day，跟别的口说的是同一天
+  const on = at => { const day = at === row.at ? row.day : localDay(at); return day ? { day } : {} }
+  const evidence = [{ field, at, ...on(at), ...excerpt(text, anchor) }]
   if (field === 'then.quote' && row.then.quote.source) evidence[0].source = row.then.quote.source
-  const latest = row.later.at(-1)
+  // 最近一笔可能只写了感受，前一笔「取消了」不能因此不附
+  const latest = row.later.findLast(note => typeof note?.thought === 'string' && note.thought.trim())
   const thought = beforeImaginedLabel(latest?.thought)
   if (thought.trim() && (field !== 'later.thought' || at !== latest.at || text !== thought)) {
-    evidence.push({ field: 'later.thought', at: latest.at, ...excerpt(thought, topic) })
+    evidence.push({ field: 'later.thought', at: latest.at, ...on(latest.at), ...excerpt(thought, topic) })
   }
-  return { id: row.id, day: row.day, match, evidence }
+  return { id: row.id, day: row.day, ...(saidByThem(row) ? { speaker: 'user' } : {}), match, evidence }
 }
 
 // Only an elliptical question about an outcome inherits the previous topic.

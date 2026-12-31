@@ -75,11 +75,12 @@ export function normalizedEpisode(value) {
 
 function displayTime(value, lang) {
   if (!value) return lang === 'en' ? 'time unknown' : '时间不详'
-  const at = new Date(value.raw), offset = -at.getTimezoneOffset()
-  if (value.zone !== 'Z' || !offset) return value.raw.slice(0, 16).replace('T', ' ') + ' ' + (value.zone === 'Z' ? 'UTC' : value.zone)
-  // 库自己记的都是 Z。别的口按本地日说「哪天」，这里照写世界时，夜里写的就差一天，再按那天去翻也翻不到
-  const two = (n) => String(Math.trunc(n)).padStart(2, '0'), size = Math.abs(offset)
-  return new Date(at.getTime() + offset * 60000).toISOString().slice(0, 16).replace('T', ' ') + ' ' + (offset > 0 ? '+' : '-') + two(size / 60) + ':' + two(size % 60)
+  const at = new Date(value.ms)
+  if (value.zone !== 'Z' || !at.getTimezoneOffset()) return value.raw.slice(0, 16).replace('T', ' ') + ' ' + (value.zone === 'Z' ? 'UTC' : value.zone)
+  // 库自己记的都是 Z。别的口按本地日说「哪天」，这里照写世界时，夜里写的就差一天，再按那天去翻也翻不到。
+  // 不写时区，跟卡片一样。也不能比原来长：多几个字，字数正好用满时整条就变成节选，「已经取消」就没了
+  const two = (n, size = 2) => String(n).padStart(size, '0')
+  return [two(at.getFullYear(), 4), two(at.getMonth() + 1), two(at.getDate())].join('-') + ' ' + two(at.getHours()) + ':' + two(at.getMinutes())
 }
 
 function projectedField(kind, raw, extra = {}) {

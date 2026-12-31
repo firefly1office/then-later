@@ -11,6 +11,8 @@ import { searchMemory } from '../packages/core/lib/memory-search.js'
 import * as selfMemory from '../packages/core/lib/self-memory.js'
 import { buildWakingBlock } from '../packages/core/lib/waking.js'
 import { recap } from '../packages/core/lib/recap.js'
+import { changedSince } from '../packages/core/lib/changed.js'
+import { recallDetail } from '../packages/core/lib/detail-recall.js'
 import { buildTools } from '../packages/core/bin/mcp.mjs'
 
 const sqlite = process.getBuiltinModule?.('node:sqlite')
@@ -135,16 +137,36 @@ test('时区写法不一样，谁先谁后按时刻算，别按字面排', (t) =
   assert.match(exp.renderTwoPart(exp.currentView(mem, 'exp_a')), /后来你想过：已经取消/)
 })
 
+test('最近一笔只写了感受，前一笔「取消了」哪个口都还说；时间写坏的一笔，不搅乱别的先后', (t) => {
+  const row = (id, text, later) => ({ id, ...day(1), then: { text }, later })
+  const mem = store(t, [
+    row('exp_a', '白帆航程', [{ at: '2026-03-03T03:00:00Z', thought: '', feeling: ['松了口气'] }, { at: '2026-03-03T09:00:00+08:00', thought: '已经取消' }]),
+    row('exp_b', '灯塔参观', [{ at: '2026-03-03T02:00:00Z', thought: '改到周五' }, { at: '2026-03-03T04:坏', thought: '待定' }, { at: '2026-03-03T09:00:00+08:00', thought: '照常出发' }])
+  ])
+  assert.equal(changedSince(mem, { days: 99999 }).find((x) => x.id === 'exp_a').now, '已经取消')
+  assert.equal(recallDetail(mem, '白帆航程').candidates[0].evidence.at(-1).text, '已经取消')
+  assert.deepEqual(exp.currentView(mem, 'exp_b').later.map((l) => l.thought), ['照常出发', '改到周五', '待定'])
+  // 卡片说了还有几次没列出，末句就不能说「全部」
+  const card = exp.renderTwoPart(exp.currentView(mem, 'exp_b'))
+  assert.match(card, /这里没列出的 2 次/)
+  assert.match(card, /\n没列出的那几次还留着；没写下的，我不记得。$/)
+  assert.doesNotMatch(card, /全部/)
+})
+
 test('全量读出来的条目交给默认渲染，封着的那笔后记不写出来；说明要看才写', (t) => {
   const mem = store(t, [{ id: 'exp_a', ...day(1), then: { text: '河口' }, later: [{ ...day(3), thought: '照常' }, { ...day(4), thought: '封着的', sealed: true }] }])
   const [row] = exp.loadAll(mem, { includeSealed: true, reason: 'test' })
   assert.match(exp.renderTwoPart(row), /照常/)
   assert.doesNotMatch(exp.renderTwoPart(row), /封着的/)
   assert.match(exp.renderTwoPart(row, { includeSealed: true, reason: 'test' }), /封着的/)
+  const [hit] = exp.recall(mem, '封着的', { includeSealed: true, reason: 'test' })
+  assert.doesNotMatch(exp.renderTwoPart(hit), /封着的/, '靠封着的那笔想起的，也不写出来')
 })
 
 test('靠后来写下的感受想起的，那一行写出是哪种感受', (t) => {
   const mem = store(t, [{ id: 'exp_a', ...day(1), then: { text: '河口' }, later: [{ ...day(3), thought: '', feeling: ['怅然若失'] }, { ...day(4), thought: '', feeling: ['心满意足'] }] }])
   const [hit] = exp.recall(mem, '怅然若失')
   assert.match(exp.renderTwoPart(hit), /因为后来写过：怅然若失/)
+  const twin = store(t, [{ id: 'exp_a', ...day(1), then: { text: '河口' }, later: ['怅然若失', '心满意足'].map((feeling) => ({ ...day(3), thought: '计划不变', feeling: [feeling] })) }])
+  assert.match(exp.renderTwoPart(exp.recall(twin, '怅然若失')[0]), /因为后来写过：计划不变/, '同一刻同一句、感受不同，是两笔')
 })

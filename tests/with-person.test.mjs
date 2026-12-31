@@ -395,7 +395,7 @@ test('补记旧事：想起按事情的先后，翻按写下的先后；事情�
   const days = (name, args) => call(name, { who: ['小周'], ...args }).items.map((item) => [textOf(dir, item).slice(-3), item.happened])
   assert.deepEqual(days('memory_recall', { query: '门漆成', limit: 2 }), [['白的', '2026-08-02'], ['青的', '2026-08-03']].map(([a, b]) => ['成' + a, b]))
   assert.deepEqual(days('memory_read'), [['成青的', '2026-08-03'], ['成白的', '2026-08-02'], ['上了油', undefined]])
-  for (const name of ['memory_read', 'memory_recall']) assert.equal(call(name, {}).items.some((item) => 'happened' in item), false, '没带 who 的照旧')
+  for (const name of ['memory_read', 'memory_recall']) assert.deepEqual(call(name, {}).items.map((item) => item.happened).filter(Boolean).sort(), ['2026-08-02', '2026-08-03'], '没带 who 也说事情是哪天的')
   assert.deepEqual(inOrder([{ at: '2026-01-01T00:00:00Z', then: { state: { at: '1970-01-01T00:00:00Z' } } }, { at: '1980-01-01T00:00:00Z', then: {} }]).map((row) => row.at), ['2026-01-01T00:00:00Z', '1980-01-01T00:00:00Z'], '1970-01-01 也是时间')
 })
 

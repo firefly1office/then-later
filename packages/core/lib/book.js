@@ -6,7 +6,8 @@ import { wantsFullView } from './visibility.js'
 import { withConsistentRead } from './consistent-read.js'
 import * as chapterEvents from './chapter-events.js'
 import { parseAsOf, dayOf, localDay } from './as-of.js'
-import { joinLines, oneLine, saidByThem, splitLines, theirWords } from './stored-lines.js'
+import { joinLines, oneLine, pointTo, saidByThem, splitLines, theirWords, toldOn } from './stored-lines.js'
+import { happenedOn } from './with-person.js'
 
 const laterDay = (l) => l.day || localDay(l.at)
 const names = (list, L) => list.map(L.name).join(L.feelSep)
@@ -14,7 +15,7 @@ const names = (list, L) => list.map(L.name).join(L.feelSep)
 const TEXT = {
   zh: {
     title: '她的自传', name: (s) => '「' + s + '」', sep: '；', feelSep: '、', src: (s) => '（' + s + '）',
-    missing: (id) => '（' + id + '，找不到了）', sealedRef: '（一件封存了的事）', ref: (x) => x.day + '「' + x.text + '」',
+    missing: (id) => '（' + id + '，找不到了）', sealedRef: '（一件封存了的事）', ref: (x) => pointTo(x, 'zh'),
     noDay: '没有日期', important: ' · 重要', refs: '是从这些事想到的：', feeling: '当时的感觉：', thought: '当时的想法：', unfinished: '还没完的：',
     later: '**后来**', laterLine: (d, thought) => d + '：' + thought, felt: (f) => '（再想起时：' + f + '）',
     updated: '- 依据后来有更新：', updatedRef: (r, s) => r + '，在这条写下之后又添了 ' + s.count + ' 条后记（最近一条 ' + s.day + '）', through: (r, p) => r + '（隔着' + p + '引用到的）',
@@ -27,7 +28,7 @@ const TEXT = {
   },
   en: {
     title: 'Her autobiography', name: (s) => '"' + s + '"', sep: '; ', feelSep: ', ', src: (s) => ' (' + s + ')',
-    missing: (id) => '(' + id + ', can no longer be found)', sealedRef: '(something sealed)', ref: (x) => x.day + ' "' + x.text + '"',
+    missing: (id) => '(' + id + ', can no longer be found)', sealedRef: '(something sealed)', ref: (x) => pointTo(x, 'en'),
     noDay: 'no date', important: ' · important', refs: 'Thought of from: ', feeling: 'Felt then: ', thought: 'Thought then: ', unfinished: 'Left unfinished: ',
     later: '**Later**', laterLine: (d, thought) => d + ': ' + thought, felt: (f) => ' (when recalled: ' + f + ')',
     updated: '- What it was based on has newer notes: ', updatedRef: (r, s) => r + ' got ' + s.count + ' later note' + (s.count === 1 ? '' : 's') + ' after this was written (latest ' + s.day + ')', through: (r, p) => r + ' (reached through ' + p + ')',
@@ -60,7 +61,7 @@ const noTags = (markdown) => markdown.replace(/(?<!\\)((?:\\\\)*)<(?=[A-Za-z/!?]
 function entry(r, L, lang) {
   const t = r.then
   const ptr = (x) => x.missing ? L.missing(x.id) : x.sealed ? L.sealedRef : L.ref(x)
-  const out = ['### ' + (r.day || L.noDay) + (r.kind && r.kind !== '其它' ? ' · ' + r.kind : '') + (r.weight === 'important' ? L.important : ''), '']
+  const out = ['### ' + (toldOn(r.day, happenedOn(r), lang) || L.noDay) + (r.kind && r.kind !== '其它' ? ' · ' + r.kind : '') + (r.weight === 'important' ? L.important : ''), '']
   if (t.scene) out.push((PLAIN_START.test(t.scene) ? '' : PAD) + '*' + t.scene + '*', '')
   if (t.quote && t.quote.text) out.push(...quoted(t.quote.text + (t.quote.source ? L.src(t.quote.source) : '')), '')
   out.push(...body(theirWords(saidByThem(r), lang) + t.text), '')
@@ -119,7 +120,8 @@ function renderBookOnce(dir, { asOf = null, includeSealed, reason, lang = 'zh', 
     if (!pointer || !pointer.sealed) return pointer
     const hit = byId.get(pointer.id)
     if (!sealedLater(hit)) return pointer
-    return { id: hit.id, day: hit.day, text: brief(hit.then && hit.then.text) }
+    const happened = happenedOn(hit)
+    return { id: hit.id, day: hit.day, ...(happened ? { happened } : {}), ...(saidByThem(hit) ? { speaker: 'user' } : {}), text: brief(hit.then && hit.then.text) }
   }
   const bookRows = asOfView
     ? rows.map((r) => {

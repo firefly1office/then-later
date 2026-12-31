@@ -37,7 +37,7 @@ import { fileVersion } from './file-version.js'
 import { assertSealStorage } from './seal-storage.js'
 
 import { memoryVersions, versionsCompatible, memoryChanged, withConsistentRead, withConsistentReadAsync, assertVersionsUnchanged, internals as consistentInternals } from './consistent-read.js'
-import { joinLines, saidByThem, theirWords } from './stored-lines.js'
+import { joinLines, pointTo, saidByThem, theirWords, toldOn } from './stored-lines.js'
 import { notesSince, sourceGraph, updatedThrough } from './refs-updated.js'
 import { besides, happenedOn, ownNotes, peopleIn, withPeople } from './with-person.js'
 
@@ -288,7 +288,10 @@ const briefText = (s) => {
   const chars = [...t]
   return chars.length > 24 ? chars.slice(0, 24).join('') + '…' : t
 }
-const brief = (r) => ({ id: r.id, day: r.day, text: briefText((r.then && r.then.text) || '') })
+const brief = (r) => {
+  const happened = happenedOn(r)
+  return { id: r.id, day: r.day, ...(happened ? { happened } : {}), ...(saidByThem(r) ? { speaker: 'user' } : {}), text: briefText((r.then && r.then.text) || '') }
+}
 
 // asOf：翻回那天的自己。只保留那一刻之前（含）写下的经历、后记、想起和选择；
 // 那之后发生的一律看不见。不传 asOf 就是现在的样子
@@ -462,10 +465,12 @@ function sealedOf(r, side) {
 // 旧格式把后记夹在经历那一行里，可以不写编号。写了就得是这一条的，不然会把别的事带出来。
 const ownNote = (note, identity) => Boolean(note) && (note.id == null || Boolean(identity?.S.has(note.id)))
 
-// 按时刻比：同一刻有人写 +08:00、有人写 Z，按字面排会把先后弄反，最近那句就不是最近的了
-function byInstant(a, b) {
-  const x = Date.parse(a), y = Date.parse(b)
-  return Number.isNaN(x) || Number.isNaN(y) ? String(a || '').localeCompare(String(b || '')) : x - y
+// 按时刻排：同一刻有人写 +08:00、有人写 Z，按字面排会把先后弄反，最近那句就不是最近的了。
+// 时间认不出的跟着前一笔走。拿它跟别的比字面，会把两头本来排得对的也搅乱
+function byInstant(notes) {
+  let last = -Infinity
+  return notes.map((x, n) => ({ ...x, n, t: last = Number.isNaN(Date.parse(x.l?.at)) ? last : Date.parse(x.l.at) }))
+    .sort((a, b) => (a.t === b.t ? 0 : a.t - b.t) || Number(b.inline) - Number(a.inline) || a.n - b.n)
 }
 
 // 行内的后记 + 事件里的后记，截到 until，按时间排。mergeRow 和逐条读的指路表共用。
@@ -477,9 +482,7 @@ function laterNotes(inlineNotes, id, representative, side) {
   const given = (l) => !side.currentSeal || (ownNote(l, identity) && !l.sealed)
   const inline = (inlineNotes || []).filter((l) => given(l) && before(l, side.until)).map((l) => ({ l, inline: true }))
   const extra = representative ? (side.laterMap.get(id) || []).filter(given).map((l) => ({ l, inline: false })) : []
-  return [...inline, ...extra]
-    .sort((a, b) => byInstant(a.l.at, b.l.at) || Number(b.inline) - Number(a.inline))
-    .map((x) => x.l)
+  return byInstant([...inline, ...extra]).map((x) => x.l)
 }
 
 // 一条记录 + 事件 → 读出来的那条经历。三条读路径共用这一份，保证逐字段相同。
@@ -1730,13 +1733,13 @@ function literalRank(rows, q, { limit = 3, mode = 'strict', gate = 'cover', minO
 }
 
 const laterDay = (l) => l.day || localDay(l.at)
-const sameLater = (a, b) => a === b || (a.at === b.at && a.thought === b.thought)
+const sameLater = (a, b) => a === b || (a.at === b.at && a.thought === b.thought && String(a.feeling || '') === String(b.feeling || ''))
 
 // 两段式的文字：zh（默认，原样不变）/ en。宿主按自己的用户选；鲸鲸的插件不传 lang，照旧是中文
 const TEXT = {
   zh: {
-    missing: (id) => '（' + id + '，找不到了）', sealedRef: '（一件你封存了的事）', ref: (x) => x.day + '「' + x.text + '」',
-    then: '【当时】', time: '- 时间：', scene: '- 场景：', quote: '- 我读到的原文：', src: (s) => '（' + s + '）', text: '- 我写下的话：', told: (at, wrote) => at + '（' + wrote + ' 记下的）',
+    missing: (id) => '（' + id + '，找不到了）', sealedRef: '（一件你封存了的事）', ref: (x) => pointTo(x, 'zh'),
+    then: '【当时】', time: '- 时间：', scene: '- 场景：', quote: '- 我读到的原文：', src: (s) => '（' + s + '）', text: '- 我写下的话：',
     refs: '- 是从这几件事想到的：', sep: '；', feelSep: '、', feeling: '- 当时的感觉：', thought: '- 当时的想法：', unfinished: '- 还没完的：',
     mood: '- 记录里的情绪：', legacy: '- （这条只留下感想，当时的原文没记）',
     asOfHead: (d) => '【那时（截至 ' + d + '）】', asOfNote: (d) => '- 这是截至 ' + d + ' 的样子；那之后写下的后记和选择不在这里',
@@ -1755,11 +1758,11 @@ const TEXT = {
     shelved: (prev) => (prev === 'done' ? '想通过一次，后来又决定先放下' : '先放下了，还没想通'),
     reopen: (prev) => (prev === 'done' ? '想通过一次，后来又决定接着想' : '放下过，后来又决定接着想'),
     unfinishedState: (u, p, d, note) => '- 当时没弄完的「' + u + '」：' + p + '（' + d + '）' + (note ? '，写了一句「' + note + '」' : ''),
-    end: '以上是这条写下的全部；没写下的，我不记得。'
+    end: '以上是这条写下的全部；没写下的，我不记得。', endMore: '没列出的那几次还留着；没写下的，我不记得。'
   },
   en: {
-    missing: (id) => '(' + id + ', can no longer be found)', sealedRef: '(something you sealed)', ref: (x) => x.day + ' "' + x.text + '"',
-    then: '[Then]', time: '- When: ', scene: '- Scene: ', quote: '- What I read: ', src: (s) => ' (' + s + ')', text: '- What I wrote: ', told: (at, wrote) => at + ' (written down ' + wrote + ')',
+    missing: (id) => '(' + id + ', can no longer be found)', sealedRef: '(something you sealed)', ref: (x) => pointTo(x, 'en'),
+    then: '[Then]', time: '- When: ', scene: '- Scene: ', quote: '- What I read: ', src: (s) => ' (' + s + ')', text: '- What I wrote: ',
     refs: '- What made me think of it: ', sep: '; ', feelSep: ', ', feeling: '- How I felt then: ', thought: '- What I thought then: ', unfinished: '- Left unfinished: ',
     mood: '- Mood on record: ', legacy: '- (Only the reflection was kept; the original text was not recorded)',
     asOfHead: (d) => '[As of ' + d + ']', asOfNote: (d) => '- This is how it looked as of ' + d + '; later notes and choices are not shown',
@@ -1778,12 +1781,11 @@ const TEXT = {
     shelved: (prev) => (prev === 'done' ? 'resolved once, then set aside again' : 'set aside, not resolved yet'),
     reopen: (prev) => (prev === 'done' ? 'resolved once, then picked up again' : 'set aside once, then picked up again'),
     unfinishedState: (u, p, d, note) => '- The unfinished "' + u + '": ' + p + ' (' + d + ')' + (note ? ', with a note: "' + note + '"' : ''),
-    end: 'That is everything in this entry; what was not written down, I do not remember.'
+    end: 'That is everything in this entry; what was not written down, I do not remember.', endMore: 'The ones not listed are still kept; what was not written down, I do not remember.'
   }
 }
 const textOf = (lang) => TEXT[lang === 'en' ? 'en' : 'zh']
 const refLineIn = (L) => (x) => x.missing ? L.missing(x.id) : x.sealed ? L.sealedRef : L.ref(x)
-const refLine = refLineIn(TEXT.zh)
 
 // 「当时 / 现在」两段式：模板拼，不调模型；没有的字段就如实说没有
 // 后记：这次是被哪条后记想起的，就把那条原样给她；再给最近的一条。各带各的日子，不截断
@@ -1801,7 +1803,7 @@ export function renderTwoPart(entry, { now = new Date(), lang = 'zh', excerpt, i
   }
   const L = textOf(lang)
   const ref = refLineIn(L)
-  let shortened = false
+  let shortened = false, more = false
   const sourceLine = (label, text) => {
     if (!excerpt || text.length <= excerpt.maxChars) return label + text
     shortened = true
@@ -1823,8 +1825,7 @@ export function renderTwoPart(entry, { now = new Date(), lang = 'zh', excerpt, i
   const lines = []
   lines.push(L.then)
   // 补记的旧事，先说事情是哪天的，不然会当成记下那天刚发生的
-  const wrote = (entry.day || '') + (hh ? ' ' + hh : ''), happened = happenedOn(entry)
-  lines.push(L.time + (happened ? L.told(happened, wrote) : wrote))
+  lines.push(L.time + toldOn((entry.day || '') + (hh ? ' ' + hh : ''), happenedOn(entry), lang))
   if (t.scene) lines.push(L.scene + t.scene)
   if (t.quote && t.quote.text) lines.push(sourceLine(L.quote, t.quote.text) + (t.quote.source ? L.src(t.quote.source) : ''))
   lines.push(sourceLine(saidByThem(entry) ? '- ' + theirWords(true, lang) : L.text, t.text))
@@ -1861,11 +1862,11 @@ export function renderTwoPart(entry, { now = new Date(), lang = 'zh', excerpt, i
   } else if (later.length) {
     // 旧格式有只写感受、没写想法的一笔：想法那行取最近真写了的，都没写就不摆，感受在下面照说
     const last = later.findLast((l) => String(l?.thought || '').trim())
-    const hits = (entry.matchedLater || []).filter((l) => !last || !sameLater(l, last))
+    const hits = (entry.matchedLater || []).filter((l) => (showSealed || !l?.sealed) && (!last || !sameLater(l, last)))
     for (const l of hits) lines.push(L.hit + (String(l.thought || '').trim() ? l.thought : (l.feeling || []).join(L.feelSep)) + L.day(laterDay(l)))
     if (last) lines.push((hits.length ? L.latest : L.laterOnly) + String(last.thought) + L.day(laterDay(last)))
     const shown = hits.length + (last ? 1 : 0)
-    if (later.length > shown) lines.push(L.more(later.length, later.length - shown))
+    if (later.length > shown) lines.push(L.more(later.length, later.length - shown)), more = true
     // 后来再想起时的感觉：取最近一条写了感觉的后记；她没写，就不替她说
     const felt = [...later].reverse().find((l) => Array.isArray(l.feeling) && l.feeling.length)
     if (felt) lines.push(L.felt + felt.feeling.join(L.feelSep) + L.day(laterDay(felt)))
@@ -1896,7 +1897,8 @@ export function renderTwoPart(entry, { now = new Date(), lang = 'zh', excerpt, i
     if (phrase) lines.push(L.unfinishedState(t.unfinished, phrase, when2, String(st.note || '').trim()))
   }
   const end = lang === 'en' ? 'This is an excerpt. Read the full text by id for the rest.' : '这是节选；没列出的部分可以按 id 翻全文。'
-  lines.push('', shortened ? end : L.end)
+  // 上面刚说还有几次没列出，末句就别再说「全部」
+  lines.push('', shortened ? end : more ? L.endMore : L.end)
   return joinLines(lines)
 }
 

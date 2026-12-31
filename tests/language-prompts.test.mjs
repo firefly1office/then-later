@@ -26,7 +26,7 @@ test('直接调库不传语言就是中文，不跟环境走；命令行按显�
   const sources = lang => ['asked', 'self', 'unknown', 'unknown', 'bad'].map((s, i) => describeSource(s, { lang, system: i === 3 }))
   const original = ['用户要求', '自己发起（这一轮没有外部输入）', '判不出来源', '系统触发（定时/空闲/提醒），不计入自己发起', '未知来源值']
   assert.deepEqual(sources(), original)
-  const chinese = '你是Lamp。\n记忆在 memory：读得到才算数。\n读不到别编——没记录的事就说没有，别补。\n今天：2026-01-02。\nRest。'
+  const chinese = '你是Lamp。\n记忆在 memory：读得到才算数。\n读不到别编——没找到就说这次没找到，别补。\n今天：2026-01-02。\nRest。'
   assert.equal(sessionCard(card), chinese)
   assert.equal(cueHintLine({ lang: 'en' }), en)
   // 这些字会进角色的提示词。换一台英文系统的机器，不能悄悄换了语言。

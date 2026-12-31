@@ -223,8 +223,10 @@ for (const [name, run] of ENTRIES) {
     const imported = go([path.join(root, 'packages/core/bin/cli.mjs'), 'import', '--data', fresh, '--from', from])
     assert.equal(imported.status, 0, imported.out + imported.err)
     const mem = path.join(fresh, 'plugin-data', 'biomimetic-memory')
-    assert.equal(runDoctor(mem).ok, false, '导进来先报过期')
+    assert.equal(stale(mem), true, '导进来按库读先报过期')
+    assert.equal(runDoctor(mem).ok, true, '内容一样，按文件读没事，自检就不拦')
     assert.deepEqual(run([mem, '--write']).status, 0)
+    assert.equal(stale(mem), false)
     assert.equal(runDoctor(mem).ok, true)
     // Node 22.5 以下打的包，库是原样拷的（WAL 模式）：以前只核对一遍也会多出 -shm、-wal
     await toWal(old)

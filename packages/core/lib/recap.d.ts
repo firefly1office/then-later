@@ -7,6 +7,8 @@ export interface RecapItem {
   hasQuote?: boolean
   /** 宿主标了是对方说的；没标的没有这一项 */
   speaker?: 'user'
+  /** 补记的旧事：事情是哪天的。跟记下那天是同一天就没有这一项 */
+  happened?: string
 }
 
 export interface Recap {

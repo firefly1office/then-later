@@ -8,7 +8,7 @@ test('recallDetail 相同答案也判歧义，按时间倒序取三条，同刻�
   const dir = memory(t, rows)
   const ask = opts => recallDetail(dir, '鲸灯是什么颜色？', opts)
   const candidate = ({ id, day, at }) => ({
-    id, day, match: 'phrase', evidence: [{ field: 'then.text', at, text: '鲸灯是蓝色。' }]
+    id, day, match: 'phrase', evidence: [{ field: 'then.text', at, day, text: '鲸灯是蓝色。' }]
   })
   const expected = {
     status: 'ambiguous', attribute: 'color', value: null, candidates: [rows[4], rows[1], rows[3]].map(candidate)
@@ -32,8 +32,8 @@ test('recallDetail 引文保留来源，窗口留前 48 字共 144 字，后记�
     status: 'related', value: null, attribute: 'detail',
     candidates: [{
       id: 'map', day: entry.day, match: 'phrase', evidence: [
-        { field: 'then.quote', at: entry.at, source: '浮岛图鉴', text: '雾'.repeat(48) + '星盘' + '海'.repeat(94), truncated: true },
-        { field: 'later.thought', at: latest.at, text: '尚未称重' }
+        { field: 'then.quote', at: entry.at, day: entry.day, source: '浮岛图鉴', text: '雾'.repeat(48) + '星盘' + '海'.repeat(94), truncated: true },
+        { field: 'later.thought', at: latest.at, day: '2024-03-03', text: '尚未称重' }
       ]
     }]
   })
@@ -48,7 +48,7 @@ test('recallDetail 不附带整条都是想象的最新后记', t => {
   assert.equal(recallDetail(dir, '飞鸟是什么颜色').status, 'unmatched')
   const result = recallDetail(dir, '月铃是什么颜色')
   assert.equal(result.status, 'related')
-  assert.deepEqual(result.candidates[0].evidence, [{ field: 'then.text', at: entry.at, text: entry.then.text }])
+  assert.deepEqual(result.candidates[0].evidence, [{ field: 'then.text', at: entry.at, day: entry.day, text: entry.then.text }])
 })
 
 test('recallDetail 混合后记只附标签前的原文，直接命中时不重复附送', t => {
@@ -57,7 +57,7 @@ test('recallDetail 混合后记只附标签前的原文，直接命中时不重�
   const text = '铃绳是蓝色。'
   entry.later = [{ at, thought: text + '(imagined)月铃飞走了' }]
   const dir = memory(t, [entry])
-  const note = { field: 'later.thought', at, text }
+  const note = { field: 'later.thought', at, day: '2024-03-02', text }
   assert.deepEqual(recallDetail(dir, '月铃是什么颜色').candidates[0].evidence.slice(1), [note])
   assert.deepEqual(recallDetail(dir, '铃绳是什么颜色').candidates[0].evidence, [note])
 })

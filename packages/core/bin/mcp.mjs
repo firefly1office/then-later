@@ -45,7 +45,7 @@ import { cliLang, cliMessage } from '../lib/cli-language.js'
 import { inputError, writeFailure } from '../lib/write-receipt.js'
 import { besides, happenedOn, inOrder, latestWith, onlyPeople, peopleOf, similarPeople, withPeople } from '../lib/with-person.js'
 import { clipText } from '../lib/text-boundary.js'
-import { jsonText, oneLine } from '../lib/stored-lines.js'
+import { jsonText, oneLine, saidByThem } from '../lib/stored-lines.js'
 import { BASIS_LIMITS } from '../lib/direct-basis.js'
 import { refsUpdatedOf } from '../lib/refs-updated.js'
 import { readByIdDetails } from '../lib/read-by-id.js'
@@ -389,7 +389,7 @@ export function buildTools(cfg) {
           : everyone ? nobodyNote(everyone, who, lang, findTool()) : EMPTY_RECALL_NOTE[lang] + (canSearch() ? TRY_SEARCH_NOTE[lang] : ''),
         lastMention && MENTION_NOTE[lang]].filter(Boolean)
         const card = (r) => ({
-          id: r.id, day: r.day, ...(who !== undefined && happenedOn(r) ? { happened: happenedOn(r) } : {}), weight: r.weight, ...(latest.has(r) ? { latest: true } : {}), ...(r.hybridEvidence ? { evidence: r.hybridEvidence } : {}),
+          id: r.id, day: r.day, ...(happenedOn(r) ? { happened: happenedOn(r) } : {}), weight: r.weight, ...(latest.has(r) ? { latest: true } : {}), ...(r.hybridEvidence ? { evidence: r.hybridEvidence } : {}),
           text: exp.renderTwoPart(withMention(r), { lang: cfg.lang, excerpt: a.excerptChars === undefined ? undefined : { query: a.query || '', maxChars: a.excerptChars } })
         })
         // matched 只数交回来的 items 里对得上的。没写找什么、只要零条，都没在比
@@ -414,7 +414,7 @@ export function buildTools(cfg) {
         const res = {
           ok: true, ...(asOf ? { asOf } : {}),
           items: rows.map((r) => ({
-            id: r.id, day: r.day, ...(who !== undefined && happenedOn(r) ? { happened: happenedOn(r) } : {}), weight: r.weight, text: r.then.text, thought: r.then.thought,
+            id: r.id, day: r.day, ...(happenedOn(r) ? { happened: happenedOn(r) } : {}), weight: r.weight, ...(saidByThem(r) ? { speaker: 'user' } : {}), text: r.then.text, thought: r.then.thought,
             ...(!only ? browseContext(r.then) : {}),
             feeling: r.then.feeling || [], feelingNow: feelingNow(r),
             unfinished: r.then.unfinished || '', unfinishedState: r.unfinishedState || null,

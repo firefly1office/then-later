@@ -19,6 +19,10 @@ export interface LaterEntry {
 export interface ExperienceBrief {
   id: string
   day?: string
+  /** 补记的旧事：事情是哪天的。跟记下那天是同一天就没有这一项 */
+  happened?: string
+  /** 宿主标了是对方说的；没标的没有这一项 */
+  speaker?: 'user'
   text?: string
   /** 出处指向的经历找不到了（例如只恢复了部分文件） */
   missing?: boolean

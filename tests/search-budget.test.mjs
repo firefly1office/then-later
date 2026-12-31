@@ -6,6 +6,7 @@
 // 中文加了单字打分以后换过一次（以前是 ab5f72832f0a0454、b53698829d496577、893fce278ced2893）：问句带汉字的例子里，
 // 分数变大，有的先后也变了；问句没有汉字的一个字节没变。新的三个是拿上面那份整段重数的旧实现，加上照说明另写的一份单字分
 // 算出来的，所以仍然管着「装填跟增量计算之前一样」；现在的代码去掉单字那一份，三个旧哈希照样还原。
+process.env.TZ = 'UTC' // 下面钉着整段文字，搜索按本机时区说时间
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'

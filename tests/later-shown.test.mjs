@@ -85,6 +85,17 @@ test('memory：放不下后来那笔就整条不递，每一档字数都不只�
   assert.ok(whole > 50)
 })
 
+test('memory：后来有两笔，字数紧时先省前一笔，最近那笔「取消」不丢', t => {
+  for (const speaker of [undefined, 'user']) for (const n of [1, 8, 15, 20, 43]) {
+    const { dir } = vault(t, ['暂'.repeat(n), '取消'], { state: { speaker } })
+    const items = memory.recall(dir, '')
+    for (const [lang, room] of [['zh', 76], ['en', 160]]) {
+      const block = memory.renderBlock(items, { lang, maxChars: room })
+      assert.ok(block.includes('跟小林') && block.includes('取消'), lang + n + (speaker || '') + '：' + block)
+    }
+  }
+})
+
 test('醒来：昨天那件、没弄完的、到了日子的，都带着后来那笔', t => {
   const { data } = vault(t)
   const line = '（后来想：' + OFF + '）'

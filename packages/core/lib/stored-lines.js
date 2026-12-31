@@ -42,11 +42,20 @@ export const SAID = Object.freeze({ zh: '对方说的', en: 'The user said' })
 export const saidByThem = (row) => row?.then?.state?.speaker === 'user'
 export const theirWords = (isTheirs, lang) => !isTheirs ? '' : lang === 'en' ? SAID.en + ': ' : SAID.zh + '：'
 
+// 补记的旧事有两个日子：事情是 happened 那天的，记下是 wrote 那天。只说记下那天，会当成刚发生的
+export const toldOn = (wrote, happened, lang) => !happened ? wrote || '' : happened + (lang === 'en' ? ' (written down ' + wrote + ')' : '（' + wrote + ' 记下的）')
+// 提到另一件事时指的那一句。她自己那条底下写着「是从『我把工作辞了』想到的」，不说是谁讲的，就成了她自己辞的
+export const pointTo = (x, lang) => {
+  const day = toldOn(x.day, x.happened, lang), said = theirWords(x.speaker === 'user', lang)
+  return lang === 'en' ? day + ' ' + said + '"' + x.text + '"' : day + (said ? ' ' + said : '') + '「' + x.text + '」'
+}
+
 // 短的那几处（memory、醒来、回顾、自动递的）跟在原话后面的一句：约好的事后来取消了，不能只递出约好那半句。
 // thoughts 按写下的先后。从最近一笔往前摆，摆得下几笔摆几笔，没摆全就说清一共几次。没有后来的想法时是空的
 // 标了想象的不算后来：最近一笔是想象的，不能盖住前一笔「取消了」
 // 最近一笔太长时两头都留：「取消了」常写在末尾，只留开头又会漏掉
-export function laterHint(thoughts, lang, maxChars = 120) {
+// lastOnly：连前几笔都挤不下的地方用，只递最近那一笔
+export function laterHint(thoughts, lang, maxChars = 120, lastOnly = false) {
   const all = Array.isArray(thoughts) ? thoughts.filter((s) => typeof s === 'string').map((s) => oneLine(beforeImaginedLabel(s)).trim()).filter(Boolean) : []
   if (!all.length) return ''
   const en = lang === 'en', gap = (before) => /[。！？!?.…]$/.test(before) ? (en ? ' ' : '') : en ? '; ' : '；'
@@ -55,7 +64,7 @@ export function laterHint(thoughts, lang, maxChars = 120) {
     const head = Math.ceil(maxChars * 0.6)
     text = clipText(text, head) + '……' + wholeRange(text, text.length - (maxChars - head), text.length).text
   }
-  for (; shown < all.length; shown++) {
+  for (; !lastOnly && shown < all.length; shown++) {
     const before = all[all.length - 1 - shown], more = before + gap(before) + text
     if (more.length > maxChars) break
     text = more

@@ -1,4 +1,5 @@
 // 中文按单个的字另算的那份分：换了说法、连着两个字都对不上的，靠单个的字也找得到。数据全是虚构的。
+process.env.TZ = 'UTC' // 下面钉着整段文字，搜索按本机时区说时间
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import test from 'node:test'

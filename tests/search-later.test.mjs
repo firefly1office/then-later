@@ -1,5 +1,6 @@
 // 中文 searchMemory 附块「比这组晚、跟这组相连」（设计 v1.0 第十节）。语料全是虚构的。
 // 写法：查询只命中「锚点那一组」，目标记录不含查询词，所以目标不在前 limit 组里，是候选目标。
+process.env.TZ = 'UTC' // 下面钉着整段文字，搜索按本机时区说时间
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'

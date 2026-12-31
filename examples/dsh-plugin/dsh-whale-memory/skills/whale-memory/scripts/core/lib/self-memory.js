@@ -6,7 +6,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { loadAll } from './self-experience.js'
 import { queryTerms, requiredOverlap, matchedTerms, contentUnits, coverage, MIN_COVER } from './query-match.js'
-import { SAID, afterwards, joinLines, laterHint, saidByThem, theirWords } from './stored-lines.js'
+import { SAID, afterwards, joinLines, laterHint, saidByThem, theirWords, toldOn } from './stored-lines.js'
+import { happenedOn } from './with-person.js'
 
 function readJsonl(file) {
   try {
@@ -32,6 +33,7 @@ function itemOf(r) {
     thought: clipText(String(r.then.thought || ''), 200),
     later: (r.later || []).map((l) => String(l.thought || '')).join(' '),
     ...(notes.length ? { laterNotes: notes } : {}),
+    ...(happenedOn(r) ? { happened: happenedOn(r) } : {}),
     ...(saidByThem(r) ? { speaker: 'user' } : {}),
     origin: 'own-time',
     author: 'self'
@@ -96,7 +98,7 @@ function twinHint(twin, lang, maxChars) {
 }
 
 const titleOf = (items, lang) => Array.isArray(items) && items.some((r) => r?.speaker === 'user')
-  ? (lang === 'en' ? '[Your memories (lines marked "' + SAID.en + '" are their words, the rest are yours)]' : '【我的记忆（标着「' + SAID.zh + '」的是对方的话，别的是我自己的）】')
+  ? (lang === 'en' ? '[Your memories (words after "' + SAID.en + '" are theirs; thoughts and the rest are yours)]' : '【我的记忆（「' + SAID.zh + '」后面是对方的话，想的和别的是我自己的）】')
   : (lang === 'en' ? '[Your own memories (yours, not something someone told you)]' : '【我的记忆（我自己的，不是谁告诉我的）】')
 
 export function renderBlock(items, { lang = 'zh', title = titleOf(items, lang), maxChars = 320 } = {}) {
@@ -106,10 +108,10 @@ export function renderBlock(items, { lang = 'zh', title = titleOf(items, lang), 
   const lines = [title]
   let skipped = false
   for (const r of items) {
-    const when = (r.day || localDay(r.at)).slice(5, 10)
+    const wrote = r.day || localDay(r.at), when = r.happened ? toldOn(wrote, r.happened, lang) : wrote.slice(5, 10)
     const head = '- ' + (when ? when + ' ' : '') + theirWords(r.speaker === 'user', lang) + clipText(String(r.text), 70)
     const thought = r.thought ? thoughtOf(clipText(String(r.thought), 40)) : ''
-    const later = (n) => (laterHint(r.laterNotes, lang, n) || laterHint([r.later], lang, n)) + twinHint(r.sameTextLater, lang, n)
+    const later = (n, lastOnly) => (laterHint(r.laterNotes, lang, n, lastOnly) || laterHint([r.later], lang, n)) + twinHint(r.sameTextLater, lang, n)
     const long = later()
     if (!long) {
       const now = joinLines(lines), next = joinLines([...lines, head + thought])
@@ -118,7 +120,7 @@ export function renderBlock(items, { lang = 'zh', title = titleOf(items, lang), 
       continue
     }
     // 后来那笔一定跟着原话。放不下先省「当时想」，再把后来那笔缩短，还不行这条就不递：只剩前半句，取消了的约会看着还在
-    const line = [head + thought + long, head + long, head + later(60), head + later(24)].find((s) => joinLines([...lines, s]).length <= maxChars)
+    const line = [head + thought + long, head + long, head + later(60), head + later(24), head + later(24, true)].find((s) => joinLines([...lines, s]).length <= maxChars)
     if (line) lines.push(line)
     else skipped = true
   }

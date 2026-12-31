@@ -15,7 +15,7 @@ import { tmpDir, safeRemove } from './_safety.mjs'
 import { sessionCard } from '../packages/core/lib/session-card.js'
 
 const chars = (text) => Array.from(String(text)).length
-const DISCIPLINE = '读不到别编——没记录的事就说没有，别补。'
+const DISCIPLINE = '读不到别编——没找到就说这次没找到，别补。'
 
 test('S3：默认关——不传 enabled 返回空串', () => {
   assert.equal(sessionCard(), '')

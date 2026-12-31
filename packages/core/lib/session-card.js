@@ -60,7 +60,7 @@ export function sessionCard(input) {
   const lines = []
   const who = clipHead(oneLine(name), NAME_LIMIT)
   if (who) lines.push(en ? 'You are ' + who + '.' : '你是' + who + '。')
-  const rule = en ? "If you can't read the record, say so. Never make it up." : '读不到别编——没记录的事就说没有，别补。'
+  const rule = en ? "If you can't read the record, say so. Never make it up." : '读不到别编——没找到就说这次没找到，别补。'
   // today 只取前 10 个码点（YYYY-MM-DD），不加省略号：日期被截成"2026-11-2…"像坏字（复审抓到的）
   const day = Array.from(oneLine(today)).slice(0, 10).join('')
   const more = clipHead(oneLine(extra).replace(/\n/g, ' '), EXTRA_LIMIT)

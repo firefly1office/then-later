@@ -110,7 +110,7 @@ test('英文两段渲染只展示最近三条反向引用，最近后记命中�
     '- Most recent look back: 抵达 (2024-03-04)', '- (You looked back 3 times in all; the other 1 are in `read`)',
     '- How it felt when recalled later: 轻松 (2024-03-02)',
     '- Later, 4 look-backs mentioned it: 2024-03-05 "乙"; 2024-03-05 "丙"; 2024-03-05 "丁"; …', '',
-    'That is everything in this entry; what was not written down, I do not remember.'
+    'The ones not listed are still kept; what was not written down, I do not remember.'
   ].join('\n')
   assert.equal(exp.renderTwoPart(entry, { lang: 'en' }), expected)
   assert.equal(exp.renderTwoPart(entry, { lang: 'en', now: new Date(0) }), expected)

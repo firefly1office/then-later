@@ -30,8 +30,33 @@ test('夜里零点到八点写的，搜索说的日子跟别的口一样，是�
   assert.equal(exp.currentView(mem, row.id).day, '2027-01-01')
   for (const lang of ['zh', 'en']) {
     const { text } = searchMemory(mem, '风铃', { allows, lang })
-    assert.match(text, /2027-01-01 01:27 \+08:00/)
-    assert.doesNotMatch(text, /2026-12-31|UTC/)
+    assert.match(text, /2027-01-01 01:27[^\d ]/)
+    assert.doesNotMatch(text, /2026-12-31|UTC|\+08/)
+  }
+})
+
+test('字数正好用满时，时间写法不能把「已经取消」挤出去', t => {
+  const { mem } = store(t)
+  const text = '远航计划照常出发' + '岸'.repeat(1846)
+  const row = at(t, new Date('2026-12-31T17:27:00Z'), () => exp.addExperience(mem, { text }))
+  at(t, new Date('2026-12-31T18:00:00Z'), () => exp.reviseExperience(mem, { id: row.id, thought: '已经取消' }))
+  assert.match(searchMemory(mem, '远航计划', { allows, maxChars: 2000 }).text, /已经取消/)
+})
+
+test('换个时区读，刚写的不能当成补记的旧事；没有的日子不算数', t => {
+  const { mem } = store(t)
+  const now = new Date('2026-12-31T17:30:00Z')
+  const card = () => exp.renderTwoPart(exp.loadAll(mem).at(-1))
+  at(t, now, () => exp.addExperience(mem, { text: '半夜的风铃', state: { at: now.toISOString() } }))
+  const before = process.env.TZ
+  try {
+    process.env.TZ = 'America/New_York'
+    assert.doesNotMatch(card(), /记下的/)
+  } finally { process.env.TZ = before }
+  const said = { '2026-02-30T09:00:00Z': null, '坏时间': null, '2026-11-18': '2026-11-18', '2026-11-18T22:00:00-05:00': '2026-11-18', '2026-11-18T22:00:00Z': '2026-11-19' }
+  for (const [when, day] of Object.entries(said)) {
+    at(t, now, () => exp.addExperience(mem, { text: '旧事 ' + when, state: { at: when } }))
+    assert.match(card(), day ? new RegExp('- 时间：' + day + '（2027-01-01 01:30 记下的）') : /- 时间：2027-01-01 01:30\n/, when)
   }
 })
 
@@ -73,6 +98,30 @@ test('对方说的话，哪个口都不当成她自己说的；没标是谁说�
   assert.match(waking.buildWakingBlock(own.data, 'private_1', { now }), /（这些是记录，不是别人告诉你的。要不要接着想，你自己定。）$/)
 })
 
+test('她自己那条底下提到对方那句，也说清是对方说的；给程序读的字段也标上', async t => {
+  const { data, mem } = store(t)
+  const theirs = at(t, new Date(2026, 11, 31, 20), () => exp.addExperience(mem, { text: '我把工作辞了', state: { speaker: 'user' } }))
+  const mine = at(t, new Date(2026, 11, 31, 21), () => exp.addExperience(mem, { text: '替他高兴', refs: [theirs.id] }))
+  const card = lang => exp.renderTwoPart(exp.currentView(mem, mine.id), { lang })
+  assert.match(card('zh'), /是从这几件事想到的：2026-12-31 对方说的：「我把工作辞了」/)
+  assert.match(card('en'), /What made me think of it: 2026-12-31 The user said: "我把工作辞了"/)
+  assert.match(exp.renderTwoPart(exp.currentView(mem, theirs.id)), /回想提到它：2026-12-31「替他高兴」/, '她自己的那句照旧，一个字不加')
+  assert.match(book.renderBook(mem), /是从这些事想到的：2026-12-31 对方说的：「我把工作辞了」/)
+  const tool = name => buildTools({ data, mem, lang: 'zh', profile: 'full', owner: true }).find(x => x.name === name)
+  assert.deepEqual((await tool('memory_read').run({})).items.map(x => [x.text, x.speaker]), [['我把工作辞了', 'user'], ['替他高兴', undefined]])
+  assert.equal((await tool('memory_detail').run({ query: '工作辞了' })).candidates[0].speaker, 'user')
+})
+
+test('细节追问的证据也给本地那天；世界时照原样留着', t => {
+  const { mem } = store(t)
+  const row = at(t, new Date('2026-12-31T17:27:00Z'), () => exp.addExperience(mem, { text: '屋檐下的风铃是铜的' }))
+  at(t, new Date('2027-01-01T17:00:00Z'), () => exp.reviseExperience(mem, { id: row.id, thought: '其实是锡的' }))
+  const [found] = core.recallDetail(mem, '屋檐下的风铃').candidates
+  assert.equal(found.day, '2027-01-01')
+  assert.deepEqual(found.evidence.map(x => x.day), ['2027-01-01', '2027-01-02'])
+  assert.match(found.evidence[0].at, /^2026-12-31T17:27/)
+})
+
 test('一天记了两件，想起一件时不说「那天就这些」', t => {
   const { mem } = store(t)
   const one = exp.addExperience(mem, { text: '林舟摔伤了膝盖' })
@@ -92,9 +141,17 @@ test('昨天只补了想法、结了件事：醒来不说「昨天你没有留�
   }
 })
 
-test('补记的旧事，点开时先说事情是哪天的，再说哪天记下的', t => {
-  const { mem } = store(t)
+test('补记的旧事，哪个口都先说事情是哪天的，再说哪天记下的', t => {
+  const { data, mem } = store(t)
   const row = at(t, new Date(2026, 11, 31, 20), () => exp.addExperience(mem, { text: '跟阿澄去看海', state: { at: '2026-11-18T10:00:00+08:00' } }))
   assert.match(exp.renderTwoPart(exp.currentView(mem, row.id)), /- 时间：2026-11-18（2026-12-31 20:00 记下的）/)
   assert.match(exp.renderTwoPart(exp.currentView(mem, row.id), { lang: 'en' }), /- When: 2026-11-18 \(written down 2026-12-31 20:00\)/)
+  // 别的口也不能当成记下那天的事
+  const later = at(t, new Date(2026, 11, 31, 21), () => exp.addExperience(mem, { text: '又想起那片海', refs: [row.id] }))
+  const now = new Date(2027, 0, 1, 9), both = /2026-11-18（2026-12-31 记下的）/
+  assert.match(exp.renderTwoPart(exp.currentView(mem, later.id)), /想到的：2026-11-18（2026-12-31 记下的）「跟阿澄去看海」/)
+  assert.match(waking.buildWakingBlock(data, 'private_1', { now }), /- 跟阿澄去看海（2026-11-18 的事）/)
+  assert.match(waking.buildWakingBlock(data, 'private_1', { now, lang: 'en' }), /- 跟阿澄去看海 \(this was on 2026-11-18\)/)
+  for (const text of [recap.renderRecap(recap.recap(mem, { now })), book.renderBook(mem), memory.renderBlock(memory.recall(mem, '看海'))]) assert.match(text, both)
+  assert.equal(buildTools({ data, mem, lang: 'zh' }).find(x => x.name === 'memory_read').run({}).items[0].happened, '2026-11-18')
 })

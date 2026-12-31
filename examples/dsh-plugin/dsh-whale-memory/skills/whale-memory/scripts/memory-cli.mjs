@@ -41,7 +41,8 @@ import { NOT_AN_EXPERIENCE } from './core/lib/imagined-mark.js'
 import { parseAsOf } from './core/lib/as-of.js'
 import { changedSince } from './core/lib/changed.js'
 import { inputError, writeFailure } from './core/lib/write-receipt.js'
-import { jsonText } from './core/lib/stored-lines.js'
+import { jsonText, saidByThem } from './core/lib/stored-lines.js'
+import { happenedOn } from './core/lib/with-person.js'
 import { refsUpdatedOf } from './core/lib/refs-updated.js'
 import { readByIdDetails } from './core/lib/read-by-id.js'
 import { BLANK_DATA, parseCliArgs, CLI_FLAGS, positionalArgs } from './core/lib/entry-input.js'
@@ -587,7 +588,7 @@ else try {
       ok: true,
       ...(asOf ? { asOf } : {}),
       items: rows.map((r) => ({
-        id: r.id, day: r.day, weight: r.weight, text: r.then.text, thought: r.then.thought,
+        id: r.id, day: r.day, ...(happenedOn(r) ? { happened: happenedOn(r) } : {}), weight: r.weight, ...(saidByThem(r) ? { speaker: 'user' } : {}), text: r.then.text, thought: r.then.thought,
         feeling: r.then.feeling || [], feelingNow: feelingNow(r),
         unfinished: r.then.unfinished || '', unfinishedState: r.unfinishedState || null,
         ...(remindDay(r) ? { remindOn: remindDay(r) } : {}), ...(remindWords(r).length ? { remindWhen: remindWords(r) } : {}),

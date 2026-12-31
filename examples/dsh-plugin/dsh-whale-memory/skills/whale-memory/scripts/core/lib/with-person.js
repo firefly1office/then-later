@@ -1,6 +1,7 @@
 // 跟谁：一条经历是跟哪几个人的，写在 then.state.personId 里。一个人写一个编号，几个人都在场就写一列。
 // 库不猜是谁：没写的就是没写，按人翻的时候不会出来。
-import { localDay } from './as-of.js'
+import { dayOf } from './as-of.js'
+import { parseTime } from './instant.js'
 import { inputError } from './write-receipt.js'
 
 // 编号一律当字符串，两头的空格去掉。存 42、查 '42' 要是对不上，交回的空表跟「没有」分不出来
@@ -52,11 +53,19 @@ export const timeOf = (value) => { const time = Date.parse(value); return Number
 /** 事情发生的时间：宿主写了 state.at 按它，没写按记下的时间。 */
 export const happenedAt = (row) => timeOf(row?.then?.state?.at) ?? timeOf(row?.at) ?? 0
 
+// 写着的时间指的是哪天：只写日子的就是那天，宿主照自己时区写的按它写的那天，Z 的换成本机那天。没有的日子（2 月 30 日）不算
+const dayNamed = (at) => {
+  const date = /^(\d{4}-\d{2}-\d{2})(?:$|[T ])/.exec(typeof at === 'string' ? at : '')?.[1]
+  if (!date || !parseTime(date + 'T00:00Z') || timeOf(at) === null) return null
+  return date !== at && at.endsWith('Z') ? dayOf(timeOf(at)) : date
+}
+
 /** 事情是哪天的。跟记下那天是同一天就给 null：补记旧事的才要另说一声，不然光看记下的日子，先后是反的。 */
 export function happenedOn(row) {
-  const at = row?.then?.state?.at
-  const day = timeOf(at) === null ? null : localDay(at)
-  return day === row?.day ? null : day
+  const at = row?.then?.state?.at, day = dayNamed(at)
+  if (!day || day === row.day) return null
+  // 换了时区来读，row.day 还是写的时候那边的日子。两个时刻在这边是同一天，就不是补记
+  return day !== at && timeOf(row.at) !== null && dayOf(timeOf(at)) === dayOf(timeOf(row.at)) ? null : day
 }
 
 /** 按事情发生的先后排，最新的在最后：前后说法不一样时，模型容易照最后看到的那条做。 */
