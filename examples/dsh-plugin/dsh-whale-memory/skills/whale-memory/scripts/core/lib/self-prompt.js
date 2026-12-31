@@ -169,9 +169,10 @@ export function render(basePrompt, dataDir, { marker = '\n\n<!-- 她自己的补
   const full = base + marker + overlay
   if (full.length <= MAX_APPEND_TOTAL) return { text: full, appended: true, truncated: false }
   const room = MAX_APPEND_TOTAL - base.length - marker.length
+  const kept = clipText(overlay, Math.max(0, room))
   return {
-    text: base + marker + clipText(overlay, Math.max(0, room)),
-    appended: true,
+    text: kept ? base + marker + kept : base,
+    appended: Boolean(kept),
     truncated: true,
     note: 'overlay 超过总长上限，已截断；建议她精简。'
   }

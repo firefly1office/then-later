@@ -219,6 +219,19 @@ test('提示词护栏：锁住时写入报错而不是覆盖', (t) => {
   assert.equal(prompt.load(dataDir), '第一版', '失败时不能动生效文件')
 })
 
+test('提示词护栏：放不下一个完整字符时不算追加，也不留空标记', t => {
+  const dir = tmp(t)
+  prompt.save(dir, '😀取消')
+  const render = room => {
+    const base = 'x'.repeat(prompt.internals.MAX_APPEND_TOTAL - 1 - room)
+    const out = prompt.render(base, dir, { marker: '#' })
+    assert.equal(out.truncated, true)
+    assert.equal(out.appended, room >= 2)
+    assert.equal(out.text, room >= 2 ? base + '#😀' : base)
+  }
+  for (const room of [-1, 0, 1, 2]) render(room)
+})
+
 test('提示词护栏：拼接默认段，截断要报告', (t) => {
   const dataDir = tmp(t)
   prompt.save(dataDir, '补充一条：累的时候少说两句')
