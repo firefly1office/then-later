@@ -16,6 +16,24 @@ const run = (args, cwd) => {
 }
 
 for (const [file, lang] of [['README.md', []], ['README.en.md', ['en']]]) {
+  test(`${file}：排序后仍交出组内第二条和另附的线索`, () => {
+    const code = read(file).match(/```js\n([\s\S]*?)```/)[1]
+    const run = new Function('searchMemory', 'learner', 'dir', 'console',
+      code.slice(code.indexOf('const question'), code.indexOf('const seen')))
+    const record = text => ({ id: text, when: '2026-01-03', fields: [{ kind: 'text', text }] })
+    const items = [
+      { rank: 2, records: [record('另一件')] },
+      { rank: 1, records: [record('看灯'), record('改期')], after: [{ ...record('取消'), via: 'refs' }] }
+    ]
+    let shown
+    run(() => ({ items }), { ask: ({ items }) => ({ id: 'ask', items: items.reverse() }) }, '.', {
+      log: (...args) => { shown = JSON.stringify(args) }
+    })
+    assert.match(shown, /另一件.*看灯.*改期.*取消/)
+    assert.match(shown, /2026-01-03/)
+    assert.match(shown, /refs/)
+  })
+
   test(`${file}：接入那段在空目录里能直接跑`, (t) => {
     const cwd = tmpDir('learning-guide-')
     t.after(() => safeRemove(cwd))

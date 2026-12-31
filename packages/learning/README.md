@@ -59,10 +59,10 @@ const learner = createLearner({
 const question = '接着做纸灯'
 const found = searchMemory(dir, question, { allows: () => true, limit: 5 }).items // 有别的对话时，allows 要写清哪些能看
   .sort((a, b) => a.rank - b.rank)
-  .map((x) => ({ id: x.records[0].id, score: x.score, text: x.records[0].fields.map((f) => f.text).join('\n') }))
+  .map(group => ({ id: group.records[0].id, ...group }))
 const asked = learner.ask({ question, goal: 'resume', items: found })
 // 只用返回的条目。没核对可见性时先不递。
-if (asked.id || asked.reason === 'not-visible') console.log(asked.items.map((x) => x.text))
+if (asked.id || asked.reason === 'not-visible') console.log('after 只是线索，未必是同一件事。', JSON.stringify(asked.items))
 
 // 二、后来对方自己接着做了哪一件，报给它
 // 这里假设对方接着做的是侧面那条。实际接入时报对方真选中的编号。
@@ -72,7 +72,7 @@ const seen = asked.id && learner.result({ forId: asked.id, target: side.id })
 if (seen?.id) learner.takeBack(seen.id)
 ```
 
-`not-visible` 时，`asked.items` 只留重读时还看得见、没被忘掉的条目，可能一条也不剩。`changed` 为 `false` 只表示没调顺序，别换回 `found`。
+每组用第一条的编号排序，学习器只核对这个编号。每条能不能看要靠 `allows`。`not-visible` 时，返回的组可能变少或为空。`changed` 为 `false` 只表示没调顺序，别换回 `found`。
 
 至少要有两条候选，所有候选都得可见、编号互不重复。第一条和至少一条其他候选得能跟问句对上，才会记下这一问。`asked.id` 为 `null` 时不用报结果。
 
