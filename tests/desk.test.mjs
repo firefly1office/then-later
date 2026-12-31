@@ -20,6 +20,32 @@ test('重装保留两种写法指定的书桌目录', () => {
   }
 })
 
+deskTest('覆盖书桌后授权和时段回到备份当天，回执提醒重新撤销', async (t) => {
+  const { createHostEnvironment } = await import('../packages/desk/api.mjs')
+  const { exportArchive, importArchive } = await import('../packages/core/lib/archive.js')
+  const root = tmpDir('desk-restore-')
+  const base = path.join(root, 'desk')
+  let env = createHostEnvironment({ base })
+  t.after(() => { env.close(); safeRemove(root) })
+  const grant = env.issueGrant()
+  const { slotRef } = env.scheduler.schedule(grant, { from: env.now() + 30_000, until: env.now() + 50_000 }, 'plan-slot')
+  const state = () => [env.registry.get(grant).revoked, env.scheduler.get(slotRef).state]
+  env.close()
+  const from = exportArchive(base, path.join(root, 'packs')).dir
+  env = createHostEnvironment({ base })
+  env.scheduler.stop(grant, 'revoked', 'stop-grant')
+  assert.deepEqual(state(), [true, 'cancelled'])
+  env.close()
+  const { warning } = importArchive(from, base, { force: true })
+  env = createHostEnvironment({ base })
+  assert.deepEqual(state(), [false, 'scheduled'])
+  assert.match(warning, /书桌.*授权.*备份.*再撤.*时段/)
+  assert.match(warning, /desk.*grant.*revoke.*slot/i)
+  const copy = importArchive(from, null, { into: path.join(root, 'copy'), lang: 'en' })
+  assert.match(copy.warning, /Desk grants.*Review this copy/)
+  assert.doesNotMatch(copy.warning, /书桌/)
+})
+
 deskTest('写作中时钟倒退，未决时核验不报匹配', async (t) => {
   const { fixture, invoke } = await reservation(t, true)
   const { admin, env } = fixture

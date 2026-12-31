@@ -32,6 +32,8 @@ The demo schedules an opportunity, enters explicitly, creates a fictional draft,
 
 `createEnvironment` is a synthetic test driver, not a production identity provider. See the [runnable API example](README.md#公开-api). A production host can use `createHostEnvironment`, `createInteractiveFixture` or `Scheduler` / `privateDesk`. It must explicitly define consent, identity, key custody, storage, backup retention, and model permissions.
 
+**Check grants and reservations before restarting the desk after a restore.** Grants revert to the backup date. Revoke any grants you revoked since then and cancel any slots that reopened.
+
 ## Browser and Electron
 
 From the repository root, `node packages/desk/build.mjs` builds the self-contained `留白书桌.html` page. Add `--check` to check the existing page without writing it. The `electron/` shell requires an isolated host and system Node.js 24. It binds page sessions to `webContents.id` and revokes credentials on reload, navigation or destruction. `sandbox` and `contextIsolation` default to enabled, `nodeIntegration` to disabled. The `local-entry/` directory contains the reference blank-page entry; it does not expose the bookshelf or writer.

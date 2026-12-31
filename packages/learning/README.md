@@ -61,7 +61,8 @@ const found = searchMemory(dir, question, { allows: () => true, limit: 5 }).item
   .sort((a, b) => a.rank - b.rank)
   .map((x) => ({ id: x.records[0].id, score: x.score, text: x.records[0].fields.map((f) => f.text).join('\n') }))
 const asked = learner.ask({ question, goal: 'resume', items: found })
-console.log(asked.changed, asked.reason, asked.items.map((x) => x.text)) // 照这个先后放进提示词
+// 只用返回的条目。没核对可见性时先不递。
+if (asked.id || asked.reason === 'not-visible') console.log(asked.items.map((x) => x.text))
 
 // 二、后来对方自己接着做了哪一件，报给它
 // 这里假设对方接着做的是侧面那条。实际接入时报对方真选中的编号。
@@ -70,6 +71,8 @@ const seen = asked.id && learner.result({ forId: asked.id, target: side.id })
 // 三、报错了就撤回来，还可以重报（引用的只能撤）
 if (seen?.id) learner.takeBack(seen.id)
 ```
+
+`not-visible` 时，`asked.items` 只留重读时还看得见、没被忘掉的条目，可能一条也不剩。`changed` 为 `false` 只表示没调顺序，别换回 `found`。
 
 至少要有两条候选，所有候选都得可见、编号互不重复。第一条和至少一条其他候选得能跟问句对上，才会记下这一问。`asked.id` 为 `null` 时不用报结果。
 
@@ -157,9 +160,11 @@ console.log(learner.report().goals)
 store.close()
 ```
 
+**恢复旧账本**时，另存和覆盖都会回到备份当天，不合并后来的改动。后来撤回的结果可能重新计数，忘掉的条目也可能回来。用这份账前，再用原收据调 `takeBack()`，要忘掉的再调 `forget()`。
+
 文件里有经历的编号、写于什么时候的先后、归一化分数、匹配到的关键词位置（最多四十个）、是不是把第一条碰上的都碰上了、三样特征、选了哪条和时间。问句、账号、消息号和每条经历的内容只留指纹，没有原文。请跟记忆库一样保管。多个进程可共用一个文件。SQLite 的 `busy_timeout` 设为 5000 毫秒，一次调用可能更久。锁冲突导致读写失败时，`ask()` 原样交回，其他读写会抛错。每种问法按提问顺序最多留六十问报过结果的（含撤回）、一百问未报还在等的（含超时）。另留最多二十问其他记录。反复重报会累积收据，忘掉经历会留下指纹，文件仍可能变大。
 
-`learner.forget(id)` 传提问编号只删那一问，同一句仍可再问。传经历编号会删掉比较过它的提问，保留编号指纹，不再学这条经历。两种操作都会清掉其他问题里直接依赖这些结果的推荐和依据，保留它们各自的选择。删除不可撤销。太旧、已经清掉的结果除外：它当初影响过哪一问，已经查不到了。记忆库里的原件它不碰。反过来，记忆库里擦掉一条，这边只是停用；要把这边的痕迹也删掉，再调一次 `forget()`。它只管自己这一本账，开了几本就要叫几次。
+`learner.forget(id)` 传提问编号只删那一问，同一句仍可再问。传经历编号会删掉比较过它的提问，保留编号指纹，不再学这条经历。两种操作都会清掉其他问题里直接依赖这些结果的推荐和依据，保留它们各自的选择。删除只对当前账本生效。太旧、已经清掉的结果除外：它当初影响过哪一问，已经查不到了。记忆库里的原件它不碰。反过来，记忆库里擦掉一条，这边只是停用；要把这边的痕迹也删掉，再调一次 `forget()`。它只管自己这一本账，开了几本就要叫几次。
 
 ## 别拿它做什么
 

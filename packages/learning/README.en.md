@@ -61,7 +61,8 @@ const found = searchMemory(dir, question, { allows: () => true, limit: 5 }).item
   .sort((a, b) => a.rank - b.rank)
   .map((x) => ({ id: x.records[0].id, score: x.score, text: x.records[0].fields.map((f) => f.text).join('\n') }))
 const asked = learner.ask({ question, goal: 'resume', items: found })
-console.log(asked.changed, asked.reason, asked.items.map((x) => x.text)) // use this order in the prompt
+// Use only the returned items. Skip them if visibility was not checked.
+if (asked.id || asked.reason === 'not-visible') console.log(asked.items.map((x) => x.text))
 
 // 2. Later, report which one the person picked back up on their own
 // This example assumes they picked up the side entry. Report the id they actually chose.
@@ -70,6 +71,8 @@ const seen = asked.id && learner.result({ forId: asked.id, target: side.id })
 // 3. Reported the wrong one? Take it back, then report again (a quote can only be taken back)
 if (seen?.id) learner.takeBack(seen.id)
 ```
+
+On `not-visible`, `asked.items` keeps only entries still visible and not forgotten. It may be empty. `changed: false` means the order stayed the same. Do not fall back to `found`.
 
 Provide at least two candidates. All must be visible and their ids must be distinct. The first and at least one other must match the question. Skip reporting if `asked.id` is `null`.
 
@@ -157,9 +160,11 @@ console.log(learner.report().goals)
 store.close()
 ```
 
+**Restoring an older ledger** to a new folder or over the original returns it to the backup date. Later changes are not merged. Withdrawn results may count again and forgotten entries may return. Before using the restored copy, repeat `takeBack()` with the original receipts and `forget()` as needed.
+
 The file holds memory ids, their order in time, normalized scores, up to forty matching keyword positions, whether that covers every word the first one matched, the three features, which one was chosen, and times. Questions, accounts, message ids and the content of each memory are kept as fingerprints, never as text. Protect it like the memory library. Several processes can use the same file. SQLite’s `busy_timeout` is set to 5000 ms. A call can take longer. If a lock prevents a read or write, `ask()` returns the original items and other operations that hit the lock throw. Per goal it keeps, in question order, up to sixty questions ever answered (including withdrawals) and a hundred still waiting for a first result (including expired ones). It keeps up to twenty other questions overall. Receipts from repeated corrections and fingerprints of forgotten memories can keep the file growing.
 
-With a question id, `learner.forget(id)` deletes that question. You can ask again with the same wording. With a memory id it deletes questions that compared that memory and retains an id fingerprint to exclude it from future learning. Both operations clear recommendations and evidence that directly relied on the deleted results. Other questions keep their own outcomes. Deletion is permanent. Results already cleared as too old are the exception: which question they once influenced can no longer be traced. The original in the memory library is not touched. The other way round, erasing something in the memory library only makes it stop counting here; call `forget()` as well to delete the traces on this side. It covers one ledger only, so call it on each one you opened.
+With a question id, `learner.forget(id)` deletes that question. You can ask again with the same wording. With a memory id it deletes questions that compared that memory and retains an id fingerprint to exclude it from future learning. Both operations clear recommendations and evidence that directly relied on the deleted results. Other questions keep their own outcomes. Deletion applies to the current ledger. Results already cleared as too old are the exception: which question they once influenced can no longer be traced. The original in the memory library is not touched. The other way round, erasing something in the memory library only makes it stop counting here; call `forget()` as well to delete the traces on this side. It covers one ledger only, so call it on each one you opened.
 
 ## What not to use it for
 
