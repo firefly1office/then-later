@@ -5,7 +5,7 @@ import path from 'node:path'
 import { tmpDir, safeRemove } from './_safety.mjs'
 import { createServer } from '../packages/core/bin/mcp.mjs'
 import { searchMemory } from '../packages/core/lib/memory-search.js'
-import { setSealed } from '../packages/core/lib/self-experience.js'
+import { renderTwoPart, setSealed } from '../packages/core/lib/self-experience.js'
 import { eraseExperience } from '../packages/core/lib/erase.js'
 
 function fixture(t) {
@@ -127,4 +127,13 @@ test('49.4 旧行夹带指向另一条的后记，点名不能带出封存内容
   assert.deepEqual(result.items[0].later, ['自己的后记'])
   assert.equal(result.items[0].laterDetails[0].reason, '自己的理由')
   assert.doesNotMatch(JSON.stringify(result), /隐去|封存理由词|不应显示/)
+})
+
+test('只写了感受的那笔不多出一行空的「后来你想过」，感受的叫法跟别处一样', () => {
+  const entry = { id: 'exp_a', day: '2026-03-01', then: { text: '灯塔' }, later: [
+    { day: '2026-03-02', thought: '', feeling: ['松了口气'] }, { day: '2026-03-03', thought: '还是想去', reason: '天晴了', feeling: ['期待'] }] }
+  const zh = renderTwoPart(entry, { allLater: true }), en = renderTwoPart(entry, { allLater: true, lang: 'en' })
+  assert.match(zh, /- 后来再想起的感觉：松了口气（2026-03-02）\n- 后来你想过：还是想去（2026-03-03）\n- 改意的理由：天晴了\n- 后来再想起的感觉：期待（2026-03-03）/)
+  assert.doesNotMatch(zh, /后来你想过：（/)
+  assert.doesNotMatch(en, /Later you thought: \(/)
 })

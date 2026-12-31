@@ -1733,7 +1733,7 @@ const TEXT = {
     hit: '- 这次想起它，是因为后来写过：', latest: '- 最近一次回头想：', laterOnly: '- 后来你想过：', day: (d) => '（' + d + '）',
     more: (all, rest) => '- （后来一共回头想过 ' + all + ' 次，这里没列出的 ' + rest + ' 次可以用 read 看）',
     felt: '- 后来再想起的感觉：', noLater: '- 还没有文字后记',
-    reason: '- 改意的理由：', noteFeeling: '- 那次的感觉：',
+    reason: '- 改意的理由：',
     refsUpdated: '- 依据后来有更新：', updatedRef: (r, s) => r + '，在这条写下之后又添了 ' + s.count + ' 条后记（最近一条 ' + s.day + '）', through: (r, p) => r + '（隔着' + p + '引用到的）',
     citedBy: (n, list, more) => '- 后来有 ' + n + ' 条回想提到它：' + list + (more ? '；……' : ''),
     links: '- 你后来把它和这些事连在一起：', linkReason: (r, d) => '——' + r + '（' + d + '）',
@@ -1756,7 +1756,7 @@ const TEXT = {
     hit: '- Recalled this time because of a later note: ', latest: '- Most recent look back: ', laterOnly: '- Later you thought: ', day: (d) => ' (' + d + ')',
     more: (all, rest) => '- (You looked back ' + all + ' times in all; the other ' + rest + ' are in `read`)',
     felt: '- How it felt when recalled later: ', noLater: '- No later notes yet',
-    reason: '- Reason: ', noteFeeling: '- How I felt: ',
+    reason: '- Reason: ',
     refsUpdated: '- What it was based on has newer notes: ', updatedRef: (r, s) => r + ' got ' + s.count + ' later note' + (s.count === 1 ? '' : 's') + ' after this was written (latest ' + s.day + ')', through: (r, p) => r + ' (reached through ' + p + ')',
     citedBy: (n, list, more) => '- Later, ' + n + ' look-back' + (n === 1 ? '' : 's') + ' mentioned it: ' + list + (more ? '; …' : ''),
     links: '- Later you linked it with: ', linkReason: (r, d) => ' — ' + r + ' (' + d + ')',
@@ -1837,11 +1837,11 @@ export function renderTwoPart(entry, { now = new Date(), lang = 'zh', excerpt, i
   lines.push(L.recalls(Number(entry.recalls || 0), localDay(entry.lastRecalledAt)))
   const later = Array.isArray(entry.later) ? entry.later : []
   if (allLater === true && later.length) {
-    for (const note of later) {
-      const day = laterDay(note)
-      lines.push(L.laterOnly + note.thought + (day ? L.day(day) : ''))
-      if (note.reason) lines.push(L.reason + note.reason)
-      if (Array.isArray(note.feeling) && note.feeling.length) lines.push(L.noteFeeling + note.feeling.join(L.feelSep))
+    for (const note of later.filter(Boolean)) {
+      const day = laterDay(note), when = day ? L.day(day) : '', thought = String(note?.thought || '')
+      if (thought.trim()) lines.push(L.laterOnly + thought + when)
+      if (note?.reason) lines.push(L.reason + note.reason)
+      if (Array.isArray(note?.feeling) && note.feeling.length) lines.push(L.felt + note.feeling.join(L.feelSep) + when)
     }
   } else if (later.length) {
     const last = later[later.length - 1]

@@ -936,5 +936,7 @@ sq('代码审3-应改2：库里能事先看出的归属冲突（旧 id 被另一
   assert.deepEqual(files(), before)
   assert.equal(fs.existsSync(path.join(dir, 'tombstones.jsonl')), false, '没写墓碑')
   assert.deepEqual(await rawIds(), storeBefore)
-  assert.deepEqual(exp.loadAll(dir).map((r) => r.id), ['A', 'B'], 'A 默认仍看得见（没有变成 retired）')
+  // 库里比原件多一条，默认读法当场报错，不装作只有两条。A 还在不在，用全量视图核
+  assert.throws(() => exp.loadAll(dir), { code: 'STORAGE_SOURCE_DIVERGED' })
+  assert.deepEqual(exp.loadAll(dir, { includeSealed: true, reason: '考题核对' }).map((r) => r.id), ['A', 'B'], 'A 没有变成 retired')
 })
