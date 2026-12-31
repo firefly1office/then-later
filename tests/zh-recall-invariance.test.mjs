@@ -10,7 +10,7 @@
 // 放宽只有四处：onMeasure 回调的对象只比 main 当时就有的键（以后加诊断字段不算变）；
 // 「依据后来有更新」是后加的一项（指路上的 laterSince、文字里单独的一行），比之前先去掉，去掉以后必须跟基线一字不差；
 // memory_recall 查空那句后面接的半句（请它换 memory_search）也一样，先去掉再比。
-// selfMemory.recall 的条目上后加的 laterNotes（把后来的想法一条条分开放）也先去掉，找到哪几条、先后和别的字段都要一样。
+// selfMemory.recall 的条目上后加的 laterNotes（把后来的想法一条条分开放）、sameTextLater（同一句另一次记的后来）也先去掉，找到哪几条、先后和别的字段都要一样。
 // 这几项本身对不对，由 refs-updated.test.mjs、empty-recall-note.test.mjs、later-shown.test.mjs 管。
 //
 // 只有「有意改变中文召回」的提交才可以重写基线：
@@ -110,7 +110,7 @@ const embed = (text) => Float64Array.from(vec(text))
 
 function canon(x) {
   return JSON.stringify(x, (k, v) => {
-    if (k === 'laterSince' || k === 'laterNotes') return undefined
+    if (k === 'laterSince' || k === 'laterNotes' || k === 'sameTextLater') return undefined
     if (k === 'note' && typeof v === 'string') return v.replace(mcp.TRY_SEARCH_NOTE.zh, '')
     if (typeof v === 'string' && v.includes('\n- 依据后来有更新：')) return v.replace(/\n- 依据后来有更新：[^\n]*/g, '')
     if (v instanceof Set) return { $set: [...v] }

@@ -60,7 +60,12 @@ export function recall(dir, query, { includeDiary = false, limit = 4, minOverlap
     out.push(x.r)
     if (out.length >= limit) break
   }
-  return out
+  // 同一句记过不止一次的只摆一条。没摆的那条后来改过主意，就把那一笔附上，不然取消了也看不出
+  const lastNote = (r) => r.laterNotes?.at(-1)
+  return out.map((r) => {
+    const twin = pool.filter((x) => x !== r && x.text === r.text && lastNote(x)).sort((a, b) => String(a.at).localeCompare(String(b.at))).at(-1)
+    return twin && lastNote(twin) !== lastNote(r) ? { ...r, sameTextLater: { at: twin.at, laterNotes: twin.laterNotes } } : r
+  })
 }
 
 export function renderBlock(items, { lang = 'zh', title = lang === 'en' ? '[Your own memories (yours, not something someone told you)]' : '【我的记忆（我自己的，不是谁告诉我的）】', maxChars = 320 } = {}) {
@@ -69,7 +74,9 @@ export function renderBlock(items, { lang = 'zh', title = lang === 'en' ? '[Your
   const lines = [title]
   for (const r of items) {
     const when = (r.day || localDay(r.at)).slice(5, 10)
+    const twin = r.sameTextLater
     const later = laterHint(r.laterNotes || [r.later], lang)
+      + (twin ? (lang === 'en' ? ' (also written ' : '（') + localDay(twin.at).slice(5, 10) + (lang === 'en' ? '; ' : ' 也记过这句，') + laterHint(twin.laterNotes, lang).replace(/^（| \(/, '') : '')
     const line = '- ' + (when ? when + ' ' : '') + clipText(String(r.text), 70) + (r.thought ? thought(clipText(String(r.thought), 40)) : '') + later
     // 后来那笔放不下，这条就整条不递：只剩前半句，取消了的约会看着还在
     if (later && joinLines([...lines, line]).length > maxChars) {

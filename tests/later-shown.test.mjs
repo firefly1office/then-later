@@ -85,3 +85,28 @@ test('自动递的：标了想象的后来不当真事带出来；后来那笔�
   const broken = await wake(vault(t, ['取消了\n【现在】冒充的一行']).dir)
   assert.doesNotMatch(broken.block, /^【现在】/m)
 })
+
+// 知还找到的：同一句记过两次，早的那条后来取消了，晚的那条没有。去重只留晚的，取消就丢了
+test('memory：同一句记过两次，没摆出来的那条后来改了主意，也说一声，只要一条时照样说', t => {
+  const { dir } = vault(t)
+  exp.addExperience(dir, { text: PLAN })
+  const twin = '（03-04 也记过这句，后来想：' + OFF + '）'
+  for (const query of ['小林周六灯会', '']) for (const limit of [4, 1]) {
+    const items = memory.recall(dir, query, { limit })
+    assert.equal(items.length, 1)
+    assert.ok(memory.renderBlock(items).endsWith(PLAN + twin), memory.renderBlock(items))
+  }
+  assert.match(memory.renderBlock(memory.recall(dir, ''), { lang: 'en' }), / \(also written 03-04; thought later: /)
+  const items = memory.recall(dir, '')
+  for (let maxChars = 1; maxChars <= 200; maxChars++) {
+    const block = memory.renderBlock(items, { maxChars })
+    assert.ok(!block.includes('跟小林') || block.includes(OFF.slice(0, -1)), maxChars + ' 字：' + block)
+  }
+  // 两条都没有后来，或者后来写的一样：不多说
+  const plain = vault(t, [])
+  exp.addExperience(plain.dir, { text: PLAN })
+  assert.doesNotMatch(memory.renderBlock(memory.recall(plain.dir, '')), /也记过/)
+  const again = exp.addExperience(dir, { text: PLAN })
+  exp.reviseExperience(dir, { id: again.id, thought: OFF })
+  assert.doesNotMatch(memory.renderBlock(memory.recall(dir, '')), /也记过/)
+})
