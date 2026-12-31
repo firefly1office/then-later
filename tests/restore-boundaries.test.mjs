@@ -128,3 +128,20 @@ for (const full of [true, false]) test(full ? '仅另存演练盘满也以 2 退
     }
   } finally { process.exitCode = previous }
 })
+
+for (const change of ['仅换行', '原样', '改内容']) test('合并封存历史：' + change, t => {
+  const { mem, id, pack, into } = setup(t)
+  assert.ok(setSealed(mem, { id }).ok)
+  const from = pack()
+  const log = join(mem, 'seal-events.jsonl')
+  const before = fs.readFileSync(log, 'utf8')
+  if (change === '改内容') {
+    fs.writeFileSync(log, JSON.stringify({ ...JSON.parse(before), note: '另一笔' }) + '\r\n')
+    assert.throws(() => importArchive(from, mem, { into }), { code: 'IMPORT_SEAL_LOG_DIVERGED' })
+    return
+  }
+  if (change === '仅换行') fs.writeFileSync(log, before.replaceAll('\n', '\r\n'))
+  importArchive(from, mem, { into })
+  assert.deepEqual(loadAll(into), [])
+  assert.equal(fs.readFileSync(join(into, 'seal-events.jsonl'), 'utf8'), before)
+})

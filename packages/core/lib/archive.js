@@ -396,8 +396,8 @@ const isPrefix = (a, b) => a.length <= b.length && a.every((line, i) => line ===
 
 // 保留原顺序与重复行。只按前缀合并，绝不按时间猜顺序。
 function mergeSealHistory(stage, live, staged) {
-  const a = sealLines(staged)
-  const b = sealLines(live)
+  const a = sealLines(staged?.replaceAll('\r\n', '\n'))
+  const b = sealLines(live?.replaceAll('\r\n', '\n'))
   if (isPrefix(b, a)) return // 现有目录是备份前缀：用备份（已经在 stage）
   if (isPrefix(a, b)) {
     if (live !== null) fs.writeFileSync(path.join(stage, 'seal-events.jsonl'), live, 'utf8')
