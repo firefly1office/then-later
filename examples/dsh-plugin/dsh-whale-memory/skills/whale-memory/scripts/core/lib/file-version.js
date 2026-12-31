@@ -14,6 +14,13 @@ export function migrationVersion(dir) {
   return JSON.stringify([database, sourceVersions(dir, ['memory.sqlite-wal', 'memory.sqlite-journal', 'tombstones.jsonl', ...MIGRATED_SOURCES])])
 }
 
+// 只看库这一侧。原件往后追加是正常写入，一次读取不能因此作废；库变了才要重新核对
+export function databaseVersion(dir) {
+  const database = fileVersion(path.join(dir, 'memory.sqlite'))
+  if (database === MISSING) return null
+  return JSON.stringify([database, sourceVersions(dir, ['memory.sqlite-wal', 'memory.sqlite-journal'])])
+}
+
 /** dev:ino:size:mtimeNs:ctimeNs；文件不存在时是 missing。 */
 export function fileVersion(file) {
   try {
