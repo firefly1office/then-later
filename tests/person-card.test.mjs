@@ -169,6 +169,13 @@ test('刚认识按本地当天判断，不按经过的小时数四舍五入', ()
   assert.match(show(new Date(2026, 11, 24, 0, 30), new Date(2026, 11, 24, 23)), /刚认识/)
 })
 
+test('人物卡最近一句超过 28 字才标省略号', () => {
+  const line = '海'.repeat(28)
+  const show = 最近一句 => renderPersonCard({ ...card, 最近一句 }, { now: NOW })
+  assert.ok(show(line).includes(`「${line}」`))
+  assert.ok(show(line + '取消').includes(`「${line}…」`))
+})
+
 test('人物卡最近一句不截断表情', () => {
   const text = renderPersonCard({ ...card, 最近一句: '海'.repeat(27) + '😊好' }, { now: NOW })
   assert.ok(text.includes('海海') && text.isWellFormed())

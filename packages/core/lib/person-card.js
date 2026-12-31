@@ -131,7 +131,7 @@ export function renderPersonCard(card, { now = Date.now(), minEvidence = 3 } = {
   // 引用/转发里的话可能是别人说的，归到她认识的人头上会张冠李戴：这种直接不用。
   const rawSample = cleanSample(card.最近一句);
   let sample = /^\[(?:引用|合并转发|转发|回复)/.test(rawSample) ? '' : rawSample;
-  sample = clipText(sample, 28);
+  if (sample.length > 28) sample = clipText(sample, 28) + '…';
   const tail = sample && sample !== '[图片]' && sample !== '[表情]' ? `。最近说过「${sample}」` : '';
 
   if (!parts.length) return '';
