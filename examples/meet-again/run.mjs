@@ -22,7 +22,7 @@ const STORY = {
     ],
     after: '第二天小周说：“昨天听我讲完，好多了。”',
     now: '小周在往墙上贴一张告示，贴歪了，撕下来，又贴歪了。',
-    meet: '【第 4 天，又碰见小周】', found: '拿眼前这一幕去搜，按先后翻出来的是：', about: (name) => `跟${name}的　`,
+    meet: '【第 4 天，又碰见小周】', found: '拿眼前这一幕去搜，按先后翻出来的是：',
     shown: '只翻跟小周的，摆给模型看的是这一段：', other: '跟老方聊的时候，拿「小周」去搜：', none: '翻不到。小周的事，没有递给老方。'
   },
   en: {
@@ -35,7 +35,7 @@ const STORY = {
     ],
     after: 'The next day Zhou said, "It helped that you heard me out."',
     now: 'Zhou is putting a notice up on the wall. It is crooked. Zhou pulls it off and puts it up crooked again.',
-    meet: '[Day 4. You meet Zhou again.]', found: 'Searching with what is in view returns, in order:', about: (name) => `with ${name}: `,
+    meet: '[Day 4. You meet Zhou again.]', found: 'Searching with what is in view returns, in order:',
     shown: 'Looking only at times with Zhou, the model is shown this:', other: 'While talking with Fang, searching for "Zhou":', none: 'Nothing. What happened with Zhou is not handed to Fang.'
   }
 }[lang]
@@ -48,9 +48,7 @@ try {
   console.log(`${STORY.meet}\n${STORY.now}\n`)
 
   console.log(STORY.found)
-  const whoIs = new Map(ids.map((id, i) => [id, STORY.past[i][0]]))
-  searchMemory(dir, STORY.now, { allows: () => true, lang, limit: 3 }).items
-    .forEach((item, i) => console.log(`${i + 1}. ${STORY.about(STORY.names[whoIs.get(item.records[0].id)])}${item.records[0].fields[0].text}`))
+  console.log(searchMemory(dir, STORY.now, { allows: () => true, lang, limit: 3 }).text)
 
   console.log(`\n${STORY.shown}`)
   console.log(beforeMeeting(dir, 'zhou', { name: STORY.names.zhou, lang }))

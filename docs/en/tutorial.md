@@ -348,9 +348,9 @@ In `my-ai.mjs`, only the function `think` touches the model. A list of messages 
 
 ```js
 async function think(messages) {
-  console.log(messages) // only shown on the screen, not written to the memory
+  for (const { role, content } of messages) console.log(role, content) // only shown on the screen, not written to the memory
   return 'I had a look.'
 }
 ```
 
-The first message is the character and the memories it found; the last one is the line you just typed. What you say while trying this out is written down too, so copy the folder as in step 5, tell it something there and then ask.
+The first message includes the character, the memories it found and the last lines of your previous chat. Then come this chat and the line you just typed. In both chats, the latest thought you added appears after the original line with its date. What you say while trying this out is written down too, so copy the folder as in step 5, tell it something there and then ask.

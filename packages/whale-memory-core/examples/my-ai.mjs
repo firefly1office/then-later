@@ -77,6 +77,11 @@ const now = () => new Date().toLocaleString('sv-SE', { timeZoneName: 'longOffset
 const opened = new Date().toISOString() // 这次是什么时候打开的
 let recalled // 刚想起的那件事，/后来 添在它后面
 
+function replay({ then, later }) {
+  const note = later.findLast((entry) => entry.thought)
+  return then.text + (note ? `\n${when(note.at)} 后来对方补充：${note.thought}` : '')
+}
+
 async function answer(line) {
   // 按字面翻记忆，allows 管哪些能翻。三种分开翻：同一个问题问多少遍，也挤不掉你说过的事。
   const look = (kind, limit) => searchMemory(MEMORY, line.slice(0, 500),
@@ -86,11 +91,11 @@ async function answer(line) {
   const [top] = (told.items.length ? told : maybe).items.toSorted((a, b) => a.rank - b.rank)
   const best = top && memory.currentView(MEMORY, top.records[0].id) // 最对得上的一件：then 是当时，later 是后来
   const before = events().filter((event) => event.at < opened).slice(-8) // 上次聊的最后几句
-    .map((event) => `${when(event.at)} 对方说：${event.then.text}`).join('\n') || '（没有）'
+    .map((event) => `${when(event.at)} 对方说：${replay(event)}`).join('\n') || '（没有）'
   const today = events().filter((event) => event.at >= opened).slice(-8) // 这次打开以后聊的
   const reply = await think([
     { role: 'system', content: `${PERSONA}\n现在是 ${when(Date.now())}。下面是你的记忆，用得上就用；没写到的就说不记得，别编。「后来想的」是对方后来添的话。\n\n${found}\n\n上次聊的最后几句：\n${before}` },
-    ...today.flatMap((event) => [{ role: 'user', content: event.then.text }, { role: 'assistant', content: event.then.thought }]),
+    ...today.flatMap((event) => [{ role: 'user', content: replay(event) }, { role: 'assistant', content: event.then.thought }]),
     { role: 'user', content: line }
   ], best)
   if (!reply) throw new Error('模型交回来的是空的')

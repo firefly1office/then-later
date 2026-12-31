@@ -59,10 +59,10 @@ const learner = createLearner({
 const question = 'Pick up the lantern again'
 const found = searchMemory(dir, question, { allows: () => true, limit: 5 }).items // with other conversations around, say in `allows` what may be seen
   .sort((a, b) => a.rank - b.rank)
-  .map((x) => ({ id: x.records[0].id, score: x.score, text: x.records[0].fields.map((f) => f.text).join('\n') }))
+  .map(group => ({ id: group.records[0].id, ...group }))
 const asked = learner.ask({ question, goal: 'resume', items: found })
 // Use only the returned items. Skip them if visibility was not checked.
-if (asked.id || asked.reason === 'not-visible') console.log(asked.items.map((x) => x.text))
+if (asked.id || asked.reason === 'not-visible') console.log('Treat after as a clue. It may refer to a different event.', JSON.stringify(asked.items))
 
 // 2. Later, report which one the person picked back up on their own
 // This example assumes they picked up the side entry. Report the id they actually chose.
@@ -72,7 +72,7 @@ const seen = asked.id && learner.result({ forId: asked.id, target: side.id })
 if (seen?.id) learner.takeBack(seen.id)
 ```
 
-On `not-visible`, `asked.items` keeps only entries still visible and not forgotten. It may be empty. `changed: false` means the order stayed the same. Do not fall back to `found`.
+The learner checks only the first ID in each group. Use `allows` to control visibility for every record. On `not-visible`, some or all groups may drop out. `changed: false` means the order stayed the same. Do not fall back to `found`.
 
 Provide at least two candidates. All must be visible and their ids must be distinct. The first and at least one other must match the question. Skip reporting if `asked.id` is `null`.
 

@@ -7,6 +7,15 @@ const read = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8'
 
 for (const en of [false, true]) {
   const guide = en ? 'README.en.md' : 'README.md'
+  test(guide + ' 故事示例打印当时和最近的想法', () => {
+    const code = read(guide).split('const entry = memory.currentView(dir, id)')[1].split('```')[0]
+    const shown = []
+    new Function('entry', 'console', code)({
+      then: { thought: '亮着' }, later: [{ thought: '熄了' }, { thought: '又亮了' }]
+    }, { log: line => shown.push(line) })
+    assert.deepEqual(shown, ['亮着', '又亮了'])
+  })
+
   test(guide + ' 用同一个 episode 查到改期和取消通知', t => {
     const lines = en
       ? ['Lighthouse tour on Monday.', 'Moved to Tuesday.', 'Cancelled.']

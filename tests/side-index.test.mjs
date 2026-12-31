@@ -8,6 +8,16 @@ import { eraseExperience } from '../packages/core/lib/erase.js'
 import { internals as consistent } from '../packages/core/lib/consistent-read.js'
 import { openIndex } from '../examples/side-index/side-index.mjs'
 
+test('旁路索引演示在查询和重建后都打印命中的想法', async t => {
+  const output = []
+  t.mock.method(console, 'log', (label, hits) => output.push([label, hits]))
+  await import('../examples/side-index/host.mjs')
+  for (const label of ['lighthouse', '重建后']) {
+    const hits = output.find(([q]) => q === label)[1]
+    assert.match(String(hits), /海边写生[^]*A lighthouse at sunset/)
+  }
+})
+
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tl-index-test-'))
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))

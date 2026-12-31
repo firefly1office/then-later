@@ -132,7 +132,7 @@ memory.reviseExperience(dir, {
 
 const entry = memory.currentView(dir, id)
 console.log(entry.then.thought)
-console.log(entry.later[0].thought)
+console.log(entry.later.at(-1).thought)
 ```
 
 Here `dir` points directly to the memory directory. Each run adds a new example. To look back, pass `{ asOf }` as the third argument to `currentView`, where `asOf` is a timestamp with a time zone.

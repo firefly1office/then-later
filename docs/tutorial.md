@@ -349,9 +349,9 @@ node my-ai.mjs
 
 ```js
 async function think(messages) {
-  console.log(messages) // 只打在屏幕上，不进记忆
+  for (const { role, content } of messages) console.log(role, content) // 只打在屏幕上，不进记忆
   return '我看过了。'
 }
 ```
 
-第一条消息是性格和翻到的记忆，最后一条是你刚打的那句。试的时候说的话也会记下，所以先照第 5 步拷一个文件夹，在那里告诉它一件事，再问它。
+第一条消息里有性格、翻到的记忆和上次聊的几句，中间是这次的对话，最后是你刚打的那句。回放时，原话后面会带上最近补的想法和日期。试的时候说的话也会记下，所以先照第 5 步拷一个文件夹，在那里告诉它一件事，再问它。
