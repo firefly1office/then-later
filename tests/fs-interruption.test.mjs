@@ -5,6 +5,8 @@ import path from 'node:path'
 import { tmpDir, safeRemove } from './_safety.mjs'
 import { addExperience, loadAll, setSealed } from '../packages/core/lib/self-experience.js'
 import { eraseExperience } from '../packages/core/lib/erase.js'
+import { createServer, toolFailure } from '../packages/core/bin/mcp.mjs'
+import { writeFailure } from '../packages/core/lib/write-receipt.js'
 import { readLinesAsync } from '../packages/core/lib/jsonl-stream.js'
 import { exportArchive, importArchive, verifyArchive } from '../packages/core/lib/archive.js'
 import { saveFacts, loadFacts } from '../packages/core/lib/fact-store.js'
@@ -62,6 +64,55 @@ function shortRead(t, target, times = Infinity, cut = data => data.slice(0, 0)) 
   }).mock
   return { restore() { opening.restore(); reading.restore() } }
 }
+
+for (const [name, code] of [['self-experience.jsonl', 'EIO'], ['seal-events.jsonl', 'SEAL_EVENTS_UNREADABLE'], ['later-events.jsonl', 'EVENTS_UNREADABLE']]) {
+  test(name + ' 提前读到末尾，MCP 提示停写重试，不带路径或内容', t => {
+    const { root, dir, id, file } = fixture(t)
+    if (name === 'seal-events.jsonl') assert.ok(setSealed(dir, { id }).ok)
+    if (name === 'later-events.jsonl') fs.writeFileSync(file(name), '{}\n')
+    const target = fs.statSync(file(name), { bigint: true }).ino
+    const stat = fs.fstatSync
+    t.mock.method(fs, 'fstatSync', (fd, ...args) => {
+      const info = stat(fd, ...args)
+      if (typeof info.size === 'number' && stat(fd, { bigint: true }).ino === target) info.size++
+      return info
+    })
+    const handle = createServer({ data: root, mem: dir, readonly: true })
+    const { result } = handle({ jsonrpc: '2.0', method: 'tools/call', id: 1, params: { name: 'memory_read', arguments: {} } })
+    assert.equal(result.isError, true)
+    const reply = result.structuredContent
+    assert.equal(reply.code, code)
+    assert.match(reply.error, /文件没读完，请停写后重试.*Stop writers and retry/)
+    assert.deepEqual(toolFailure(reply), reply)
+    assert.doesNotMatch(JSON.stringify(result), /fs-interrupt-|甲|乙/)
+  })
+}
+
+test('命令行遇到封存日志短读时显示重试方法', async t => {
+  const { root, dir, id, file } = fixture(t)
+  assert.ok(setSealed(dir, { id }).ok)
+  shortRead(t, file('seal-events.jsonl'))
+  const { argv, exitCode } = process
+  const output = t.mock.method(console, 'log', () => {})
+  const exit = t.mock.method(process, 'exit', () => {})
+  try {
+    process.argv = [...argv.slice(0, 2), 'read', '--lang', 'zh', '--data', root]
+    await import('../packages/core/bin/memory-cli.mjs?short-read')
+    assert.equal(exit.mock.calls[0].arguments[0], 1)
+    const reply = JSON.parse(output.mock.calls[0].arguments[0])
+    assert.equal(reply.code, 'SEAL_EVENTS_UNREADABLE')
+    assert.equal(reply.error, '文件没读完，请停写后重试。')
+  } finally {
+    process.argv = argv
+    process.exitCode = exitCode
+  }
+})
+
+test('普通 I/O 或封存权限错误不公开原话，也不误报短读', () => {
+  const cause = Object.assign(new Error('C:/secret/甲'), { code: 'EIO' })
+  const wrapped = Object.assign(new Error('C:/secret/乙', { cause }), { code: 'SEAL_EVENTS_UNREADABLE' })
+  for (const error of [cause, wrapped]) assert.doesNotMatch(writeFailure(error).error, /secret|甲|乙|没读完/)
+})
 
 test('读的时候文件被换成更短的一份，按打开的那份读完，不误报没读完', t => {
   const { dir, file } = fixture(t)

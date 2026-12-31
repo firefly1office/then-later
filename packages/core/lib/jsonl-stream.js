@@ -85,7 +85,8 @@ export function* readLines(fd, decoder) {
   for (const line of lines) yield line
 }
 
-const incomplete = () => Object.assign(new Error('文件没读完，请停写后重试。（Incomplete read. Stop writers and retry.）'), { code: 'EIO' })
+export const INCOMPLETE_READ = '文件没读完，请停写后重试。（Incomplete read. Stop writers and retry.）'
+const incomplete = () => Object.assign(new Error(INCOMPLETE_READ), { code: 'EIO' })
 
 // 异步逐行：同上，块读走 fs/promises，不把事件循环卡住。
 export async function* readLinesAsync(fh) {
