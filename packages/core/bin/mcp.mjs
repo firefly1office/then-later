@@ -24,6 +24,7 @@ import path from 'node:path'
 import { listenHttp, parseAddress, resolveToken } from './mcp-http.mjs'
 import { fileURLToPath } from 'node:url'
 import * as exp from '../lib/self-experience.js'
+import { normalizedEpisode } from '../lib/search-core.js'
 import { lastMentionOf, recallWithCandidates } from '../lib/recall-candidates.js'
 import { recallDetail } from '../lib/detail-recall.js'
 import { recallLocal } from '../lib/local-recall.js'
@@ -462,6 +463,7 @@ export function buildTools(cfg) {
       description: 'Record what happened in your own time: what you read, thought or did. First person, written to yourself. One thing is written once; once written, the original text never changes, and if your view changes, append with memory_revise. If something similar was written in the last few minutes, the reply shows it and nothing is written yet; call again with confirm: true if it really is a separate thing or you want it twice.（把自己时间里发生的事记下来：读了什么、想了什么、做了什么。第一人称，写给自己。一件事记一次；写下以后原文永远不改，想法变了用 memory_revise 追加。最近几分钟记过相近的一条时，回执会把它摆出来、这次先不写；确实是另一件事或就想再记一次，带 confirm: true 再调。）',
       inputSchema: S({
         text: str(say('做了什么、读了什么、想了什么，最多 2000 字', 'What was done, read or thought, up to 2000 characters')),
+        episode: str(say('可选，搜索时同一段对话里的几条用同一个名字分组。去掉首尾空白后 1–200 字', 'Optional: use the same name to group entries from one conversation in search. Use 1–200 characters after trimming spaces')),
         who: strs(say('跟谁，写名字，同一个人每次写成一样的；几个人都在场就都写上。以后再碰见，才翻得出跟对方的上几回。没有别人就不填', 'Optional: who it was with. Use the same name for the same person every time, and list everyone who was there. This is how you find your last times with them when you meet again')), scene: str(say('当时的场景，可不填', 'Optional: the scene at the time')), thought: str(say('当时的想法，可不填', 'Optional: the thought at the time')),
         feeling: strs(say('当时的感觉词，建议 1–3 个，最多 8 个', 'Feelings at the time, ideally 1–3 words, up to 8')), unfinished: str(say('还没弄完的事，可不填', 'Optional: something not finished yet')),
         remindOn: str(say('可选：哪天想起没弄完的这件，YYYY-MM-DD，要连 unfinished 一起写。到那天醒来时会看到。改日子就把这件结掉、另写一件，写的时候带 confirm: true', 'Optional: the day to come back to the unfinished thing, YYYY-MM-DD, together with unfinished. You will see it when you wake up that day. To change the day, mark this one done and write another with confirm: true')),
@@ -483,11 +485,18 @@ export function buildTools(cfg) {
         const who = peopleOf(a.who)
         // 写成一句话的，以后按名字翻不到
         if (who.some((one) => one.length > 100)) throw inputError('who takes names, up to 100 characters each（who 写名字，每个最多 100 字）')
+        const episode = normalizedEpisode(a.episode)
+        if (a.episode != null && !episode) throw inputError('episode must be 1–200 characters after trimming whitespace（episode 去掉首尾空白后要有 1–200 个字）', 'INVALID_ARGUMENTS')
         const input = {
           text: need(a.text, 'text'), scene: a.scene || '', thought: a.thought || '', feeling: a.feeling, unfinished: a.unfinished || '', remindOn: a.remindOn === '' ? undefined : a.remindOn, remindWhen: a.remindWhen,
           quote: a.quote && a.quote.text ? { text: String(a.quote.text), source: String(a.quote.source || '') } : null,
           weight: a.weight || 'normal', kind: a.kind || '其它', refs: Array.isArray(a.refs) ? a.refs.slice() : list(a.refs),
-          ...(who.length ? { state: { personId: who.length > 1 ? who : who[0] } } : {})
+          // 会话键只取宿主配置，工具参数不能提供 chatKey 或整份 state。
+          chatKey: cfg.chatKey,
+          state: {
+            ...(who.length ? { personId: who.length > 1 ? who : who[0] } : {}),
+            ...(episode ? { episode } : {})
+          }
         }
         // 0.42：先看最近有没有记过相近的一条（--similar-check false 时跳过，和以前一样每次直接写）
         const res = exp.addExperienceChecked(M, input, { confirm: a.confirm === true || cfg.similarCheck === false })

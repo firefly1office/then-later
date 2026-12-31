@@ -133,6 +133,8 @@ export interface SearchMeaning {
 /** 附块用的 df 上限 K（每个具体词元最多出现在几组里才算数）。 */
 export const LATER_K: number
 
+export function normalizedEpisode(value: unknown): string | null
+
 /** 一条后记有没有可交付的字段（跟 projectRecord 同一套判断）。 */
 export function laterNoteHasContent(note: any): boolean
 export function projectRecord(row: any): ProjectedRecord

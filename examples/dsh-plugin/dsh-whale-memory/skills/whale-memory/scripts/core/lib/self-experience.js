@@ -1283,6 +1283,8 @@ function findSimilarRecent(dir, entry, { sqlite, now, ...check }) {
   const rows = loadAll(dir, { backend: sqlite ? 'sqlite' : 'file' })
   const who = peopleIn(entry)
   const recent = rows.filter(row => {
+    // 相近回执会展示原文。和搜索分组一样，按宿主给的原始会话键分开比。
+    if ((row.chatKey ?? '') !== (entry.chatKey ?? '')) return false
     if (!who.length) return true
     const there = peopleIn(row)
     return !there.length || (there.length === who.length && who.every(one => there.includes(one)))
@@ -1307,7 +1309,8 @@ function addExperienceToStore(dir, input) {
   return result.storeStale ? { ...row, storeStale: true } : row
 }
 
-function buildExperienceRow(dir, { text, scene = '', feeling = [], thought = '', unfinished = '', quote = null, weight = 'normal', kind = '其它', state = null, source = 'own-time', refs = [], remindOn, remindWhen }, backend = 'file') {
+function buildExperienceRow(dir, { text, scene = '', feeling = [], thought = '', unfinished = '', quote = null, weight = 'normal', kind = '其它', state = null, source = 'own-time', chatKey, refs = [], remindOn, remindWhen }, backend = 'file') {
+  if (chatKey != null && typeof chatKey !== 'string') throw inputError('chatKey must be a string（chatKey 要是字符串）')
   // 只拒绝会写成 [object Object] 的。null 当没给、数字转成字、认不得的权重当普通，都和以前一样：
   // 宿主多传一个 null，不能换来整条经历写不进去。
   if (typeof quote === 'string') quote = { text: quote }
@@ -1340,6 +1343,7 @@ function buildExperienceRow(dir, { text, scene = '', feeling = [], thought = '',
     day: now.toLocaleDateString('sv-SE'),
     author: 'self',
     source, // 给什么存什么：宿主靠它认是哪边来的，换了写法，它自己的判断就对不上了
+    ...(chatKey != null ? { chatKey } : {}),
     kind: safeKind,
     weight: WEIGHTS.has(weight) ? weight : 'normal',
     then: {

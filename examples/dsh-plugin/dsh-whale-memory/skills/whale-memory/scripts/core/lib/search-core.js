@@ -66,7 +66,7 @@ function invalidArgument() {
   return error
 }
 
-function normalizedEpisode(value) {
+export function normalizedEpisode(value) {
   if (typeof value !== 'string') return null
   const episode = value.trim()
   const length = [...episode].length

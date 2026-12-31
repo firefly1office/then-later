@@ -186,6 +186,8 @@ export function addExperience(dir: string, opts: {
   state?: Record<string, unknown> | null
   /** 从哪儿来的，不给就是 own-time。给什么存什么 */
   source?: string
+  /** 宿主提供的会话键，原样放在行顶层。state.episode 是组名，state.chatKey 不作会话键。 */
+  chatKey?: string | null
   /** 出处：数组，或逗号分隔的字符串；引用不存在的经历会抛错，整条不写 */
   refs?: string[] | string | null
 }, writeOpts?: WriteOptions): Experience & { /** JSONL 已写成、库没写上（③ 3.1） */ storeStale?: true }
