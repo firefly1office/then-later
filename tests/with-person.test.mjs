@@ -80,6 +80,27 @@ function mcp(t, cfg = {}) {
 const textOf = (dir, item) => item && loadAll(dir).find((row) => row.id === item.id).then.text
 const seen = (dir, res) => res.items.map((item) => (item.latest ? '最近：' : '') + textOf(dir, item))
 
+test('导出人名列表：有空位就拒绝，不能导出全部或剩下几个人的', t => {
+  const { dir, put } = store(t)
+  put('甲的行程', '甲')
+  put('乙的行程', '乙')
+  const inherited = Object.setPrototypeOf(new Array(1), ['甲'])
+  for (const personId of [new Array(1), inherited, [, '甲'], ['甲', , '乙'], ['甲', ,], ['甲', undefined], [null, '甲'], ['甲', ''], ['甲', ' ']]) {
+    assert.throws(() => exportMemory(dir, { personId }), { code: 'INVALID_INPUT' })
+  }
+  fs.appendFileSync(path.join(dir, 'self-experience.jsonl'), '{')
+  assert.throws(() => exportMemory(dir, { personId: ['甲', ,] }), { code: 'INVALID_INPUT' }, '读库之前就要报错')
+})
+
+test('导出人名列表：填全的照旧要每个人都在，数字、空格和重名照旧处理', t => {
+  const { dir, put } = store(t)
+  put('一起过桥', ['甲', 0])
+  const together = exportMemory(dir)
+  put('独自过桥', '甲')
+  assert.equal(exportMemory(dir, { personId: [' 甲 ', 0, '0'] }), together)
+  assert.equal(exportMemory(dir, { personId: ['甲'] }), exportMemory(dir))
+})
+
 test('按人查找：大家都在场时，引用、后记、联想和直接依据照旧', t => {
   const { dir, put, call } = mcp(t, { searchExtensions: true })
   const who = ['甲', '丙'], query = '海边灯塔'

@@ -8,7 +8,12 @@ const named = (one) => (typeof one === 'string' || typeof one === 'number') && S
 export const peopleOf = (value) => [...new Set([].concat(value ?? []).filter(named).map((one) => String(one).trim()))]
 
 /** 要翻跟谁的，写全了没有。空的多半是宿主没取到编号：丢掉它，就成了只看剩下那几个，会多交。 */
-export const allNamed = (value) => { const asked = [].concat(value ?? []); return asked.length > 0 && asked.every(named) }
+export const allNamed = (value) => {
+  if (!Array.isArray(value)) return named(value)
+  // every 跳过空位；从原型上读到的名字也不是调用方填的。
+  for (let i = 0; i < value.length; i++) if (!Object.hasOwn(value, i) || !named(value[i])) return false
+  return value.length > 0
+}
 
 // loadAll 交回的行，状态在 then.state；交给 allows 的行，状态直接在 state。后两处是旧写法
 export const peopleIn = (row) => {
@@ -22,8 +27,8 @@ export const peopleIn = (row) => {
 
 /** 是不是跟这个人的。给了几个人，就要他们都在场，免得把一个人的事递给另一个。 */
 export function withPeople(personId) {
-  if (!allNamed(personId)) throw inputError('The person to look for cannot be blank, and neither can any name in a list; leave it out to read everyone\'s.（要翻跟谁的，不能写成空的，一列里也不能夹着空的；想看全部就别写。）')
-  const asked = peopleOf(personId)
+  const asked = allNamed(personId) ? peopleOf(personId) : []
+  if (!asked.length) throw inputError('The person to look for cannot be blank, and neither can any name in a list; leave it out to read everyone\'s.（要翻跟谁的，不能写成空的，一列里也不能夹着空的；想看全部就别写。）')
   return (row) => { const there = peopleIn(row); return asked.every((one) => there.includes(one)) }
 }
 
