@@ -50,7 +50,8 @@ test('坏行时恢复演练：判可恢复，并明确报告封存日志需要�
   const out = tmpDir('seal-corrupt-out-')
   const bk = backup({ data, out })
   const r = restoreCheck({ from: bk.dir, data })
-  assert.equal(r.verdict, '可恢复，且与原数据一致', JSON.stringify(r.checks))
+  // 包是好的，可现库这本账不修，真去另存会被拒绝：结论里要说出来
+  assert.equal(r.verdict, '可恢复，且与原数据一致；要注意：另存未通过（见 checks）', JSON.stringify(r.checks))
   assert.ok((r.notes || []).some((n) => String(n).includes('封存日志')), JSON.stringify(r.notes))
 })
 
