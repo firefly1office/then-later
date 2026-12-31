@@ -261,12 +261,22 @@ export function backup({ data, out, keep = 7 }) {
   const name = PREFIX + new Date().toISOString().replace(/[:.]/g, '-')
   // 只轮换开工前已完成的包。清单写完就可能通过校验，直到轮换结束也要让别人知道还在用。
   const busy = n => path.join(outDir, '.' + n + '.busy')
+  // 被强行停掉的会留下标记。满一天就不算数，不然那一份永远轮换不掉
+  const working = n => {
+    if (!present(busy(n))) return false
+    if (Date.now() - fs.statSync(busy(n)).mtimeMs < 86400000) return true
+    try { fs.rmdirSync(busy(n)) } catch { /* 清不掉也不拦 */ }
+    return false
+  }
   fs.mkdirSync(busy(name))
   try {
     const previous = fs.readdirSync(outDir, { withFileTypes: true })
-      .filter(e => e.isDirectory() && !e.isSymbolicLink() && OURS.test(e.name) && !present(busy(e.name)))
+      .filter(e => e.isDirectory() && !e.isSymbolicLink() && OURS.test(e.name) && !working(e.name))
     return packAndRotate(memDir, outDir, name, keep, previous)
-  } finally { fs.rmdirSync(busy(name)) }
+  } finally {
+    // 包已经打好了，标记一时删不掉（杀毒软件占着），不能报成备份失败
+    try { fs.rmdirSync(busy(name)) } catch { /* 满一天自己失效 */ }
+  }
 }
 
 function packAndRotate(memDir, outDir, name, keep, previous) {

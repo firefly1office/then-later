@@ -50,6 +50,28 @@ test('单独跑 keep=1 照常轮换，旧包名字里的时间更晚也一样', 
   verifyArchive(r.dir)
 })
 
+for (const hours of [1, 25]) test('强行停掉留下的标记：' + hours + ' 小时前的' + (hours < 24 ? '还当别人在打' : '不算数，照常轮换'), t => {
+  const { pack, out } = setup(t)
+  const old = path.basename(pack().dir)
+  const mark = path.join(out, '.' + old + '.busy')
+  fs.mkdirSync(mark)
+  const at = new Date(Date.now() - hours * 3600000)
+  fs.utimesSync(mark, at, at)
+  const r = pack()
+  assert.deepEqual(r.removed, hours < 24 ? [] : [old])
+  assert.equal(fs.existsSync(mark), hours < 24)
+})
+
+test('标记一时删不掉，备份照样算成功', t => {
+  const { pack } = setup(t)
+  const { rmdirSync } = fs
+  t.mock.method(fs, 'rmdirSync', (p, ...args) => {
+    if (String(p).endsWith('.busy')) throw Object.assign(Error('busy'), { code: 'EPERM' })
+    return rmdirSync(p, ...args)
+  })
+  verifyArchive(pack().dir)
+})
+
 for (const kind of ['换稿后撤回', '两条撤回记录互相矛盾', '原稿撤回']) test('无后记：' + kind, t => {
   const { pack, mem, file, row, out } = setup(t)
   const old = pack()
