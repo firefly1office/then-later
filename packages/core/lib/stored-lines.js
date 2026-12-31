@@ -33,9 +33,5 @@ export function jsonText(value, space) {
   return text === undefined ? text : text.replace(/[\u0085\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))
 }
 
-// 摘要只提示还有哪些材料，原文按 id 另读。
-export function contextHint({ hasQuote, hasScene }, lang) {
-  if (!hasQuote && !hasScene) return ''
-  if (lang === 'en') return ' [See ' + (hasQuote && hasScene ? 'quote and scene' : hasQuote ? 'quote' : 'scene') + ']'
-  return '（另有' + (hasQuote && hasScene ? '引文和场景' : hasQuote ? '引文' : '场景') + '）'
-}
+// 正文写着「他说了下面这句」，原话在 quote 里：摘要里提一声，按 id 另读
+export const quoteHint = (hasQuote, lang) => !hasQuote ? '' : lang === 'en' ? ' [has a quote]' : '（另有引文）'

@@ -45,7 +45,8 @@ test('读写和只读说明都不预设角色或性别，两个抽屉都只限�
     const rules = instructions.split('\n').slice(1)
     assert.equal(rules.length, 4)
     assert.match(rules[0], readonly ? /Read only.*只读/ : /memory_revise.*追加/)
-    assert.match(rules[2], /sealed.*only the owner.*unsaid.*imagined.*封存.*本人.*没说出口.*想象.*发生过/i)
+    assert.match(rules[2], /sealed.*unsaid.*imagined.*yours alone.*封存.*没说出口.*想象.*你自己.*发生过/i)
+    assert.doesNotMatch(rules[2], /owner|主人/i) // 主人在这个库里指跟角色说话的人，不能写成主人可以开
   }
 })
 

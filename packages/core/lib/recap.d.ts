@@ -5,7 +5,6 @@ export interface RecapItem {
   day: string
   text: string
   hasQuote?: boolean
-  hasScene?: boolean
 }
 
 export interface Recap {

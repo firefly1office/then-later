@@ -68,7 +68,7 @@ test('memory_read 列出场景、原话和出处，长引文标明截短，点�
   assert.match(tool.run({ id: long.id }).items[0].view, /🌊尾句/)
 })
 
-test('醒来和回顾标出另有原话和场景，不能从摘要或列表看到封存、撤回的内容', t => {
+test('醒来和回顾标出另有原话，不能从摘要或列表看到封存、撤回的内容', t => {
   const data = tmpDir()
   t.after(() => safeRemove(data))
   const mem = path.join(data, 'plugin-data', 'biomimetic-memory')
@@ -89,7 +89,7 @@ test('醒来和回顾标出另有原话和场景，不能从摘要或列表看�
   const waking = call('memory_waking')
   assert.doesNotMatch(JSON.stringify([call('memory_read'), recap, waking]), /隐去|暗号|阁楼/)
   for (const text of [recap.text, waking.block]) {
-    assert.match(text, /引文.*场景/)
+    assert.match(text, /另有引文/)
     assert.ok(text.includes(row.id))
   }
 })

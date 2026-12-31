@@ -3,7 +3,7 @@
 // 不调模型、不下结论、不替她归纳；她封存了的不列。要不要写回想、从哪几件事想到的，由她定
 import { loadAll } from './self-experience.js'
 import { parseAsOf, dayOf, localDay, writtenOn } from './as-of.js'
-import { contextHint, joinLines } from './stored-lines.js'
+import { joinLines, quoteHint } from './stored-lines.js'
 
 const snippet = (s, n = 40) => { const c = [...String(s || '')]; return c.length > n ? c.slice(0, n).join('') + '…' : c.join('') }
 
@@ -19,7 +19,7 @@ export function recap(dir, { days = 7, asOf = null, now = new Date() } = {}) {
   const rows = loadAll(dir, { asOf: cut === null ? null : asOf }).filter((r) => !r.sealed)
   const head = (r) => ({
     id: r.id, day: r.day || localDay(r.at), text: snippet(r.then.text),
-    ...(r.then.quote?.text ? { hasQuote: true } : {}), ...(r.then.scene ? { hasScene: true } : {})
+    ...(r.then.quote?.text ? { hasQuote: true } : {})
   })
 
   const written = rows.filter((r) => within(r.at)).map((r) => ({ ...head(r), kind: r.kind, feeling: r.then.feeling || [], refs: r.then.refs || [] }))
@@ -75,7 +75,7 @@ export function renderRecap(rc, { lang = 'zh' } = {}) {
   const L = TEXT[lang === 'en' ? 'en' : 'zh']
   // 英文的结尾教人写 --kind look-back，英文里就也认它
   const lookBack = (x) => x.kind === '回想' || (L === TEXT.en && x.kind === 'look-back')
-  const at = x => L.at(x) + contextHint(x, lang)
+  const at = x => L.at(x) + quoteHint(x.hasQuote, lang)
   const lines = [L.head(rc)]
   const empty = !rc.written.length && !rc.revised.length && !rc.settled.length && !rc.reopened.length
   if (empty) lines.push(L.quiet)
