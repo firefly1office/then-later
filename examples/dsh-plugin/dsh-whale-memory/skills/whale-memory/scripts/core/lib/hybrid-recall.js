@@ -535,7 +535,7 @@ export function hybridRank(options = {}) {
   })
 }
 
-function rankHybridRows({ rows, query, context = '', limit = 3, minCover = HYBRID_MIN_COVER, verified = false, passageFallback = false, onAudit, embed = null, semanticMin = SEMANTIC_MIN, semanticMargin = SEMANTIC_MARGIN, onSemantic }) {
+function rankHybridRows({ rows, query, context = '', limit = 3, minCover = HYBRID_MIN_COVER, verified = false, passageFallback = false, onAudit, embed = null, semanticMin = SEMANTIC_MIN, semanticMargin = SEMANTIC_MARGIN, onSemantic, newest }) {
   const q = String(query || '')
   if (!q.trim()) {
     onAudit?.({ bm25Ids: [], acceptedIds: [], candidates: [] })
@@ -689,7 +689,8 @@ function rankHybridRows({ rows, query, context = '', limit = 3, minCover = HYBRI
   for (let k = picked.length - 1; k >= 0; k--) {
     if (stageConflict(q, picked[k].row.then?.text)) picked.splice(k, 1)
   }
-  picked.sort((a, b) => Number(b.direct) - Number(a.direct) || b.score - a.score || String(b.row.at).localeCompare(String(a.row.at)))
+  picked.sort((a, b) => Number(b.direct) - Number(a.direct) || b.score - a.score ||
+    (newest ? newest(a.row, b.row) : String(b.row.at).localeCompare(String(a.row.at))))
   // If the coverage gate abstains, check the bounded BM25 pool for independent
   // clues in one source passage. Keep the candidate audit and explicit model
   // route unchanged; their callers already perform their own verification.
@@ -782,7 +783,7 @@ function rankHybridRows({ rows, query, context = '', limit = 3, minCover = HYBRI
         }
       }
     }
-    if (fallback) ranked.sort((a, b) => b.score - a.score || bm[b.i] - bm[a.i])
+    if (fallback) ranked.sort((a, b) => b.score - a.score || bm[b.i] - bm[a.i] || (newest ? newest(a.row, b.row) : 0))
     onAudit?.({ bm25Ids: bmPool.map(p => rows[p.i].id), acceptedIds: ranked.map(p => p.row.id), candidates })
   }
   if (!verified && passageFallback && minCover === HYBRID_MIN_COVER) {

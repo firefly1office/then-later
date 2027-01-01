@@ -39,7 +39,7 @@ import { assertSealStorage } from './seal-storage.js'
 import { memoryVersions, versionsCompatible, memoryChanged, withConsistentRead, withConsistentReadAsync, assertVersionsUnchanged, internals as consistentInternals } from './consistent-read.js'
 import { joinLines, pointTo, saidByThem, theirWords, toldOn } from './stored-lines.js'
 import { notesSince, sourceGraph, updatedThrough } from './refs-updated.js'
-import { besides, happenedOn, ownNotes, peopleIn, withPeople } from './with-person.js'
+import { besides, happenedOn, newestFirst, ownNotes, peopleIn, withPeople } from './with-person.js'
 
 const FILE = 'self-experience.jsonl'
 const WEIGHTS = new Set(['important', 'normal', 'minor'])
@@ -1566,6 +1566,8 @@ function recallInner(dir, query, { limit = 3, minOverlap = 1, mark = false, minR
   const isWith = personId === undefined ? null : withPeople(personId)
   const view = loadView(dir, { asOf, backend, includeSealed: full, ...(full ? { reason } : {}) }, isWith && besides(isWith))
   const rows = isWith ? view.filter(isWith) : view
+  // 只翻跟这个人的时，一样像的先给后发生的；没带人的照旧按写下的时刻
+  const newest = isWith ? newestFirst(rows) : undefined
   if (!Number.isSafeInteger(limit) || limit < 0) throw new RangeError('limit must be a non-negative integer')
   const q0 = String(query || '')
   const ctxText = Array.isArray(context) ? context.filter(Boolean).join(' ') : String(context || '')
@@ -1582,7 +1584,7 @@ function recallInner(dir, query, { limit = 3, minOverlap = 1, mark = false, minR
   // 混合检索：放行门槛仍是防编造那套（覆盖率），BM25 只重排；mark 的行为和字面检索一致
   if (ranker === 'hybrid' || verified) {
     // 注入 embed 时，hybrid 在字面与原文核对都查空后做一次语义补查（见 hybrid-recall.js）；不注入时行为不变
-    const found = hybridRank({ rows, query: q0, context: ctxText, limit, verified, passageFallback: !verified, ...(full ? { includeSealed: true } : {}), ...(ranker === 'hybrid' && embed ? { embed } : {}) })
+    const found = hybridRank({ rows, query: q0, context: ctxText, limit, verified, passageFallback: !verified, newest, ...(full ? { includeSealed: true } : {}), ...(ranker === 'hybrid' && embed ? { embed } : {}) })
     const hits = withExpand(found)
     if (!mark || !found.length) return hits
     const pending = { found, hits, query: q0, backend }
@@ -1593,7 +1595,7 @@ function recallInner(dir, query, { limit = 3, minOverlap = 1, mark = false, minR
   // 语义检索（实验）：门禁与 hybrid 同口径，排序用向量；默认桩，不代表语义效果
   if (ranker === 'embed') {
 // 真向量由调用方注入（见 tools/ollama-embed.mjs）；不注入就用确定性桩，命中里带 embedKind 标明是桩
-    const found = embedRank({ rows, query: q0, context: ctxText, limit, ...(embed ? { embed } : {}), ...(embedKind ? { embedKind } : {}) })
+    const found = embedRank({ rows, query: q0, context: ctxText, limit, newest, ...(embed ? { embed } : {}), ...(embedKind ? { embedKind } : {}) })
     const hits = withExpand(found)
     if (!mark || !found.length) return hits
     const pending = { found, hits, query: q0, backend }
@@ -1605,11 +1607,13 @@ function recallInner(dir, query, { limit = 3, minOverlap = 1, mark = false, minR
   if (planRelated) return planRelated(relatedRank(rows, q, fallback), fallback)
   let found = []
   if (ranker === 'related') {
-    if (limit && q0.trim()) for (const { hit } of relatedRank(rows, q)) {
+    if (limit && q0.trim() && newest) {
+      found = [...relatedRank(rows, q)].sort((a, b) => b.score - a.score || newest(a.hit, b.hit)).slice(0, limit).map(({ hit }) => hit)
+    } else if (limit && q0.trim()) for (const { hit } of relatedRank(rows, q)) {
       found.push(hit)
       if (found.length === limit) break
     }
-  } else found = literalRank(rows, q, { limit, mode, gate, minOverlap, minRatio, onMeasure })
+  } else found = literalRank(rows, q, { limit, mode, gate, minOverlap, minRatio, onMeasure, newest })
   const picked = withExpand(found)
 
   if (!mark || !found.length) return picked
@@ -1664,14 +1668,14 @@ function* relatedRank(rows, query, fallback) {
       // 同组里可能还有过关的记录，先留一件，不混进召回结果。
       if (rejected) { fallback.hit = hit; continue }
       accepted = true
-      yield { hit, anchors }
+      yield { hit, anchors, score: group.score }
     }
     if (!accepted && i === ranking[0]) return
   }
 }
 
 // 只对已经过可见性过滤的行做字面召回，保留输入顺序用于同分同刻的记录。
-function literalRank(rows, q, { limit = 3, mode = 'strict', gate = 'cover', minOverlap = 1, minRatio = 0.6, onMeasure } = {}) {
+function literalRank(rows, q, { limit = 3, mode = 'strict', gate = 'cover', minOverlap = 1, minRatio = 0.6, onMeasure, newest = (a, b) => String(b.at).localeCompare(String(a.at)) } = {}) {
   const parsed = queryTerms(q)
   const { terms } = parsed
   const required = requiredOverlap(parsed, { mode, minOverlap, minRatio })
@@ -1720,7 +1724,7 @@ function literalRank(rows, q, { limit = 3, mode = 'strict', gate = 'cover', minO
     // strict（0.17 起）：至少对上一个词，并且查询的意思至少 MIN_COVER 在这段记忆里找得到；
     // loose：要够 minOverlap 个词，并且长查询还要够最低比例（requiredOverlap 里算）
     .filter((x) => (!q ? true : mode === 'loose' || gate === 'legacy' ? x.n >= required : x.n >= minOverlap && x.cover >= MIN_COVER))
-    .sort((a, b) => b.s - a.s || String(b.r.at).localeCompare(String(a.r.at)))
+    .sort((a, b) => b.s - a.s || newest(a.r, b.r))
     .slice(0, limit).map((x) => x.r)
 }
 

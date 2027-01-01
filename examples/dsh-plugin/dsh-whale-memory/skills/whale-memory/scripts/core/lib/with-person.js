@@ -78,6 +78,13 @@ export function happenedOn(row) {
 /** 按事情发生的先后排，最新的在最后：前后说法不一样时，模型容易照最后看到的那条做。 */
 export const inOrder = (rows) => [...rows].sort((a, b) => happenedAt(a) - happenedAt(b))
 
+/** 一样像的几件，后发生的排前头。跟 inOrder、lastMentionOf 是同一个先后：按写下的时刻比，补记的旧事会被当成最新，
+ * 同一毫秒写下的几件又会把头一件当成最新。重复的行排在最后。 */
+export function newestFirst(rows) {
+  const place = new Map(inOrder(rows.filter((row) => !row.duplicateOf)).map((row, i) => [row.id, i]))
+  return (a, b) => (place.get(b.id) ?? -1) - (place.get(a.id) ?? -1)
+}
+
 /** 跟这个人最近的几件。旧库里重复的行只算一件。 */
 export const latestWith = (rows, personId, limit) => (limit > 0 ? inOrder(onlyPeople(rows, personId).filter((row) => !row.duplicateOf)).slice(-limit) : [])
 

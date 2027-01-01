@@ -338,6 +338,34 @@ test('最后一回提到：后来补的话按补的时候算；写的时候 refs
   assert.match(call('memory_recall', { query: '许婆爱吃桂花糕', who: ['许婆'], limit: 4 }).items.at(-1).text, /大夫不让碰甜的/, '一个字词都没撞上，靠 refs 带出来')
 })
 
+test('一样像的几件，谁算最新只有一把尺：补记的旧事、同一毫秒写下的，摆出来的都是最后发生的那件', (t) => {
+  // 冻住时钟：几件写在同一毫秒，平常要机器够快才碰得上
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-10-01T02:00:00.000Z') })
+  const shown = (days, ranker, gap) => {
+    const { dir, put, call } = mcp(t)
+    for (const [i, day] of days.entries()) {
+      if (i) t.mock.timers.tick(gap)
+      put('许婆爱吃桂花糕', '许婆', day && '2026-03-0' + day)
+    }
+    const res = call('memory_recall', { query: '许婆爱吃桂花糕', who: ['许婆'], limit: 1, ranker })
+    assert.equal(res.matched, 1)
+    return [loadAll(dir).findIndex((row) => row.id === res.items[0].id), 'lastMention' in res]
+  }
+  for (const ranker of ['literal', 'hybrid', 'verified', 'related']) {
+    for (const gap of [0, 15]) {
+      assert.deepEqual(shown([1, 2, 3, 4], ranker, gap), [3, false], ranker + '：照先后写下')
+      assert.deepEqual(shown([4, 1], ranker, gap), [0, false], ranker + '：后写的是补记旧事')
+      assert.deepEqual(shown([2, 4, 4, 1], ranker, gap), [2, false], ranker + '：同一天的，后写的算后')
+      assert.deepEqual(shown([null, null, null], ranker, gap), [2, false], ranker + '：没写是哪天')
+    }
+  }
+  const { dir, put } = mcp(t)
+  for (const day of [4, 1]) { t.mock.timers.tick(15); put('许婆爱吃桂花糕', '许婆', '2026-03-0' + day) }
+  const first = (more) => recall(dir, '许婆爱吃桂花糕', { limit: 1, ...more })[0].then.state.at
+  assert.equal(first({ ranker: 'embed', personId: '许婆' }), '2026-03-04')
+  for (const ranker of ['literal', 'hybrid', 'embed']) assert.equal(first({ ranker }), '2026-03-01', ranker + '：没带人的照旧，后写下的在前')
+})
+
 test('最后提到的是后来补的一句：那件摆在哪儿，卡上都看得见这句，后头又补过别的也盖不住', (t) => {
   const covered = (text, thoughts, others = 0) => {
     const { dir, put, call } = mcp(t)

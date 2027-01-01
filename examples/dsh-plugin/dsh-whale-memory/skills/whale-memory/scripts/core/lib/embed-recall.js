@@ -53,9 +53,10 @@ export function cosine(a, b) {
  * @param {number} [options.limit]
  * @param {number} [options.minCover]
  * @param {(text: string) => Float64Array} [options.embed] 向量函数；默认桩
+ * @param {(a: object, b: object) => number} [options.newest] 一样像时谁在前；默认后写下的在前
  * @param {Map<string, Float64Array>} [options.vectorCache] 可复用的行向量缓存（key = id + '\n' + 文本）
  */
-export function embedRank({ rows = [], query = '', context = '', limit = 3, minCover = EMBED_MIN_COVER, embed = hashEmbed, vectorCache = null, embedKind = EMBED_KIND } = {}) {
+export function embedRank({ rows = [], query = '', context = '', limit = 3, minCover = EMBED_MIN_COVER, embed = hashEmbed, vectorCache = null, embedKind = EMBED_KIND, newest = (a, b) => String(b.at).localeCompare(String(a.at)) } = {}) {
   const q = String(query || '')
   if (!q.trim()) return []
   const ctx = String(context || '')
@@ -87,7 +88,7 @@ export function embedRank({ rows = [], query = '', context = '', limit = 3, minC
     picked.push({ row: rows[i], score, cover: best.cover })
   }
 
-  picked.sort((a, b) => b.score - a.score || String(b.row.at).localeCompare(String(a.row.at)))
+  picked.sort((a, b) => b.score - a.score || newest(a.row, b.row))
   return picked.slice(0, limit).map((p) => ({
     ...p.row,
     embedScore: Number(p.score.toFixed(6)),
