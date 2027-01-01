@@ -10,8 +10,10 @@ export interface RefreshVectorsOptions {
   embed: EmbedPassages
   /** 模型的名字，跟 searchMemory 的 embedKind 用同一个；换了名字全部重算。 */
   embedKind: string
-  /** 这回最多算几段，不给就全算。 */
+  /** 这回最多算几段记忆（含线索），不占 200 句闲话；不给就全算。 */
   max?: number
+  /** e5 一类模型：问句前接 query，原文、线索和认模型句前接 text。默认都为空。 */
+  prefixes?: { query: string; text: string }
 }
 
 export interface RefreshVectorsResult {
@@ -21,8 +23,10 @@ export interface RefreshVectorsResult {
   removed: number
   /** 这回有几段算不出来：截短了也不收的，或者单单这几段赶上服务出错 */
   failed: number
-  /** 还差几段，算不出来的也在里面。是 0，按意思找才用得上 */
+  /** 还差几段记忆，算不出来的也在里面；不数线索以外的闲话 */
   missing: number
+  /** 200 句闲话还差几句。可直接读取；为保持旧序列化形状，不枚举、不进 JSON。 */
+  readonly calm: number
   /** 现在有几段是只算了开头的：太长，服务收不下。每次补算会拿一段试试收不收得更长，收得下就全部重算 */
   truncated: number
   /**

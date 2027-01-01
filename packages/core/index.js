@@ -55,3 +55,6 @@ export { searchMemory } from './lib/memory-search.js'
 export { revisionEvidence } from './lib/revision-evidence.js'
 // 给 searchMemory 补算向量，按意思找才用得上（实验层）。embed 会拿到库里全部没封存的原文
 export { refreshVectors } from './lib/refresh-vectors.js'
+// 回忆线索与意思门槛（实验层）
+export * as recallCues from './lib/recall-cues.js'
+export { quietLine } from './lib/quiet-line.js'

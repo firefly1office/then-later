@@ -88,7 +88,7 @@ Add a **stdio** MCP server in Claude Desktop, Cursor, Cherry Studio or another c
 }
 ```
 
-Look for `memory_read` in the tool list. A host can pass `text` to `memory_write`. A result with `written: false` means nothing was added. To append a new thought, pass the entry’s `id` and a `thought` to `memory_revise`. The host or model decides when to call each tool. Connecting the server alone does not record every conversation.
+Look for `memory_read` in the tool list. A host can pass `text` to `memory_write`, plus optional `recallCues`: a few things someone might say later. Cues only help find the entry and are never displayed as events. A result with `written: false` means nothing was added. To append a new thought, pass the entry’s `id` and a `thought` to `memory_revise`. The host or model decides when to call each tool. Connecting the server alone does not record every conversation.
 
 <details>
 <summary>Claude Code, HTTP and storage paths</summary>
@@ -200,9 +200,10 @@ console.log(found.text)
 - Meaning is used only when every passage used for ranking has a vector. If one is missing, that search ranks by wording alone, and `found.vectors` says why and how many are missing.
 - A passage the service finds too long is cut in half and tried again, down to 200 characters, so its vector covers only the beginning; wording still looks at all of it. `refreshVectors` gives the number of such passages in `truncated` (passages that a service cuts short by itself, without an error, are not counted), and tries to recompute them if a longer sample succeeds on a later refresh. If even 200 characters are refused, the passage counts as `failed` and queries that can see that passage use wording alone until its vector is available.
 - If the service starts running another model under the same name, run `refreshVectors` first: it recomputes everything if the vector for a fixed probe changes enough. If a switch is detected during a batch, what the new model computed is not saved and it throws `SEARCH_EMBED_FAILED`; just run it again.
-- If no word in the question matches anything, the answer is still "not found". Records that are merely similar are not used to fill in.
+- If no word matches, only the most similar record that clears the library's quiet-line threshold is returned, with a warning that it was found by meaning. The threshold comes from 100 small-talk sentences and the visible original passages or recall cues (second-highest with at least 20 eligible memories, otherwise highest).
 - Withdrawing an entry deletes its vectors with it. Sealed entries are not sent; if one was sealed later, the next `refreshVectors` removes its vectors. Versions up to 0.47 do not know this file, so vectors of an entry they withdraw also stay until the next `refreshVectors`.
 - Tested with bge-m3, the one we recommend. multilingual-e5-small finds more in both Chinese and English when each record is one event; for conversations stored line by line it does not help. Do not use an English-only model on Chinese memories.
+- e5-style models need `THEN_LATER_EMBED_QUERY_PREFIX=query: ` and `THEN_LATER_EMBED_TEXT_PREFIX=passage: `. Direct library callers pass the same `prefixes` to `refreshVectors` and `createMeaningSearch`.
 - The first time you use a model, it is tested on ten pairs of short sentences per language that mean the same thing. If it does not know a language, questions in that language (any Chinese character makes a question Chinese) are ranked by wording alone, and `found.vectors` gives `language` as the reason. `refreshVectors` returns the outcome in `languages`, so you see it right away. This only catches models that do not know the language at all; it was tried with bge-m3, multilingual-e5-small and all-MiniLM.
 
 With the MCP server or the local HTTP service there is no code to write: set `THEN_LATER_EMBED_PORT` and `THEN_LATER_EMBED_MODEL` before starting it, and `memory_search` fills in and uses the vectors by itself. See [Searching by meaning](docs/en/connect.md#searching-by-meaning).

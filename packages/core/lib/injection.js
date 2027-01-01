@@ -15,6 +15,8 @@
 //      覆盖率过门槛时在 block 前面插一行迟疑提醒，并用 cueGate 做频控（同标题连贴 ≤3 次、间隔 ≥2 轮）
 //  10. 她记的时候写过「碰到这个词想起」（remindWhen），这句里碰到了，就先递那一件；还是一轮一块，24 小时内不重复。
 //      刚写下六小时内的不递：多半还在这场聊天里
+import fs from 'node:fs'
+import path from 'node:path'
 import { happenedAt, inOrder, peopleIn } from './with-person.js'
 import { internals, recall, renderTwoPart, markRecalled } from './self-experience.js'
 import { hasReminders, justWritten, remindedBy, remindLine } from './remind.js'
@@ -25,8 +27,11 @@ import { openView, sealedSwitch } from './visibility.js'
 import { withConsistentRead } from './consistent-read.js'
 import { assertSealStorage } from './seal-storage.js'
 import { joinLines } from './stored-lines.js'
+import { meaningForQuery, queryVector } from './meaning-query.js'
 
 const DAY = 24 * 3600 * 1000
+const invalidVector = () => Object.assign(new Error('SEARCH_ARG_INVALID'), { code: 'SEARCH_ARG_INVALID' })
+const hasSqlite = dir => Boolean(fs.statSync(path.join(dir, 'memory.sqlite'), { throwIfNoEntry: false }))
 
 function alreadyInHistory(original, history) {
   const needle = original.trim()
@@ -65,24 +70,30 @@ function alreadyInHistory(original, history) {
  * @returns {{block:string, id?:string, also?:string[], unsure?:true, reason:string, confirm?:()=>boolean, cue?:object}}
  *   block 为空时 reason 说明原因：vetoed / not-private / no-cue / no-hit / recently-shown
  */
-export function surface(memDir, { chatKey = '', text = '', seen = {}, history, excerptChars, includeSealed, now = Date.now(), mode = 'strict', ranker = 'literal', unsure = false, guard, cueTable = null, cueGate = null, turn = 0, cueHint = true, cuePrefilter = false, cueMinCover = CUE_HINT_COVER, lang = 'zh' } = {}) {
+export function surface(memDir, { chatKey = '', text = '', seen = {}, history, excerptChars, includeSealed, now = Date.now(), mode = 'strict', ranker = 'literal', unsure = false, guard, cueTable = null, cueGate = null, turn = 0, cueHint = true, cuePrefilter = false, cueMinCover = CUE_HINT_COVER, lang = 'zh', vector, embedKind } = {}) {
   if (!['literal', 'hybrid', 'related'].includes(ranker)) throw new Error('ranker must be literal, hybrid or related')
+  const withVector = vector !== undefined || embedKind !== undefined
+  const normalizedVector = withVector ? queryVector(vector) : null
+  if (withVector && (ranker !== 'related' || !normalizedVector || typeof embedKind !== 'string' || !embedKind.trim())) throw invalidVector()
   if (typeof unsure !== 'boolean') throw new TypeError('unsure must be a boolean')
   if (unsure && ranker !== 'related') throw new Error('unsure requires ranker related')
   // 注入是给模型看的上下文，从不读全量视图：includeSealed: true 一律拒绝（S8），非布尔值同样抛 SEALED_FLAG_INVALID
   if (sealedSwitch(includeSealed)) throw new Error('includeSealed is unavailable in context')
+  const silent = result => withVector ? { ...result, vectors: { used: false, reason: 'no-hit' } } : result
   if (typeof guard === 'function' && guard({ chatKey, text }) === false) {
-    return { block: '', reason: 'vetoed' }
+    return silent({ block: '', reason: 'vetoed' })
   }
-  if (!isPrivateKey(chatKey)) return { block: '', reason: 'not-private' }
+  if (!isPrivateKey(chatKey)) return silent({ block: '', reason: 'not-private' })
   // 审23-阻断2：整段展示计算（开门、库 / JSONL 封存核对、线索、召回、去重判断）共用一次一致读；
   // 空文本、线索旁路这些提前返回也在门里面，坏封存日志、库分叉都照实报出去，不伪装成成功的 no-hit。
   // 有副作用的频控（cueGate.note）挪到核验通过之后，最多一次；作废的那次计算不会占掉频控次数。
   const planned = withConsistentRead(memDir, () => {
     assertSealStorage(memDir)
-    const options = { text, seen, history, now, mode, ranker, cueTable, cueGate, turn, cueHint, cuePrefilter, cueMinCover }
+    const options = { text, seen, history, now, mode, ranker, cueTable, cueGate, turn, cueHint, cuePrefilter, cueMinCover, withVector }
     if (ranker === 'related' && String(text || '').trim()) {
-      return internals.planRelated(memDir, text, (matches, fallback) => planSurface(memDir, options, matches, fallback), unsure)
+      if (withVector && hasSqlite(memDir)) return planSurface(memDir, options, null, null, { used: false, reason: 'sqlite' })
+      const meaning = withVector ? meaningForQuery(memDir, text, { vector: normalizedVector, embedKind }) : null
+      return internals.planRelated(memDir, text, (matches, fallback) => planSurface(memDir, options, matches, fallback), unsure, meaning)
     }
     openView(memDir)
     return planSurface(memDir, options)
@@ -94,12 +105,14 @@ export function surface(memDir, { chatKey = '', text = '', seen = {}, history, e
 }
 
 // 线索 / 召回 / 去重这一段：只读、无副作用，在一致读里可以整段重算
-function planSurface(memDir, { text, seen, history, now, mode, ranker, cueTable, cueGate, turn, cueHint, cuePrefilter, cueMinCover }, matches, fallback) {
-  if (!String(text || '').trim()) return { result: { block: '', reason: 'no-hit' } }
+function planSurface(memDir, { text, seen, history, now, mode, ranker, cueTable, cueGate, turn, cueHint, cuePrefilter, cueMinCover, withVector }, matches, fallback, unavailable = null) {
+  const vectors = matches?.vectors || unavailable || (withVector ? { used: false, reason: 'no-hit' } : null)
+  const result = value => ({ result: { ...value, ...(vectors ? { vectors } : {}) } })
+  if (!String(text || '').trim()) return result({ block: '', reason: 'no-hit' })
 
   const shownLately = (id) => { const last = Number(seen[id] || 0); return Boolean(last) && now - last < DAY }
   const left = hasReminders(memDir) && remindedBy(sourcedVisibleRows(memDir), text).find(({ row }) => !shownLately(row.id) && !justWritten(row, now) && !(history && alreadyInHistory(row.then.text, history)))
-  if (left) return { hit: left.row, cue: null, decided: null, left }
+  if (left) return { hit: left.row, cue: null, decided: null, left, vectors }
 
   // 线索表旁路（可选，默认不跳过）：一个线索都对不上、而且这条消息够短，才不跑全库检索。
   // 跳过判断错了的代价是"这次没递"——和 no-hit 同一个结果，不会递错东西；但会漏（数字见文档）。
@@ -117,7 +130,7 @@ function planSurface(memDir, { text, seen, history, now, mode, ranker, cueTable,
     // 再算覆盖率、最佳候选、提醒和频控键（不然 bestId / hintKey 会带出封存 id）
     cue = visibleCues(memDir, lookupCues(cueTable, text))
     const maySkip = cuePrefilter === 'any' || (cuePrefilter === 'short' && cue.units > 0 && cue.units <= CUE_SHORT_UNITS)
-    if (maySkip && cue.cover <= 0) return { result: { block: '', reason: 'no-cue', cue: cueInfo(cue) } }
+    if (maySkip && cue.cover <= 0) return result({ block: '', reason: 'no-cue', cue: cueInfo(cue) })
   }
 
   let { hit, also } = matches ? withLater(matches) : { hit: recall(memDir, text, { limit: 1, mode, ranker })[0] }
@@ -128,18 +141,18 @@ function planSurface(memDir, { text, seen, history, now, mode, ranker, cueTable,
     if (skip(also)) also = null
     else if (skip(hit)) { hit = also; also = null }
   }
-  if (!hit) return { result: { block: '', reason: 'no-hit', ...(cue ? { cue: cueInfo(cue) } : {}) } }
+  if (!hit) return result({ block: '', reason: 'no-hit', ...(cue ? { cue: cueInfo(cue) } : {}) })
 
   if (history && alreadyInHistory(hit.then.text, history)) {
-    return { result: { block: '', reason: 'in-history', ...(cue ? { cue: cueInfo(cue) } : {}) } }
+    return result({ block: '', reason: 'in-history', ...(cue ? { cue: cueInfo(cue) } : {}) })
   }
 
-  if (shownLately(hit.id) || (unsure && shownLately('unsure:' + hit.id))) return { result: { block: '', reason: 'recently-shown', ...(cue ? { cue: cueInfo(cue) } : {}) } }
+  if (shownLately(hit.id) || (unsure && shownLately('unsure:' + hit.id))) return result({ block: '', reason: 'recently-shown', ...(cue ? { cue: cueInfo(cue) } : {}) })
 
   // 迟疑提醒：覆盖率达到门槛才加这一行，且受频控约束（同标题连贴 ≤3 次、间隔 ≥2 轮）。
   // 这一行不改注入了什么，只让她把"不确定"说出来。这里只判断（gate.allow 只读），记次数在核验通过之后。
   const decided = cue && !unsure ? cueHintFor({ lookup: cue, gate: cueGate, turn, minCover: cueMinCover, enabled: cueHint }) : null
-  return { hit, also, unsure, cue: cue ? cueInfo(cue, decided) : null, decided }
+  return { hit, also, unsure, cue: cue ? cueInfo(cue, decided) : null, decided, vectors }
 }
 
 // 只配同一批人的事。问句里对上的词，两件至少共用两个，且占两边合起来的一半以上。
@@ -166,7 +179,7 @@ function unsureLine(lang) {
     : '【拿不准】这件旧事只沾了一点边，可能跟对方这句没关系。有关就用，没关系就当没看见，也别提。'
 }
 
-function present(memDir, { hit, also, cue, decided, left, unsure, text, seen, now, excerptChars, lang }) {
+function present(memDir, { hit, also, cue, decided, left, unsure, text, seen, now, excerptChars, lang, vectors }) {
   const shown = also ? inOrder([hit, also]) : [hit]
   const render = row => renderTwoPart(row, { lang, ...(excerptChars === undefined ? {} : { excerpt: { query: text, maxChars: excerptChars } }) })
   const line = left ? remindLine(left, lang) : unsure ? unsureLine(lang) : ''
@@ -176,6 +189,8 @@ function present(memDir, { hit, also, cue, decided, left, unsure, text, seen, no
     id: hit.id,
     ...(also ? { also: [also.id] } : {}),
     reason: 'ok',
+    ...(vectors ? { vectors } : {}),
+    ...(hit.via ? { via: hit.via } : {}),
     ...(unsure ? { unsure: true } : {}),
     ...(left ? { remind: left.word } : {}),
     ...(cue ? { cue } : {}),

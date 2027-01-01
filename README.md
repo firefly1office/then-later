@@ -90,7 +90,7 @@ node --test tests/autobiographical-demo.test.mjs
 }
 ```
 
-连接后，在工具列表里找 `memory_read`。宿主可以用 `memory_write` 传 `text` 记下经历。若返回 `written: false`，这次没有写入。要追加后记，给 `memory_revise` 传经历的 `id` 和 `thought`。何时调用由宿主或模型决定，接入后不会自动保存所有聊天。
+连接后，在工具列表里找 `memory_read`。宿主可以用 `memory_write` 传 `text` 记下经历，也可以传 `recallCues` 留几句将来可能听见的话；它们只用于找到这条经历，不会当作发生过的事显示。若返回 `written: false`，这次没有写入。要追加后记，给 `memory_revise` 传经历的 `id` 和 `thought`。何时调用由宿主或模型决定，接入后不会自动保存所有聊天。
 
 <details>
 <summary>Claude Code、HTTP 和数据目录</summary>
@@ -194,9 +194,10 @@ const found = searchMemory(dir, question, { allows, vector, embedKind: 'bge-m3' 
 - 参与排名的记录每一段都有向量才用。差一段，这一次就整个照字面排，`found.vectors` 说明为什么、差几段。
 - 一段太长、服务收不下的，减半再试，最短到 200 字，只拿开头去算；后半截的意思没算进去，按字面找照旧整段都看。有几段是这样的，`refreshVectors` 写在 `truncated` 里（有的服务自己悄悄截短、不报错，那种数不到）；后续刷新会拿一段截短过的原文试探，能收更长时再尝试重算。200 字也不收的记在 `failed` 里，这段对本次查询可见且仍缺向量时，只按字面排。
 - 服务底下换了模型、名字没换的，先跑一次 `refreshVectors`，对照句的向量差异够大时会全部重算；补算时检测到换了模型，换过以后算的不存，报 `SEARCH_EMBED_FAILED`，再跑一次就好。
-- 问句里没有一个词对得上时，还是「没有找到」，不拿意思相近的来凑。
+- 问句里没有一个词对得上时，只有最像且过门槛的记录才会带出，并注明是按意思找的。门槛由 100 句平常闲话和当前可见的原文或线索算出：能参加排名的记忆满 20 条取第二高，不满取最高。
 - 撤回一条经历，它的向量一起删。封存的不送去算，算过以后才封存的，下次 `refreshVectors` 时清掉。0.47 和更早的版本不认识这个文件，用它们撤回的，也要等下次 `refreshVectors` 才清。
 - 在 bge-m3 上考过，推荐用它。multilingual-e5-small：一条记一件事的，中英都找得更全；一场对话逐句存的，接了没好处。只懂英文的模型别接中文的记忆。
+- e5 一类模型要分别设 `THEN_LATER_EMBED_QUERY_PREFIX=query: ` 和 `THEN_LATER_EMBED_TEXT_PREFIX=passage: `；直接调库时给 `refreshVectors`、`createMeaningSearch` 传同样的 `prefixes`。
 - 头一回用一个模型，先拿中文、英文各十对意思一样的短句考它。哪种话它不认得，那种话的问句就照字面排（有汉字就算中文），`found.vectors` 的原因写 `language`；`refreshVectors` 返回的 `languages` 也写着，跑完就看得见。只拦得住完全不认得的；用 bge-m3、multilingual-e5-small、all-MiniLM 试过。
 
 用 MCP 或者本机 HTTP 服务的不用写代码：启动前设好 `THEN_LATER_EMBED_PORT`、`THEN_LATER_EMBED_MODEL` 两个环境变量，`memory_search` 就会自己补、自己用，见[也按意思找](adapters/mcp/README.md#也按意思找)。

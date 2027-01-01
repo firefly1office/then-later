@@ -9,6 +9,7 @@ import * as laterEvents from './later-events.js'
 import { parseTime } from './instant.js'
 import * as unfinishedEvents from './unfinished-events.js'
 import { remindState } from './remind.js'
+import { recallCuesState } from './recall-cues.js'
 import * as sealEvents from './seal-events.js'
 import * as linkEvents from './link-events.js'
 import * as factKey from './fact-key.js'
@@ -1321,7 +1322,7 @@ function addExperienceToStore(dir, input) {
   return result.storeStale ? { ...row, storeStale: true } : row
 }
 
-function buildExperienceRow(dir, { text, scene = '', feeling = [], thought = '', unfinished = '', quote = null, weight = 'normal', kind = '其它', state = null, source = 'own-time', chatKey, refs = [], remindOn, remindWhen }, backend = 'file') {
+function buildExperienceRow(dir, { text, scene = '', feeling = [], thought = '', unfinished = '', quote = null, weight = 'normal', kind = '其它', state = null, source = 'own-time', chatKey, refs = [], remindOn, remindWhen, recallCues }, backend = 'file') {
   if (chatKey != null && typeof chatKey !== 'string') throw inputError('chatKey must be a string（chatKey 要是字符串）')
   // 只拒绝会写成 [object Object] 的。null 当没给、数字转成字、认不得的权重当普通，都和以前一样：
   // 宿主多传一个 null，不能换来整条经历写不进去。
@@ -1341,6 +1342,9 @@ function buildExperienceRow(dir, { text, scene = '', feeling = [], thought = '',
 
   const now = new Date()
   const remind = remindState({ remindOn, remindWhen, unfinished: safeUnfinished }, now)
+  const cues = recallCuesState(recallCues)
+  // 新参数没写时，不沿用 state 里同名的旧值；直接塞 state 的宿主由 cuesOf 在读取端兜底。
+  const { recallCues: ignoredCues, ...givenState } = state && typeof state === 'object' ? state : {}
   const occupied = writeContext(dir, backend)
   let id = ''
   for (let attempt = 0; attempt < 10000; attempt += 1) {
@@ -1365,7 +1369,7 @@ function buildExperienceRow(dir, { text, scene = '', feeling = [], thought = '',
       thought: safeThought,
       unfinished: safeUnfinished,
       quote: quote && quote.text ? { text: tooLong('quote', quote.text, 500), source: tooLong('quote.source', quote.source || '', 120) } : null,
-      state: { at: now.toISOString(), ...(state && typeof state === 'object' ? state : {}), ...remind }
+      state: { at: now.toISOString(), ...givenState, ...remind, ...cues }
     },
     later: [],
     status: 'kept'
@@ -1549,7 +1553,7 @@ function commitRecallMarks(dir, { found, hits, query, backend }) {
     : row).concat(hits.slice(found.length))
 }
 
-function recallInner(dir, query, { limit = 3, minOverlap = 1, mark = false, minRatio = 0.6, mode = 'strict', asOf = null, includeSealed = false, reason, gate = 'cover', backend = 'file', ranker = 'literal', context = null, embed = null, embedKind = null, graphExpand = false, personId, onMeasure, deferMark = false } = {}, planRelated, fallback) {
+function recallInner(dir, query, { limit = 3, minOverlap = 1, mark = false, minRatio = 0.6, mode = 'strict', asOf = null, includeSealed = false, reason, gate = 'cover', backend = 'file', ranker = 'literal', context = null, embed = null, embedKind = null, graphExpand = false, personId, onMeasure, deferMark = false, relatedMeaning = null } = {}, planRelated, fallback) {
   if (mark && asOf !== null && asOf !== undefined && asOf !== '') throw new Error('Looking back at an earlier day does not record a recall: mark and asOf cannot be used together.（翻回旧日子时不记「想起」：mark 和 asOf 不能一起用。）')
   if (!['literal', 'hybrid', 'verified', 'embed', 'related'].includes(ranker)) {
     if (ranker === null || ranker === undefined) ranker = 'literal'
@@ -1604,7 +1608,7 @@ function recallInner(dir, query, { limit = 3, minOverlap = 1, mark = false, minR
   }
 
   const q = ctxText ? ctxText + ' ' + q0 : q0
-  if (planRelated) return planRelated(relatedRank(rows, q, fallback), fallback)
+  if (planRelated) return planRelated(relatedRank(rows, q, fallback, relatedMeaning), fallback)
   let found = []
   if (ranker === 'related') {
     if (limit && q0.trim() && newest) {
@@ -1626,9 +1630,9 @@ function recallInner(dir, query, { limit = 3, minOverlap = 1, mark = false, minR
 }
 
 // 至少两个不同的词，也要够两个双字词的分量，免得三个字切两次就过关。
-function evidence(units, record) {
-  const words = new Set(record.fieldTokens.flatMap(f => f.tokens))
-  const text = record.fieldTokens.map(f => f.field.text).join(' ')
+function evidence(units, fieldTokens) {
+  const words = new Set(fieldTokens.flatMap(f => f.tokens))
+  const text = fieldTokens.map(f => f.field.text).join(' ')
   const anchors = new Set()
   const total = new Set(), matched = new Set()
   for (const { u, word, pairs } of units) {
@@ -1643,35 +1647,65 @@ function evidence(units, record) {
 }
 
 // 接住半句才算说到了正题。长话容易冲淡占比，多凑齐一个词或领先一倍也算。
-// 不靠重要性补分，也不因 loose 放宽。头名不够就停，不拿后面的凑。
-function* relatedRank(rows, query, fallback) {
+// 原文整体是一个证据，每条线索各自是一个证据；两处各沾一个词不能拼成过关。
+function relatedRank(rows, query, fallback, meaning = null) {
   const units = contentUnits(query).filter(x => !x.word || !skipEnglishRankingToken(x.u))
-  if (!units.length) return
-  const { groups, ranking } = rankAll(rows, query, null, { queryOnly: true })
-  const top = groups[ranking[0]]?.score
-  const next = groups[ranking[1]]?.score || 0
-  for (const i of ranking) {
-    const group = groups[i]
-    let accepted = false
-    for (const record of group.records) {
-      if (!record.matched) continue
-      const { anchors, count, cover } = evidence(units, record)
-      // 小库里共有词分值低。落后太远的，得同时够三个词、接住半句才留。
-      if (group.score < top / 2 && (cover < 0.5 || count < 3)) continue
-      const rejected = anchors.size < 2 || count < 2 || (count < 3 && cover < 0.5 && group.score < 2 * next)
-      if (rejected && (!fallback || i !== ranking[0] || !anchors.size || fallback.hit)) continue
-      const { row, fieldTokens } = record
-      const fields = fieldTokens.filter(f => f.tokens.some(t => anchors.has(t)))
-      const matchedIn = [...new Set(fields.map(({ field: f }) => f.laterIndex != null ? 'later' : f.kind.startsWith('quote') ? 'quote' : 'then'))]
-      const matchedLater = row.later.filter((_, index) => fields.some(f => f.field.laterIndex === index))
-      const hit = { ...row, matchedIn, matchedLater }
-      // 同组里可能还有过关的记录，先留一件，不混进召回结果。
-      if (rejected) { fallback.hit = hit; continue }
-      accepted = true
+  const rank = rankAll(rows, query, meaning, { queryOnly: true })
+  const { groups, ranking, records } = rank
+  const hasCues = records.some(record => record.cueTokens.length)
+  const scores = groups.map(group => group.score).sort((a, b) => b - a)
+  const top = scores[0]
+  const next = scores[1] || 0
+  const output = (function* () {
+    if (!units.length) return
+    let start = 0
+    if (rank.vectors?.used) {
+      const group = groups[ranking[0]]
+      const nearest = group?.nearest
+      if (!nearest || (!nearest.ownPass && !nearest.cuePass)) return
+      const via = nearest.ownPass ? 'meaning' : 'cue'
+      const hit = { ...nearest.record.row, matchedIn: via === 'cue' ? ['cue'] : [], matchedLater: [], via }
+      // 配对仍只看头名的字面锚；意思命中不能替后来的记录放宽证据。
+      const { anchors } = evidence(units, nearest.record.fieldTokens)
       yield { hit, anchors, score: group.score }
+      start = 1
     }
-    if (!accepted && i === ranking[0]) return
-  }
+    for (const i of ranking.slice(start)) {
+      const group = groups[i]
+      let accepted = false
+      for (const record of group.records) {
+        if (!record.matched) continue
+        const proofs = [
+          { ...evidence(units, record.fieldTokens), tokens: record.fieldTokens, via: 'words' },
+          ...record.cueTokens.map(tokens => ({ ...evidence(units, [tokens]), tokens: [tokens], via: 'cue' }))
+        ]
+        let weak = null
+        let chosen = null
+        for (const proof of proofs) {
+          const { anchors, count, cover } = proof
+          // 小库里共有词分值低。落后太远的，得同时够三个词、接住半句才留。
+          if (group.score < top / 2 && (cover < 0.5 || count < 3)) continue
+          const rejected = anchors.size < 2 || count < 2 || (count < 3 && cover < 0.5 && group.score < 2 * next)
+          if (!rejected) { chosen = proof; break }
+          if (!weak && fallback && i === ranking[0] && anchors.size && !fallback.hit) weak = proof
+        }
+        if (!chosen && !weak) continue
+        const { anchors, tokens, via } = chosen || weak
+        const { row } = record
+        const fields = tokens.filter(f => f.tokens.some(t => anchors.has(t)))
+        const matchedIn = via === 'cue' ? ['cue'] : [...new Set(fields.map(({ field: f }) => f.laterIndex != null ? 'later' : f.kind.startsWith('quote') ? 'quote' : 'then'))]
+        const matchedLater = via === 'cue' ? [] : row.later.filter((_, index) => fields.some(f => f.field.laterIndex === index))
+        const hit = { ...row, matchedIn, matchedLater, ...(hasCues ? { via } : {}) }
+        // 同组里可能还有过关的记录，先留一件，不混进召回结果。
+        if (!chosen) { fallback.hit = hit; continue }
+        accepted = true
+        yield { hit, anchors, score: group.score }
+      }
+      if (!accepted && i === ranking[0]) return
+    }
+  })()
+  output.vectors = rank.vectors
+  return output
 }
 
 // 只对已经过可见性过滤的行做字面召回，保留输入顺序用于同分同刻的记录。
@@ -1903,7 +1937,7 @@ export function renderTwoPart(entry, { now = new Date(), lang = 'zh', excerpt, i
 // 给擦除（阶段 4）复用的内部口径：一行原样 → 她的一条经历（含旧格式的 id 推导）
 const defaultNewExperienceId = ({ now }) => 'exp_' + now.getTime().toString(36) + Math.random().toString(36).slice(2, 6)
 // 确认时先核完所有身份，再一起记。
-const planRelated = (dir, text, plan, unsure) => recallInner(dir, text, { ranker: 'related' }, plan, unsure ? {} : null)
+const planRelated = (dir, text, plan, unsure, relatedMeaning = null) => recallInner(dir, text, { ranker: 'related', relatedMeaning }, plan, unsure ? {} : null)
 const markTogether = (dir, ids) => writeRecallMarks(dir, ids, 'file', undefined, { direct: true }).size === ids.length
 
 export const internals = { planRelated, markTogether, literalRank, WEIGHTS, FILE, normalize, legacyId, loadView, identitiesOf, identifyRaw, newExperienceId: defaultNewExperienceId, defaultNewExperienceId }

@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Added — 留下回忆线索，按意思想起
+
+- `memory_write`、`addExperience` 和命令行 `write` 可以写 `recallCues`：几句将来可能听见的话。它们只参与查找，不进卡片、搜索正文、回顾或书，写入回执也不回显；完整导出和备份仍保留。
+- 向量服务可以分别配置问句和原文前缀。e5 一类模型设 `THEN_LATER_EMBED_QUERY_PREFIX=query: `、`THEN_LATER_EMBED_TEXT_PREFIX=passage: `，换前缀会重算；线索也有向量，撤回时一起删除。
+- `surface` 的 `related` 档和 `searchMemory` 可以在字面没对上时按意思找，但只交出过了库内门槛的记录。门槛由 100 句平常闲话和当前可见原文、线索算出，结果会注明按意思找的；默认检索档位不传新参数时照旧。
+
 ### 学习实验包和稿本（改在仓库里，包还没发）
 
 - 学习包的示例按组排序，同组后来的改期和取消也会一起显示。

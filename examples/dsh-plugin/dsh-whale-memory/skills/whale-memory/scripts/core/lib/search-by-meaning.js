@@ -4,6 +4,7 @@ import { askTwice, maybeTooLong } from './embed-error.js'
 import { checkSearchOptions, migratedSearch, searchError, searchMemory, searchablePassages } from './memory-search.js'
 import { SOURCES, fillVectors, stamp } from './refresh-vectors.js'
 import { PROBE, VECTORS_FILE, keyOf, packVector, unpackVector } from './vector-file.js'
+import { checkPrefixes } from './embed-prefixes.js'
 
 const FIRST = 27 // 查之前最多补这么多段（三批），剩下的后台接着补
 const LOCK_WAIT = 200 // 查一次不该卡在写锁上；别人正在写，就过一会儿再补
@@ -13,7 +14,9 @@ const LOCK_WAIT = 200 // 查一次不该卡在写锁上；别人正在写，就�
  * vectors 里多一种没用上的原因 service：算向量的服务不通，或者 wait 毫秒里没答上来。之后 quiet 毫秒不再去问，照字面答。
  * embed(texts, signal)：signal 中止了，手上的请求也该停下。readonly 时不补、不写文件，已经算好的照用。
  */
-export function createMeaningSearch(dir, { embed, embedKind, readonly = false, signal = null, wait = 2000, quiet = 60000, now = () => performance.now() }) {
+export function createMeaningSearch(dir, { embed, embedKind, readonly = false, signal = null, wait = 2000, quiet = 60000, now = () => performance.now(), prefixes: givenPrefixes } = {}) {
+  const prefixes = checkPrefixes(givenPrefixes)
+  if (!prefixes) throw searchError('SEARCH_ARG_INVALID')
   const skip = new Set() // 算不出的那几段（截短了也不收），这个进程里不再试
   let askAgain = 0 // 服务不通，到这一刻再去问
   let fillAgain = 0 // 补的时候出了别的错（盘满、写锁被占着，单单哪一段赶上服务出错），到这一刻再补
@@ -26,7 +29,7 @@ export function createMeaningSearch(dir, { embed, embedKind, readonly = false, s
     // 第一次调用、重试和拆分之间都可能完成迁移。
     const ask = (texts) => askTwice(() => {
       if (migratedSearch(dir)) throw searchError('SEARCH_BACKEND_UNSUPPORTED')
-      return embed(texts, signal)
+      return embed(texts.map(text => (text === PROBE ? prefixes.text : prefixes.query) + text), signal)
     })
     const together = !apart
     if (together) {
@@ -45,13 +48,18 @@ export function createMeaningSearch(dir, { embed, embedKind, readonly = false, s
   // 还有剩的在后台接着补。正在补就不另起一趟，后台那截也不用等
   function fill(options, signal) {
     if (first || now() < fillAgain || stamp(dir, [...SOURCES, VECTORS_FILE]) === settled) return first
-    const part = async (max, only) => {
+    const part = async (max, only, skipCalm = false) => {
       const before = stamp(dir, SOURCES)
-      const { left } = await fillVectors(dir, { embed: (texts) => embed(texts, signal), embedKind, max, skip, signal, lockWait: LOCK_WAIT, only })
+      const { left } = await fillVectors(dir, { embed: (texts) => embed(texts, signal), embedKind, max, skip, signal, lockWait: LOCK_WAIT, only, prefixes, skipCalm })
       if (!left) settled = before + ' ' + stamp(dir, [VECTORS_FILE]) // 该试的都试过了
       return left
     }
-    first = part(FIRST, () => new Set(searchablePassages(dir, options).map(({ id, text }) => keyOf(id, text))))
+    first = (async () => {
+      const only = () => new Set(searchablePassages(dir, options).map(({ id, text }) => keyOf(id, text)))
+      const visible = only()
+      // 这一问原文能补完就同时等闲话；补不完先按字面答，门槛随后台算。
+      return part(FIRST, () => visible, visible.size > FIRST)
+    })()
     first.then((left) => left && part()).then((left) => { if (left) fillAgain = now() + quiet }).catch((error) => {
       if (signal?.aborted) return
       if (error?.code === 'SEARCH_EMBED_FAILED') askAgain = now() + quiet
@@ -73,6 +81,7 @@ export function createMeaningSearch(dir, { embed, embedKind, readonly = false, s
     const asked = (async () => {
       // 认模型那句每回都跟着问：服务底下换了模型，名字、长短又都没变的，只有这样看得出来
       const [vector, probe] = await askBoth(query.toWellFormed(), active)
+      // askBoth 已分别接上 query / text 前缀，认模型那句始终按原文段处理。
       packVector(vector) // 不能用的在这里抛：是服务的毛病，别到了查的时候报成参数不对
       const got = { vector, probe: unpackVector(packVector(probe)) }
       askAgain = 0 // 来晚了也算数：服务通了，下一问就用得上
@@ -93,7 +102,7 @@ export function createMeaningSearch(dir, { embed, embedKind, readonly = false, s
       }
       await Promise.race([filled, late])
       active?.throwIfAborted()
-      const found = searchMemory(dir, query, { ...options, vector: got.vector, embedKind }, got.probe)
+      const found = searchMemory(dir, query, { ...options, vector: got.vector, embedKind }, got.probe, prefixes)
       if (found.vectors.reason === 'model') settled = '' // 换了模型：下一问全部重算
       return found
     } finally { clearTimeout(timer) }

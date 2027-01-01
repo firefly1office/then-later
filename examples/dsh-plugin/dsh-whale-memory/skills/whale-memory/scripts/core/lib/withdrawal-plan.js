@@ -219,7 +219,8 @@ export const isConsolidateEvent = (row) => Boolean(row && typeof row === 'object
 export const isVectorLine = (row) => Boolean(row && typeof row === 'object' && row.v === 1
   && text(row.model) && row.model && text(row.vector) && row.vector
   && ((row.type === 'probe' && ['zh', 'en'].every((language) => typeof row.languages?.[language] === 'boolean')) || (row.type === 'text' && text(row.id) && row.id && text(row.hash) && /^[0-9a-f]{64}$/.test(row.hash)
-    && (row.cut === undefined || (Number.isSafeInteger(row.cut) && row.cut > 0)))))
+    && (row.cut === undefined || (Number.isSafeInteger(row.cut) && row.cut > 0))) || (row.type === 'calm' && text(row.batch) && /^[0-9a-f]{16}$/.test(row.batch)
+    && Number.isSafeInteger(row.index) && row.index >= 0 && row.index < 200)))
 export const DERIVED_OWNERS = Object.freeze([
   { name: 'consolidate-events.jsonl', short: 'consolidate', keys: ['ids'], valid: isConsolidateEvent },
   { name: 'meaning-vectors.v1.jsonl', short: 'vectors', keys: ['id'], valid: isVectorLine }

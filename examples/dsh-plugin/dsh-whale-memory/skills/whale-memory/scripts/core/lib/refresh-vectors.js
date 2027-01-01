@@ -9,11 +9,13 @@ import { appendLog } from './append-line.js'
 import { fileVersion, isAppendOnly } from './file-version.js'
 import { migratedSearch, searchError, searchablePassages } from './memory-search.js'
 import { PROBE, VECTORS_FILE, keyOf, packVector, readVectors, sameModel, unit, unpackVector } from './vector-file.js'
+import { SMALL_TALK, SMALL_TALK_BATCH, SMALL_TALK_LINES } from './small-talk.js'
+import { checkPrefixes, samePrefixes } from './embed-prefixes.js'
 
 const BATCH = 9 // 加上认模型那句是十段：有的服务一次最多收十段，多一段就整批不收
 const SAVE_EVERY = 256
 const SHORTEST = 200 // 太长、服务收不下的，减半再试；减到这么多字还不行，才算这段算不出
-const OPTION_KEYS = new Set(['embed', 'embedKind', 'max'])
+const OPTION_KEYS = new Set(['embed', 'embedKind', 'max', 'prefixes'])
 
 // 要算哪些字，全看这几个文件。它们没变，就不用再读一遍库
 export const SOURCES = ['self-experience.jsonl', 'later-events.jsonl', 'seal-events.jsonl', 'tombstones.jsonl']
@@ -47,12 +49,15 @@ export async function fillVectors(dir, options) {
   }
 }
 
-async function fillFileVectors(dir, { embed, embedKind, max = Infinity, skip = new Set(), signal = null, lockWait, only = null }) {
+async function fillFileVectors(dir, { embed, embedKind, max = Infinity, skip = new Set(), signal = null, lockWait, only = null, prefixes = { query: '', text: '' }, skipCalm = false }) {
   let size = 0
-  const ask = async (texts) => {
+  const ask = async (texts, kind = 'text') => {
     // 宿主按长度截字，会把一个表情劈成两半；有的服务一见半个就整批不收
     requireFileOnly(dir)
-    const vectors = await embed(texts.map((text) => text.toWellFormed()))
+    const vectors = await embed(texts.map((text) => {
+      const prefix = text === PROBE ? prefixes.text : kind === 'none' ? '' : prefixes[kind]
+      return (prefix + text).toWellFormed()
+    }))
     requireFileOnly(dir)
     if (!Array.isArray(vectors) || vectors.length !== texts.length) throw malformed('embed must return one vector per text')
     return vectors.map((vector) => {
@@ -70,12 +75,12 @@ async function fillFileVectors(dir, { embed, embedKind, max = Infinity, skip = n
   // 单独一段。算出来是 { vector }；嫌太长、只拿开头去算的，多一个 cut，是送去的字数。
   // 算不出是 { refused }：true 是服务不肯收，再试也一样；false 是它出了错，下回还该试。
   // 还没算出来就看不见了的，是 { gone: true }
-  const computeOne = async (text, visible) => {
+  const computeOne = async (text, visible, kind = 'text') => {
     const { length } = Array.from(text)
     for (let cut = length; ; cut = Math.max(SHORTEST, Math.ceil(cut / 2))) {
       if (!visible()) return { gone: true }
       try {
-        const [vector] = await ask([head(text, cut)])
+        const [vector] = await ask([head(text, cut)], kind)
         return cut < length ? { vector, cut } : { vector }
       } catch (error) {
         const refused = maybeTooLong(error)
@@ -85,15 +90,15 @@ async function fillFileVectors(dir, { embed, embedKind, max = Infinity, skip = n
   }
   // 一批报错，就一段一段试：认模型那句还算得出，是这一段自己算不出；连它也算不出，是服务断了，抛错。
   // 等的时候封存了、撤回了的不再送：visible(n) 是第 n 段现在还看不看得见
-  const compute = async (texts, visible = () => true) => {
+  const compute = async (texts, visible = () => true, kind = 'text') => {
     try {
-      const vectors = await ask([...texts, PROBE])
+      const vectors = await ask([...texts, PROBE], kind)
       check(vectors.pop())
       return vectors.map((vector) => ({ vector }))
     } catch (error) { if (error?.changed) throw error }
     check(await askProbe())
     const out = []
-    for (const [n, text] of texts.entries()) out.push(await computeOne(text, () => visible(n)))
+    for (const [n, text] of texts.entries()) out.push(await computeOne(text, () => visible(n), kind))
     check(await askProbe())
     return out
   }
@@ -135,15 +140,16 @@ async function fillFileVectors(dir, { embed, embedKind, max = Infinity, skip = n
   // 存着的里头哪几行还能用（kept）。tidy 为真、又一行不差都能用，就没有要清的
   const look = (now) => {
     const old = readVectors(dir, embedKind)
-    const same = sameModel(old.probe, unpackVector(probe))
+    const same = sameModel(old.probe, unpackVector(probe)) && samePrefixes(old.prefixes, prefixes)
     const kept = new Map(same ? [...old.lines].filter(([key]) => now.has(key)) : [])
-    return { kept, same, languages: old.languages, texts: old.texts, tidy: same ? old.tidy : !old.texts && !old.probe }
+    const calm = new Map(same ? [...old.calm].filter(([key]) => key.startsWith(SMALL_TALK_BATCH + '\n')) : [])
+    return { kept, calm, same, languages: old.languages, texts: old.texts, tidy: same ? old.tidy : !old.texts && !old.calmTexts && !old.probe }
   }
-  const { kept, same, languages: known, texts, tidy } = look(planned)
+  const { kept, calm: keptCalm, same, languages: known, texts, tidy } = look(planned)
   // 头一回用这个模型，先考它认不认得中文、英文。考过的记在头一行，模型没换就不再考
   const examine = async (sentences) => {
     const out = []
-    for (let i = 0; i < sentences.length; i += BATCH) out.push(...await compute(sentences.slice(i, i + BATCH)))
+    for (let i = 0; i < sentences.length; i += BATCH) out.push(...await compute(sentences.slice(i, i + BATCH), () => true, 'none'))
     return out.map(({ vector, refused }) => vector ? unit(unpackVector(vector)) : refused ? null : undefined)
   }
   const languages = same ? known : await quiz(examine).catch(() => { throw searchError('SEARCH_EMBED_FAILED') })
@@ -152,14 +158,22 @@ async function fillFileVectors(dir, { embed, embedKind, max = Infinity, skip = n
   const longer = !only && short.length > 0 && await ask([head(planned.get(short[0][0]).text, short[0][1].cut * 2)]).then(() => true, () => false)
   const wanted = [...planned].filter(([key]) => !kept.has(key) && !skip.has(key))
     .concat(longer ? short.map(([key]) => [key, planned.get(key)]) : [])
-  const done = { added: 0, removed: 0, failed: 0, missing: 0, truncated: 0, languages, left: wanted.length + (only && short.length ? 1 : 0) }
+  const calmWanted = planned.size && !skipCalm ? SMALL_TALK_LINES.map((text, index) => [SMALL_TALK_BATCH + '\n' + index, { text, index }])
+    .filter(([key]) => !keptCalm.has(key)) : []
+  const done = { added: 0, removed: 0, failed: 0, missing: 0, truncated: 0, languages,
+    left: wanted.length + calmWanted.length + (only && short.length ? 1 : 0) }
+  // 新指标可直接读；不放进 JSON，避免没传新参数的调用多一个序列化字段。
+  Object.defineProperty(done, 'calm', { value: calmWanted.length, writable: true })
   let fresh = new Map()
+  let freshCalm = new Map()
   // 等向量的时候库可能变了：写之前拿着写锁重新看一遍，这会儿封存了、撤回了的不写。
   const save = () => locked(() => {
     requireFileOnly(dir)
     const now = read()
-    const { kept, same, texts, tidy } = look(now)
+    const { kept, calm: oldCalm, same, texts, calmTexts, tidy } = look(now)
+    const keptCalm = now.size ? oldCalm : new Map()
     const add = []
+    const addCalm = []
     for (const [key, { vector, cut }] of fresh) {
       const old = kept.get(key)
       // 已经有了的不重写。原来只算了开头、这回算得更长的才换
@@ -168,28 +182,42 @@ async function fillFileVectors(dir, { embed, embedKind, max = Infinity, skip = n
       const { id } = now.get(key)
       add.push({ cut, line: JSON.stringify({ v: 1, type: 'text', id, hash: key.slice(id.length + 1), model: embedKind, cut, vector }) })
     }
+    for (const [key, { vector, index }] of freshCalm) {
+      if (!now.size || keptCalm.has(key)) continue
+      addCalm.push({ index, line: JSON.stringify({ v: 1, type: 'calm', model: embedKind, batch: SMALL_TALK_BATCH, index, vector }) })
+    }
     const file = path.join(dir, VECTORS_FILE)
     const lines = [...kept.values(), ...add]
-    if (!tidy || kept.size !== texts || !same) {
-      const first = JSON.stringify({ v: 1, type: 'probe', model: embedKind, languages, vector: probe })
+    const calmLines = [...keptCalm.values(), ...addCalm].sort((a, b) => (a.index ?? 0) - (b.index ?? 0))
+    if (!tidy || kept.size !== texts || keptCalm.size !== calmTexts || !same || (add.length && calmLines.length)) {
+      const first = JSON.stringify({ v: 1, type: 'probe', model: embedKind, languages,
+        ...((prefixes.query || prefixes.text) ? { prefixes } : {}), vector: probe })
       const nl = Buffer.from('\n')
       const chunks = [Buffer.from(first + '\n')]
       for (const { bytes } of kept.values()) chunks.push(bytes, nl)
       for (const { line } of add) chunks.push(Buffer.from(line + '\n'))
+      for (const { bytes, line } of calmLines) chunks.push(bytes || Buffer.from(line), nl)
       requireFileOnly(dir)
       writeFileAtomic(file, Buffer.concat(chunks))
-    } else if (add.length) appendLog(file, add.map(({ line }) => line + '\n').join(''))
+    } else if (add.length || addCalm.length) appendLog(file, [...add, ...addCalm].map(({ line }) => line + '\n').join(''))
     fresh = new Map()
+    freshCalm = new Map()
     done.added += add.length
     done.removed += texts - kept.size
     done.missing = now.size - lines.length
+    done.calm = now.size ? SMALL_TALK_LINES.length - calmLines.length : 0
     done.truncated = lines.filter(({ cut }) => cut).length
   })
 
   const keys = only?.()
   const todo = (keys ? wanted.filter(([key]) => keys.has(key)) : wanted).slice(0, max)
   // 没有要补的，也没有要清的：不拿锁，不碰文件。考试刚考完、别的还等着补的，先把结论存下
-  if (!todo.length && tidy && kept.size === texts && (same || !wanted.length)) return { ...done, missing: planned.size - kept.size, truncated: short.length }
+  if (!todo.length && !calmWanted.length && tidy && kept.size === texts && (same || !wanted.length)) {
+    done.missing = planned.size - kept.size
+    done.calm = 0
+    done.truncated = short.length
+    return done
+  }
   let down = false
   for (let i = 0; i < todo.length && !signal?.aborted; i += BATCH) {
     const batch = todo.slice(i, i + BATCH)
@@ -209,6 +237,20 @@ async function fillFileVectors(dir, { embed, embedKind, max = Infinity, skip = n
     })
     if (fresh.size >= SAVE_EVERY) save()
   }
+  // 先把记忆段落盘：闲话还没算完就叫停，也不丢掉这次已经补好的原文。
+  if (fresh.size) save()
+  // 闲话不占 max，也不改变原文段的 added / missing；有记忆时才需要这道门槛。
+  for (let i = 0; i < calmWanted.length && !down && !signal?.aborted; i += BATCH) {
+    const batch = calmWanted.slice(i, i + BATCH)
+    const results = await compute(batch.map(([, { text }]) => text), () => true, 'query').catch(() => null)
+    down = !results
+    if (down) break
+    batch.forEach(([key, { index }], n) => {
+      const { vector } = results[n]
+      if (vector) freshCalm.set(key, { vector, index })
+      done.left--
+    })
+  }
   save()
   if (down) throw searchError('SEARCH_EMBED_FAILED')
   return done
@@ -223,9 +265,11 @@ async function fillFileVectors(dir, { embed, embedKind, max = Infinity, skip = n
  */
 export async function refreshVectors(dir, options = {}) {
   const { embed, embedKind, max } = options ?? {}
-  if (typeof dir !== 'string' || dir === '' || typeof embed !== 'function' || typeof embedKind !== 'string' || !embedKind.trim() ||
+  const prefixes = checkPrefixes(options?.prefixes)
+  if (typeof dir !== 'string' || dir === '' || typeof embed !== 'function' || typeof embedKind !== 'string' || !embedKind.trim() || !prefixes ||
     (max !== undefined && !(Number.isSafeInteger(max) && max >= 1)) ||
     Reflect.ownKeys(options).some((key) => !OPTION_KEYS.has(key))) throw searchError('SEARCH_ARG_INVALID')
-  const { left, ...done } = await fillVectors(dir, { embed, embedKind, max })
-  return done
+  const result = await fillVectors(dir, { embed, embedKind, max, prefixes })
+  const { left, ...done } = result
+  return Object.defineProperty(done, 'calm', { value: result.calm })
 }

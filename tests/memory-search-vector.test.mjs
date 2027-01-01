@@ -82,18 +82,21 @@ test('缺一段、缺一成、缺两成：整次照字面，除了说出缺几�
   assert.deepEqual((await find(dir, '灯塔 第7天', embed)).vectors, { used: false, reason: 'missing', missing: 1 })
 })
 
-test('名字对不上算没算过，长短对不上是换了模型，字面一处没沾就不看意思：都照字面答', async (t) => {
+test('名字对不上算没算过，长短对不上是换了模型，都照字面答；字面没沾则另核意思门槛', async (t) => {
   const dir = writeStore(tmp(t), { exp: VISIBLE, later: LATER }), embed = fakeEmbed()
   await refresh(dir, embed)
   for (const [query, other, options, vectors] of [
     [COMMON, embed, { embedKind: 'm2' }, { used: false, reason: 'missing', missing: 6 }],
-    [COMMON, fakeEmbed({ dim: 32 }), {}, { used: false, reason: 'model' }],
-    ['鲸歌', embed, {}, { used: false, reason: 'no-hit' }]
+    [COMMON, fakeEmbed({ dim: 32 }), {}, { used: false, reason: 'model' }]
   ]) {
     const result = await find(dir, query, other, options)
     assert.deepEqual(result.vectors, vectors)
     assert.equal(JSON.stringify(plainOf(result)), JSON.stringify(searchMemory(dir, query, all)))
   }
+  const semantic = await find(dir, '鲸歌', embed)
+  assert.deepEqual(semantic.vectors, { used: true, wording: false })
+  if (semantic.items.length) assert.match(semantic.text, /一个词都没对上，是按意思找的/)
+  else assert.equal(semantic.status, 'none')
 })
 
 test('文件里坏一行算缺一段；文件读不出来算都没算过，不挡查询', async (t) => {

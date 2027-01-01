@@ -75,7 +75,7 @@ function eventOrder(hits, docs) {
 }
 
 export async function recallDual(dir, query, options) {
-  const { port, model = readEnv('LOCAL_RECALL_MODEL'), context = '' } = options
+  const { port, model = readEnv('LOCAL_RECALL_MODEL'), context = '', prefixes = { query: '', text: '' } } = options
   const endpoint = { port, model, signal: options.signal }
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('expected local judge port')
   if (typeof query !== 'string' || typeof context !== 'string' || query.length > 500 || context.length > 500) throw Error('expected query and context of up to 500 characters')
@@ -118,7 +118,7 @@ export async function recallDual(dir, query, options) {
   }
   const subject = context ? context + '\n' + query : query
   const lex = ranked(bm25Scores(buildIndex(texts), tokensOf(variantsOf(subject).join(' '))))
-  const response = await embed([subject], options.signal)
+  const response = await embed([corpusMode ? subject : prefixes.query + subject], options.signal)
   if (response.length !== 1) throw Error('missing query embedding')
   const q = normalize(response[0], corpusMode)
   const sims = new Array(docs.length).fill(0)
@@ -128,7 +128,7 @@ export async function recallDual(dir, query, options) {
     const current = corpusMode ? null : snapshot()
     const batch = docs.slice(offset, offset + BATCH).map((p, i) => ({ p, i })).filter(({ p }) => !current || visible(p, current))
     if (!batch.length) continue
-    const vectors = await embed(batch.map(({ p }) => p.searchText), options.signal)
+    const vectors = await embed(batch.map(({ p }) => corpusMode ? p.searchText : prefixes.text + p.searchText), options.signal)
     if (vectors.length !== batch.length) throw Error('incomplete embedding batch')
     for (const [j, vector] of vectors.entries()) {
       const unit = normalize(vector, corpusMode)

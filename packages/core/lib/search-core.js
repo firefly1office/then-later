@@ -6,6 +6,8 @@ import {
 } from './search-tokens.js'
 import { SAID, fitCount, indentFollowing } from './stored-lines.js'
 import { parseTime } from './instant.js'
+import { cuesOf } from './recall-cues.js'
+import { quietLine } from './quiet-line.js'
 
 const ASCII = /^[a-z]+$/
 
@@ -16,6 +18,10 @@ const OPENING = {
 const NONE_FIT = {
   zh: '（找到了相关的记录，但都放不下；可以把 maxChars 调大，或者换个更具体的问法）',
   en: '(Related records were found but none fit; raise maxChars or ask more specifically.)'
+}
+const WORDING_NOTE = {
+  zh: '（下面几件一个词都没对上，是按意思找的，可能不是要问的那件。）',
+  en: '(The following entries share no wording with the query and were found by meaning; they may not be what you asked about.)'
 }
 const NOTES = {
   zh: {
@@ -125,9 +131,11 @@ export function projectRecord(row) {
       add('laterFeeling', feeling, { laterIndex, laterAt })
     }
   })
+  const cues = cuesOf(row).map(text => ({ kind: 'recallCue', text }))
   return {
     hasContent: fields.length > 0,
     fields,
+    cues,
     meta: { id: typeof row?.id === 'string' ? row.id : '', source, episode, when, speaker, turn }
   }
 }
@@ -266,7 +274,7 @@ function addCharScores(groups, query) {
     let most = 0
     for (const record of group.records) {
       const own = new Set()
-      for (const { field } of record.fieldTokens) for (const char of charsOf(field.text)) {
+      for (const { field } of [...record.fieldTokens, ...record.cueTokens]) for (const char of charsOf(field.text)) {
         len++
         if (!chars.has(char)) continue
         tf.set(char, (tf.get(char) || 0) + 1)
@@ -310,51 +318,96 @@ export function passagesOf({ fields, meta }) {
   }))
 }
 
-// 按意思找：每一组取跟问句最像的那一段，跟字面分各占一半，重新排先后。
-// meaning 是 { query, of, known, same }：query 是问句的向量，of(id, 字) 给那段字的向量，没有就给 undefined；向量都已经归一。
-// known 是 false，就是这个模型不认得问句这种话；same 是 false，就是存着的是另一个模型算的。都照字面排。
-// 每一段都有向量才用。差一段，这一次就照字面排，说出差几段；rows 里只有看得见的，所以数的也只有看得见的。
-// 问句的词一处都没对上时照旧是没找到，不拿意思去凑。
-function byMeaning(groups, ranking, { query, of, known = true, same = true }) {
-  if (!ranking.length) return { vectors: { used: false, reason: 'no-hit' } }
+// 按意思找：每一组取跟问句最像的那一条，跟字面分各占一半，重新排先后。
+// 原文缺向量仍让整次退回字面；线索缺向量只当那段不存在。calm 由公开搜索传入，没齐就报 line。
+function byMeaning(groups, ranking, meaning) {
+  const { query, of, known = true, same = true, calm, embedKind, prefixes, language } = meaning
+  const hasQuietLine = calm !== undefined
+  if (!groups.length || (!ranking.length && !hasQuietLine)) return { vectors: { used: false, reason: 'no-hit' } }
+  const wording = ranking.length > 0
+  const candidates = groups.map((_, i) => i)
+  const wanted = new Set(candidates)
   let missing = 0
   let odd = 0
-  const nearest = groups.map(group => {
-    let best = null
-    for (const record of group.records) for (const { field, text } of passagesOf(record.projected)) {
-      const vector = of(record.projected.meta.id, text)
-      if (!vector) missing++
-      else if (!same || vector.length !== query.length) odd++
-      else {
-        let similarity = 0
-        for (let i = 0; i < query.length; i++) similarity += query[i] * vector[i]
-        if (!best || similarity > best.similarity) best = { similarity, record, field }
+  const similarity = vector => {
+    let sum = 0
+    for (let i = 0; i < query.length; i++) sum += query[i] * vector[i]
+    return sum
+  }
+  const nearest = groups.map((group, groupIndex) => {
+    if (!wanted.has(groupIndex)) return null
+    const records = []
+    for (const record of group.records) {
+      let own = null
+      let cue = null
+      for (const { field, text } of passagesOf(record.projected)) {
+        const vector = of(record.projected.meta.id, text)
+        if (!vector) { missing++; continue }
+        if (!same || vector.length !== query.length) { odd++; continue }
+        const value = similarity(vector)
+        if (!own || value > own.similarity) own = { similarity: value, record, field }
       }
+      for (const field of record.projected.cues) {
+        const vector = of(record.projected.meta.id, field.text)
+        if (!vector) continue
+        if (!same || vector.length !== query.length) { odd++; continue }
+        const value = similarity(vector)
+        if (!cue || value > cue.similarity) cue = { similarity: value, record, field }
+      }
+      const best = !own ? cue : !cue || own.similarity >= cue.similarity ? own : cue
+      records.push({ own, cue, best, record })
     }
-    return best
+    return records
   })
   if (odd) return { vectors: { used: false, reason: 'model' } }
   if (!known) return { vectors: { used: false, reason: 'language' } }
   if (missing) return { vectors: { used: false, reason: 'missing', missing } }
+  const valid = nearest.filter(Boolean).flat().filter(one => one.best)
+  const average = valid.length ? valid.reduce((sum, one) => sum + one.best.similarity, 0) / valid.length : 0
+  const best = nearest.map(records => {
+    if (!records) return null
+    let chosen = null
+    for (const one of records) {
+      const value = one.best?.similarity ?? average
+      if (!chosen || value > chosen.similarity) {
+        const original = one.own?.field || passagesOf(one.record.projected)[0]?.field || one.record.projected.fields[0]
+        chosen = { similarity: value, record: one.record, field: original,
+          own: one.own?.similarity ?? -Infinity, cue: one.cue?.similarity ?? -Infinity }
+      }
+    }
+    return chosen
+  })
+  const quiet = hasQuietLine ? quietLine(groups, { query, of, calm, embedKind, prefixes, passagesOf }, language) : null
+  if (hasQuietLine && !quiet) return { vectors: { used: false, reason: 'line' } }
   let sum = 0
   let most = -Infinity
-  for (const { similarity } of nearest) {
-    sum += similarity
-    if (similarity > most) most = similarity
+  for (const i of candidates) {
+    sum += best[i].similarity
+    if (best[i].similarity > most) most = best[i].similarity
   }
   // 两边都先归一：字面分除以最高分；像不像从各组的平均算起，平均是 0、最像的是 1，各组一样像就都算 1
-  const mean = sum / groups.length
-  const top = groups[ranking[0]].score
-  const total = groups.map((group, i) => (most > mean ? (nearest[i].similarity - mean) / (most - mean) : 1) + group.score / top)
-  groups.forEach((group, i) => {
-    Object.defineProperty(group, 'nearest', { value: nearest[i] })
-    // 最像的那一条也算命中，装填第一轮才放它
-    nearest[i].record.matched = true
+  const mean = sum / candidates.length
+  const top = wording ? groups[ranking[0]].score : 0
+  const total = new Map(candidates.map(i => [i, (most > mean ? (best[i].similarity - mean) / (most - mean) : 1) + (top > 0 ? groups[i].score / top : 0)]))
+  const passing = i => {
+    if (!quiet) return true
+    const one = best[i]
+    one.ownPass = one.own > -Infinity && one.own >= quiet.own
+    one.cuePass = one.cue > -Infinity && one.cue >= quiet.cue
+    one.via = one.ownPass ? 'meaning' : one.cuePass ? 'cue' : null
+    return one.ownPass || one.cuePass
+  }
+  const ordered = candidates.filter(i => wording || passing(i)).sort((a, b) => total.get(b) - total.get(a) || groups[b].score - groups[a].score ||
+    groups[a].scoreableIndex - groups[b].scoreableIndex)
+  if (wording) for (const i of candidates) passing(i)
+  candidates.forEach(i => {
+    Object.defineProperty(groups[i], 'nearest', { value: best[i], configurable: true })
+    // 最像的那一条也算命中，装填第一轮才放它；线索字段不进显示。
+    best[i].record.matched = true
   })
   return {
-    vectors: { used: true },
-    ranking: groups.map((_, i) => i).sort((a, b) => total[b] - total[a] || groups[b].score - groups[a].score ||
-      groups[a].scoreableIndex - groups[b].scoreableIndex)
+    vectors: { used: true, ...(wording ? {} : { wording: false }) },
+    ranking: ordered
   }
 }
 
@@ -376,19 +429,20 @@ export function rankAll(rows, query, meaning = null, { queryOnly = false } = {})
     const scoreable = projected.meta.speaker !== 'assistant'
     // assistant 的所有检索字段（含后记）都不分词、不进任何统计量。
     const fieldTokens = scoreable ? projected.fields.map(field => ({ field, ...tokenize(field.text) })) : []
+    const cueTokens = scoreable ? projected.cues.map(field => ({ field, ...tokenize(field.text) })) : []
     const { id, source, episode } = projected.meta
     // 会话键直接读行上的 chatKey（不进 meta）：同一来源、同名 episode、不同会话分成两组
     const chatKey = typeof row?.chatKey === 'string' ? row.chatKey : ''
     const key = JSON.stringify(episode === null ? ['one', id] : ['ep', source, chatKey, episode])
     if (!grouped.has(key)) grouped.set(key, { episode, rowIndexes: [], records: [], firstIndex: rowIndex })
     const group = grouped.get(key)
-    const record = { row, rowIndex, projected, fieldTokens, scoreable, matched: false }
+    const record = { row, rowIndex, projected, fieldTokens, cueTokens, scoreable, matched: false }
     group.rowIndexes.push(rowIndex)
     group.records.push(record)
     records.push(record)
   }
   for (const record of records) {
-    record.matched = record.scoreable && record.fieldTokens.some(field => {
+    record.matched = record.scoreable && [...record.fieldTokens, ...record.cueTokens].some(field => {
       const tokens = legacyQuery ? field.legacyTokens : field.tokens
       return tokens.some(token => keySet.has(token))
     })
@@ -396,7 +450,7 @@ export function rankAll(rows, query, meaning = null, { queryOnly = false } = {})
   // 纯 assistant 组不进 N/df/avgdl，也不进排名。混合组只汇总能打分记录的字段。
   const eligible = [...grouped.values()].filter(value => value.records.some(record => record.scoreable))
   // 词频、组长和整库统计在一次查询内只建一次，不跨会话或可见范围复用。
-  const index = buildGroupIndex(eligible.map(group => group.records.flatMap(record => record.fieldTokens)))
+  const index = buildGroupIndex(eligible.map(group => group.records.flatMap(record => [...record.fieldTokens, ...record.cueTokens])))
   const groups = eligible.map((value, position) => {
     const doc = index.docs[position]
     const { fromWhen, toWhen } = groupTimes(value.records)
@@ -579,6 +633,7 @@ function delivered(rank, candidates, selections, attachments = null) {
       score: group.score,
       cover: rank.coverOf(group),
       ...(group.nearest ? { similarity: Math.round(group.nearest.similarity * 10000) / 10000 } : {}),
+      ...(rank.vectors?.wording === false && group.nearest?.via === 'cue' ? { via: 'cue' } : {}),
       from: group.fromWhen?.raw || null,
       to: group.toWhen?.raw || null,
       episode: group.episode,
@@ -644,6 +699,7 @@ const moreGroupsLine = (count, lang) => lang === 'en'
 function render(rank, candidates, selections, lang, noteVariant, attachments = null) {
   const result = delivered(rank, candidates, selections, attachments)
   const blocks = [OPENING[lang]]
+  if (rank.vectors?.wording === false && result.items.length) blocks.unshift(WORDING_NOTE[lang])
   if (!result.items.length) blocks.push(NONE_FIT[lang])
   else {
     for (const item of result.items) {
@@ -667,7 +723,8 @@ function render(rank, candidates, selections, lang, noteVariant, attachments = n
 // 算出来的总长跟 codePoints(render(...)) 相等；tests/search-budget.test.mjs 用改之前的输出哈希钉住结果。
 // 装填期间选择只经 put / drop 改；组里一条都不剩就从 selections 里删掉。
 function createBudget(rank, candidates, selections, lang, noteVariant) {
-  const fixed = codePoints(OPENING[lang]) + 2 + codePoints(noteOf(rank, lang, noteVariant))
+  const fixed = codePoints(OPENING[lang]) + 2 + codePoints(noteOf(rank, lang, noteVariant)) +
+    (rank.vectors?.wording === false ? codePoints(WORDING_NOTE[lang]) + 2 : 0)
   const noneFit = 2 + codePoints(NONE_FIT[lang])
   // 「名次一样」那句只在交出来的里头真有并列时才写，也只在那时才占字数
   const mayTie = tied(candidates)
@@ -781,9 +838,13 @@ function anchoredField(record, keys, legacyQuery) {
 
 // 只靠意思找来的那一条，里面没有问句的词可以对着截，就从最像的那一段开头截
 function openingOf(group, record) {
-  if (group.nearest?.record !== record) return null
-  const { field } = group.nearest
-  return { field, anchor: { start: 0, end: [...field.text][0].length, key: null } }
+  if (group.nearest?.record === record) {
+    const { field } = group.nearest
+    return { field, anchor: { start: 0, end: [...field.text][0].length, key: null } }
+  }
+  // 只在线索里对上没有原文锚；仍只截正文，绝不把线索字段送进显示。
+  const field = record.cueTokens.length && record.matched ? record.projected.fields[0] : null
+  return field ? { field, anchor: { start: 0, end: [...field.text][0].length, key: null } } : null
 }
 
 function utf16ToCodePoint(text, index) {

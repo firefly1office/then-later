@@ -1,4 +1,5 @@
 import type { CueGate, CueTable } from './cue-table.js'
+import type { SearchVectorsState } from './search-core.js'
 
 /**
  * 这一轮要不要递记忆。宿主实际递出后调用 confirm()，拿得准的才记为「想起」。
@@ -31,11 +32,17 @@ export function surface(memDir: string, options: {
   cueMinCover?: number
   /** block 里库写的字用中文还是英文，默认 zh */
   lang?: 'zh' | 'en'
+  /** 问句向量，与 embedKind 一起给，只许 ranker: 'related'。 */
+  vector?: ArrayLike<number>
+  embedKind?: string
 }): {
   block: string
   id?: string
   also?: string[]
   unsure?: true
+  via?: 'words' | 'cue' | 'meaning'
+  /** 只在传了 vector 时出现；line 表示闲话向量没齐。 */
+  vectors?: SearchVectorsState
   reason: string
   confirm?: () => boolean
   /** 这件是因为碰到她留的哪个词递的（记的时候写了 remindWhen 才会有） */

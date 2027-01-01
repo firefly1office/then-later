@@ -9,8 +9,8 @@ import { isThenable, sourcedVisibleRows } from './memory-layers.js'
 import { laterNoteHasContent, passagesOf, projectRecord, searchRows } from './search-core.js'
 import { DB_FILE, checkFileSources, missingSourceMessage } from './sqlite-store.js'
 import { notesSince, sourceGraph, updatedThrough } from './refs-updated.js'
-import { keyOf, readVectors, sameModel, unit } from './vector-file.js'
-import { languageOf } from './embed-quiz.js'
+import { meaningForQuery, queryVector } from './meaning-query.js'
+export { meaningForQuery, queryVector } from './meaning-query.js'
 import { BASIS_LIMITS, directBasis } from './direct-basis.js'
 import { currentEvidence, currentProblem } from './current-evidence.js'
 import { parseTime } from './instant.js'
@@ -55,12 +55,6 @@ function checkAsOf(value) {
   // 再交给库里的 parseAsOf 试一次：0099-12-31 这类写法文法认、库里不认
   try { parseAsOf(value) } catch { return false }
   return true
-}
-
-// 问句的向量归一了再用；不是一串有限的数、全是 0 的，算参数不对
-function queryVector(value) {
-  const list = value !== null && typeof value === 'object' ? Array.from(value) : []
-  return list.every(Number.isFinite) ? unit(list) : null
 }
 
 // 只用已知字段和固定范围。未知键也可能是正文，列出允许的字段，不照抄键或值。
@@ -218,24 +212,14 @@ export function searchablePassages(dir, view) {
   const rows = visibleRows(dir, view && { asOf: view.asOf, allows: guardAllows(view.allows, new WeakSet()) })
   if (migratedSearch(dir)) throw searchError('SEARCH_BACKEND_UNSUPPORTED')
   const byId = idsOf(rows)
-  return rows.flatMap((row) => passagesOf(projectRecord(projectRow(row, 'zh', byId))).map(({ text }) => ({ id: row.id, text })))
-}
-
-// 交给 searchRows 的 meaning。文件读不出来，当作还没算：照字面排，不挡这次查询
-function meaningOf(dir, query, { vector, embedKind }, probe) {
-  let lines = new Map()
-  let languages = null
-  let stored = null
-  try { ({ lines, languages, probe: stored } = readVectors(dir, embedKind)) } catch { }
-  return {
-    query: vector,
-    same: !probe || !stored || sameModel(stored, probe),
-    known: !languages || languages[languageOf(query)],
-    of: (id, text) => {
-      const found = lines.get(keyOf(id, text))
-      return found && unit(found.vector)
-    }
-  }
+  return rows.flatMap((row) => {
+    const projected = projectRecord(projectRow(row, 'zh', byId))
+    if (projected.meta.speaker === 'assistant') return []
+    return [
+      ...passagesOf(projected).map(({ text }) => ({ id: row.id, text })),
+      ...projected.cues.map(({ text }) => ({ id: row.id, text }))
+    ]
+  })
 }
 
 /** 参数不对就抛 SEARCH_ARG_INVALID。要先等向量才查的（search-by-meaning.js），等之前拿它问一声 */
@@ -253,7 +237,7 @@ export function checkSearchOptions(dir, query, options) {
  * 库里那一头要先用 refreshVectors 算好）。
  * probe 只给 search-by-meaning.js 用，不算公开的：认模型那句话（PROBE）现在算出来的向量，拿来看服务底下换没换模型。
  */
-export function searchMemory(dir, query, options = {}, probe = null) {
+export function searchMemory(dir, query, options = {}, probe = null, prefixes = null) {
   const args = checkSearchOptions(dir, query, options)
   const migrated = migratedSearch(dir)
   const marker = new WeakSet()
@@ -276,7 +260,7 @@ export function searchMemory(dir, query, options = {}, probe = null) {
     const projected = scoped.map((row) => projectRow(row, lang, byId, Boolean(args.basisChars || limitByOrigin)))
     const result = searchRows(isWith ? projected.filter((_, i) => isWith(scoped[i])) : projected, query, {
       limit, maxChars, lang, limitByOrigin,
-      ...(args.vector && !migrated ? { meaning: meaningOf(dir, query, args, probe) } : {}),
+      ...(args.vector && !migrated ? { meaning: meaningForQuery(dir, query, args, probe, prefixes) } : {}),
       ...(lang === 'en' ? { noteVariant: 'N1', packing: 'top1whole' } : { noteVariant: 'A', later: true })
     })
     const basis = args.basisChars && directBasis(result.items, projected, args.basisChars)

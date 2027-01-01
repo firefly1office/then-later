@@ -38,7 +38,7 @@ test('头一问先补上缺的，当场就用上；库没变，下一问只算�
   const dir = writeStore(tmp(t), { exp: SMALL }), embed = fakeEmbed()
   const search = open(dir, embed)
   assert.deepEqual((await search('灯塔', all)).vectors, USED)
-  assert.equal(embed.sent.length, 2 + 1 + 5 + 3 + 1, '问句带着认模型的那句、补之前再问一次那句、五回考题各带一句、三段带一句')
+  assert.equal(embed.sent.length, 2 + 1 + 5 + 3 + 1 + 23, '问句、考题、原文，以及 23 批闲话各带一句认模型的话')
   embed.sent = []
   const second = await search('灯塔的窗', all)
   assert.deepEqual(embed.sent, ['灯塔的窗', PROBE])
@@ -85,7 +85,7 @@ test('一次最多收十段的服务：每一批都收得下，头一问就用�
   const dir = days(tmp(t), 20), base = fakeEmbed(), sizes = []
   const search = open(dir, async (texts) => { sizes.push(texts.length); if (texts.length > 10) throw Object.assign(Error('batch size is invalid'), { status: 400 }); return base(texts) })
   assert.deepEqual((await search('第7天', all)).vectors, USED)
-  assert.deepEqual(sizes, [2, 1, 10, 10, 10, 10, 5, 10, 10, 3], '问句、认模型的那句、五回考题、三批')
+  assert.deepEqual(sizes, [2, 1, 10, 10, 10, 10, 5, 10, 10, 3, ...Array(22).fill(10), 3], '问句、考题、原文三批，另有 23 批闲话')
 })
 
 test('这一问看不见的，有什么要试的也不耽误它：别的会话里截短过的、那天以后才添的后记，都留给后台', { timeout: 20000 }, async (t) => {
@@ -281,7 +281,7 @@ test('服务底下换了模型、长短变了：这一问照字面，下一问�
   embed = other
   assert.deepEqual((await search('灯塔', all)).vectors, { used: false, reason: 'model' })
   assert.deepEqual((await search('灯塔', all)).vectors, USED)
-  assert.equal(other.sent.length, 2 + 2 + 1 + 5 + 3 + 1)
+  assert.equal(other.sent.length, 2 + 2 + 1 + 5 + 3 + 1 + 23)
 })
 
 test('服务底下换了模型，名字、长短都没变：库没变也认得出来，这一问照字面，下一问全部重算；只读的一直照字面', async (t) => {

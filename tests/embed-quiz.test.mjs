@@ -88,7 +88,7 @@ test('先说哪个原因：没对上词的说 no-hit，换过模型的说 model�
   assert.equal((await refresh(dir, embed, { max: 1 })).missing, 3)
   assert.deepEqual((await find(dir, '灯塔', embed)).vectors, LANGUAGE)
   assert.deepEqual((await find(dir, 'the lighthouse', embed)).vectors, { used: false, reason: 'missing', missing: 3 })
-  assert.deepEqual((await find(dir, '钢琴', embed)).vectors, { used: false, reason: 'no-hit' })
+  assert.deepEqual((await find(dir, '钢琴', embed)).vectors, LANGUAGE)
   assert.deepEqual((await find(dir, '灯塔', fakeEmbed({ dim: 32 }))).vectors, { used: false, reason: 'model' })
 })
 
@@ -131,7 +131,8 @@ test('MCP 那一头也一样：头一问先考；中文不认得就照字面答�
   const first = await search('灯塔', all)
   assert.deepEqual(first.vectors, LANGUAGE)
   assert.equal(plain(first), JSON.stringify(searchMemory(dir, '灯塔', all)))
-  assert.deepEqual(order, ['一句', '一句', '考题', '考题', '考题', '考题', '考题', '库里的'], '问句、认模型的那句、考题、库里的')
+  assert.deepEqual(order.slice(0, 7), ['一句', '一句', '考题', '考题', '考题', '考题', '考题'], '先问问句、认模型，再考语言')
+  assert.ok(order.slice(7).every(kind => kind === '库里的' || kind === '一句'), '随后补原文和闲话')
   assert.deepEqual((await search('the lighthouse', all)).vectors, { used: true })
   assert.deepEqual((await search('守夜', all)).vectors, LANGUAGE)
   assert.equal(embed.quizzed, 40)

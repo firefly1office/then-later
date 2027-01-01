@@ -16,7 +16,7 @@ import { DB_FILE } from '../packages/core/lib/sqlite-store.js'
 import { classifyEntry, classifyName, skipInBackup } from '../packages/core/lib/storage-files.js'
 import { PROBE, readVectors, sameModel } from '../packages/core/lib/vector-file.js'
 import { rec, tmp, writeStore } from './_memory-search-helpers.mjs'
-import { fakeEmbed, filesWith, isQuiz, linesOf, vectorLines, vectorsFile } from './_vectors-helpers.mjs'
+import { fakeEmbed, filesWith, isQuiz, isSmallTalk, linesOf, vectorLines, vectorsFile } from './_vectors-helpers.mjs'
 
 const KIND = 'm1'
 const add = (dir, text, more = {}) => exp.addExperience(dir, { text, ...more }).id
@@ -392,7 +392,7 @@ test('坏了的行当作没算过，下次补上：截断的、长短不对的�
     ['截断一行', [probe, a.slice(0, 80), b, c, d].join('\n') + '\n', 1],
     ['长短不对', [probe, swap(a, Buffer.alloc(63, 1).toString('base64')), b, c, d].join('\n') + '\n', 1],
     ['全是 0', [probe, a, swap(b, Buffer.alloc(64).toString('base64')), c, d].join('\n') + '\n', 1],
-    ['最后一行只写了一半', good.slice(0, -40), 1],
+    ['最后一行只写了一半', [probe, a, b, c, d.slice(0, -40)].join('\n') + '\n', 1],
     ['最后只差一个换行', good.slice(0, -1), 0],
     ['同一段写了两行', good + a + '\n', 0],
     ['认模型的那句坏了，就全部重算', [probe.slice(0, 30), a, b, c, d].join('\n') + '\n', 4]
@@ -527,7 +527,7 @@ test('max：先补这么多，还差几段说出来；中止了就停在这一�
 test('段数多的，算一截存一截', async (t) => {
   const dir = tmp(t), embed = fakeEmbed({ dim: 8 }), seen = new Set()
   days(dir, 300)
-  await refresh(dir, async (texts) => { if (texts.length > 1) seen.add(vectorLines(dir).length); return embed(texts) })
+  await refresh(dir, async (texts) => { if (texts.length > 1 && !texts.some(isSmallTalk)) seen.add(vectorLines(dir).length); return embed(texts) })
   assert.deepEqual([...seen], [0, 1 + 261], '每算一批之前，文件里有几行')
   assert.equal(vectorLines(dir).length, 301)
 })
@@ -603,5 +603,5 @@ test('清理失效向量时，其余向量行保留原字节', async (t) => {
   fs.writeFileSync(file, Buffer.concat([Buffer.from(JSON.stringify(probe) + '\n' + JSON.stringify(first) + '\n'), kept]))
   seal(dir, a)
   assert.equal((await refresh(dir, embed)).removed, 1)
-  assert.ok(fs.readFileSync(file).subarray(-kept.length).equals(kept))
+  assert.ok(fs.readFileSync(file).includes(kept))
 })

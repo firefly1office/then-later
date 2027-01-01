@@ -47,6 +47,7 @@ import { refsUpdatedOf } from '../lib/refs-updated.js'
 import { readByIdDetails } from '../lib/read-by-id.js'
 import { BLANK_DATA, parseCliArgs, CLI_FLAGS, positionalArgs } from '../lib/entry-input.js'
 import { memoryState, envDataDir, envName, importDataRoot, otherHomeWithMemories, readEnv, resolveLang } from '../lib/env.js'
+import { readEmbedPrefixes } from '../lib/embed-prefixes.js'
 
 // Windows 的 mode 只有只读位。先把原件的访问权限复制到空文件，核对后才写正文。
 function copyBookAcl(source, dest) {
@@ -426,11 +427,11 @@ function doDoctor() {
 function usage() {
   return [
     `memory-layers [--layer all|${layers.join('|')}] [--limit 8] [--as-of YYYY-MM-DD]`,
-    `recall-dual --port PORT [--model NAME] --query "..." [--embed-port PORT --embed-model NAME] [--layer all|${layers.join('|')}] [--context "..."] [--as-of YYYY-MM-DD]`,
+    `recall-dual --port PORT [--model NAME] --query "..." [--embed-port PORT --embed-model NAME --embed-query-prefix "query: " --embed-text-prefix "passage: "] [--layer all|${layers.join('|')}] [--context "..."] [--as-of YYYY-MM-DD]`,
     'recall-local --port PORT [--model NAME] --query "..." [--review grounded|contrast|premise|event] [--context "..."] [--limit 3] [--as-of YYYY-MM-DD]' + say('   实验功能：用本机模型找相关原文', '   experiment: use a local model to find related source material'),
     say('detail --query "那条围巾是什么颜色？" [--as-of YYYY-MM-DD] [--context "上一轮话题"]   ', 'detail --query "What color was the scarf?" [--as-of YYYY-MM-DD] [--context "previous topic"]   ') + say('核对细节。结果追问可带上轮话题，related 仅表示找到相关经历', 'check a detail, or locate an earlier topic for an outcome question'),
     say('全局：--data <数据根目录>（下面有 plugin-data/；不给就看 THEN_LATER_DATA_DIR 或旧名 WHALE_DATA_DIR，指向不同目录时报错，都没设用 ./data）；--lang zh|en 选中文或英文；--help 打印这一页', 'Global: --data <data-root>   data root that contains plugin-data/; uses THEN_LATER_DATA_DIR or WHALE_DATA_DIR (conflicts fail), or ./data if neither is set; --lang zh|en; --help prints this page'),
-    say('write --text "..." [--scene .. --feeling a,b --thought .. --unfinished .. --remind-on YYYY-MM-DD --remind-when a,b --quote .. --source .. --weight important|normal|minor --kind 读书 --refs id1,id2]   ', 'write --text "..." [--scene .. --feeling a,b --thought .. --unfinished .. --remind-on YYYY-MM-DD --remind-when a,b --quote .. --source .. --weight important|normal|minor --kind reading --refs id1,id2]   ') + say('--refs：这条是从哪几件事想到的，必须是已写下的经历', '--refs: which experiences this one grew out of; they must already be written'),
+    say('write --text "..." [--scene .. --feeling a,b --thought .. --unfinished .. --remind-on YYYY-MM-DD --remind-when a,b --recall-cues "一句|另一句" --quote .. --source .. --weight important|normal|minor --kind 读书 --refs id1,id2]   ', 'write --text "..." [--scene .. --feeling a,b --thought .. --unfinished .. --remind-on YYYY-MM-DD --remind-when a,b --recall-cues "one cue|another" --quote .. --source .. --weight important|normal|minor --kind reading --refs id1,id2]   ') + say('--recall-cues 用 | 分句，只用于以后找这件事，不会显示；--refs：这条是从哪几件事想到的，必须是已写下的经历', '--recall-cues separates cues with | and is only used to find the entry, never displayed; --refs: which experiences this one grew out of; they must already be written'),
     say('recall [--query "..."] [--limit 3] [--mark true] [--explain true] [--mode strict|loose] [--ranker literal|hybrid|verified|related] [--context "上一轮的话题"] [--as-of 2026-11-15] [--sealed true]   ', 'recall [--query "..."] [--limit 3] [--mark true] [--explain true] [--mode strict|loose] [--ranker literal|hybrid|verified|related] [--context "previous topic"] [--as-of 2026-11-15] [--sealed true]   ') + say('默认 literal，空问题列最近几条。可只给 --context，带它默认用 hybrid。related 按主动搜索的顺序找，头一件不够像就不给。verified 为实验选项。--sealed true 不能和 --explain true 或 --ranker verified 一起用。', 'Literal is the default and lists recent entries for an empty query. With --context, the default is hybrid and --query is optional. Related uses search ranking and returns nothing for a weak first match. Verified is experimental. With --sealed true, omit --explain true and --ranker verified.'),
     'read [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--limit 8] [--id ...] [--as-of 2026-11-15] [--sealed true]   ' + say('用 --as-of 翻回那天。用 --id 看一条全文，laterDetails 逐笔列出后记、理由和感受。封存的默认不列', 'Use --as-of to look back and --id for one full entry. laterDetails lists each later thought, reason and feeling. Sealed entries are hidden by default.'),
     'changed [--days 30] [--limit 5]   ' + say('最近改过主意的几件事：当时和后来放在一起', 'what she changed her mind about lately: then and now side by side'),
@@ -493,6 +494,7 @@ else try {
       unfinished: arg('unfinished', '') || '',
       remindOn: arg('remind-on'),
       remindWhen: arg('remind-when'),
+      recallCues: arg('recall-cues')?.split('|'),
       quote: arg('quote') ? { text: arg('quote'), source: arg('source', '') || '' } : null,
       weight: weightArg(),
       kind: arg('kind', '其它') || '其它',
@@ -519,6 +521,7 @@ else try {
     out(await recallDual(MEM_DIR, arg('query', ''), {
       model: arg('model', readEnv('LOCAL_RECALL_MODEL')),
       port: Number(arg('port', readEnv('LOCAL_RECALL_PORT'))), embed,
+      prefixes: { query: arg('embed-query-prefix', readEmbedPrefixes().query), text: arg('embed-text-prefix', readEmbedPrefixes().text) },
       layer: arg('layer', 'all'), context: arg('context', ''), asOf: arg('as-of')
     }))
   } else if (cmd === 'recall-local') {

@@ -58,9 +58,12 @@ export function readVectors(dir, model) {
   let raw = Buffer.alloc(0)
   try { raw = fs.readFileSync(path.join(dir, VECTORS_FILE)) } catch (error) { if (error?.code !== 'ENOENT') throw error }
   const lines = new Map()
+  const calm = new Map()
   let probe = null
   let languages = null
+  let prefixes = null
   let texts = 0
+  let calmTexts = 0
   let strange = raw.length > 0 && raw.at(-1) !== 10
   const split = lineSplitter((line, offset, length) => {
     if (!line) return
@@ -68,10 +71,12 @@ export function readVectors(dir, model) {
     try { row = JSON.parse(line) } catch { }
     const valid = isVectorLine(row)
     const isProbe = valid && row.type === 'probe'
-    if (!isProbe) texts++
+    if (!isProbe && !(valid && row.type === 'calm')) texts++
+    if (valid && row.type === 'calm') calmTexts++
     if (!valid || row.model !== model) strange = true
-    else if (isProbe) [probe, languages] = [unpackVector(row.vector), row.languages]
-    else lines.set(row.id + '\n' + row.hash, { bytes: raw.subarray(offset, offset + length), vector: unpackVector(row.vector), cut: row.cut })
+    else if (isProbe) [probe, languages, prefixes] = [unpackVector(row.vector), row.languages, row.prefixes || null]
+    else if (row.type === 'text') lines.set(row.id + '\n' + row.hash, { bytes: raw.subarray(offset, offset + length), vector: unpackVector(row.vector), cut: row.cut })
+    else calm.set(row.batch + '\n' + row.index, { bytes: raw.subarray(offset, offset + length), vector: unpackVector(row.vector), batch: row.batch, index: row.index })
   })
   split.push(raw, 0)
   split.end()
@@ -79,5 +84,8 @@ export function readVectors(dir, model) {
   for (const [key, { vector }] of lines) {
     if (vector.length !== probe?.length || !vector.some(Boolean)) lines.delete(key)
   }
-  return { probe, languages, lines, texts, tidy: !strange && lines.size === texts }
+  for (const [key, { vector }] of calm) {
+    if (vector.length !== probe?.length || !vector.some(Boolean)) calm.delete(key)
+  }
+  return { probe, languages, prefixes, lines, calm, texts, calmTexts, tidy: !strange && lines.size === texts && calm.size === calmTexts }
 }

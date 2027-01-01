@@ -9,9 +9,16 @@ export interface SearchField {
   laterAt?: string | null
 }
 
+export interface SearchCue {
+  kind: 'recallCue'
+  text: string
+}
+
 export interface ProjectedRecord {
   hasContent: boolean
   fields: SearchField[]
+  /** 只用于检索，绝不进入 fields、摘录或显示。 */
+  cues: SearchCue[]
   meta: {
     id: string
     source: string
@@ -91,6 +98,8 @@ export interface SearchItem {
   cover: number | null
   /** 这组里最像问句的那一段，跟问句的余弦，四位小数。用上向量时才有。换个模型、换批记忆，高低都会变，别拿固定的数当门槛。 */
   similarity?: number
+  /** 无字面命中时，只有靠线索过门槛的组才有。 */
+  via?: 'cue'
   from: string | null
   to: string | null
   episode: string | null
@@ -106,9 +115,9 @@ export interface SearchItem {
  * language：这个模型不认得问句这种话（中文，或者英文）；no-hit：问句的词一处都没对上，照旧是没找到。
  */
 export type SearchVectorsState =
-  | { used: true }
+  | { used: true; wording?: false }
   | { used: false; reason: 'missing'; missing: number }
-  | { used: false; reason: 'model' | 'language' | 'no-hit' | 'sqlite' }
+  | { used: false; reason: 'model' | 'language' | 'no-hit' | 'sqlite' | 'line' }
 
 export interface SearchRowsResult {
   status: 'none' | 'ok' | 'partial'

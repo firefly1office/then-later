@@ -80,6 +80,8 @@ export function searchError(code: SearchErrorCode): Error & { code: SearchErrorC
 
 /** 要算向量的字：现在没封存、没撤回、出处也看得见的每一条，一段一个。哪个会话的都在里面。 */
 export function searchablePassages(dir: string): Array<{ id: string; text: string }>
+export function queryVector(value: unknown): Float32Array | null
+export function meaningForQuery(dir: string, query: string, args: { vector: ArrayLike<number>; embedKind: string }): import('./search-core.js').SearchMeaning
 
 /** 实验层：随时可能改名、改参数。出错时抛带 code（SearchErrorCode）的 Error。 */
 export function searchMemory(dir: string, query: string, options: SearchMemoryOptions): SearchRowsResult & {
