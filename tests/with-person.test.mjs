@@ -17,7 +17,11 @@ import { safeRemove, tmpDir } from './_safety.mjs'
 function store(t) {
   const dir = tmpDir()
   t.after(() => safeRemove(dir))
-  const put = (text, personId, at, more = {}) => addExperience(dir, { text, state: { ...(personId === undefined ? {} : { personId }), ...(at ? { at } : {}) }, ...more }).id
+  const put = (text, personId, at, more = {}) => {
+    const { id } = addExperience(dir, { text, state: { ...(personId === undefined ? {} : { personId }), ...(at ? { at } : {}) }, ...more })
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2)   // 快的机器上几件会落在同一毫秒，分不出哪件在后
+    return id
+  }
   return { dir, put }
 }
 const textsOf = (rows) => rows.map((row) => row.then.text)
