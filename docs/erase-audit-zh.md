@@ -51,6 +51,7 @@ eraseExperience(dir, {
 | `reason` 或 `actor` 缺失或全是空白，或 `reason` 超过 500 个 UTF-16 代码单元（去空白前计） | `INVALID_INPUT` |
 | 给的是经历文件里某条记录的旧 id，不是任何记录的当前 id | `ERASE_NEEDS_CURRENT_ID` |
 | 编号属于想象抽屉，包括已经放下的条目 | `ERASE_IMAGINED_ENTRY` |
+| 编号属于没说出口的抽屉，说出口了的、丢掉的也算 | `ERASE_UNSAID_ENTRY` |
 | 这条经历有弱旧 id：除死旧 id 外，旧 id 出现在多行（含重复行）或墓碑键里 | `ERASE_SHARED_ALIAS` |
 | 经历文件有坏行（解析不了，或不合格） | `ERASE_RECORDS_CORRUPT` |
 | 墓碑文件有坏行 | `ERASE_TOMBSTONES_CORRUPT` |

@@ -75,7 +75,7 @@ test('两段式：内容一个字不少，只在续行前面多两格；没有�
   const plain = renderTwoPart(entryOf({ text: '灯塔熄了', thought: '海还在' }), { now: null })
   assert.equal(plain.split('\n').some((l) => /^\s+\S/.test(l)), false, '没有换行的条目里不出现缩进行')
   // 末句后来有意改过（「那天留下的全部」一天记两件时不对），换回老句子再比，别的一个字节都不能变
-  const old = plain.replace('以上是这条写下的全部；没写下的', '以上是那天留下的全部；没留下的')
+  const old = plain.replace('以上是这条写下的全部；没写下的，这里没有', '以上是那天留下的全部；没留下的，我不记得')
   assert.notEqual(old, plain)
   assert.equal(createHash('sha256').update(old.replace(/^(- 时间：2026-12-20).*$/m, '$1')).digest('hex'), PLAIN_SHA256, '和改之前的输出逐字节相同')
 })

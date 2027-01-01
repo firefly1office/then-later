@@ -4,21 +4,26 @@
 import { dot } from './vector-file.js'
 
 const KEEP = 20000
-const near = new Map()
+let near = new Map()
 
-/** passages 是 [{ key, vector }]，calm 是 100 句闲话的向量，都已归一。identity 认得出是哪个模型、哪一批闲话。一段都没有就永远过不了。 */
-export function quietLine(passages, calm, { identity, small }) {
-  if (!passages.length) return Infinity
-  const top = new Float32Array(calm.length).fill(-Infinity)
-  for (const { key, vector } of passages) {
-    const name = identity + '\n' + key
-    let values = near.get(name)
-    if (!values) {
-      if (near.size >= KEEP) near.clear()
-      values = Float32Array.from(calm, (line) => dot(line, vector))
-      near.set(name, values)
+/**
+ * lists 是几列 [{ key, vector }]，一列定一条线（原文一条、线索一条）；calm 是 100 句闲话的向量，都已归一。
+ * identity 认得出是哪个模型、哪一批闲话。一段都没有的那列，线是 Infinity，永远过不了。
+ */
+export function quietLines(lists, calm, { identity, small }) {
+  const nameOf = key => identity + '\n' + key
+  const lines = lists.map(passages => {
+    if (!passages.length) return Infinity
+    const top = new Float32Array(calm.length).fill(-Infinity)
+    for (const { key, vector } of passages) {
+      const name = nameOf(key)
+      let values = near.get(name)
+      if (!values) near.set(name, values = Float32Array.from(calm, (line) => dot(line, vector)))
+      for (let i = 0; i < top.length; i++) if (values[i] > top[i]) top[i] = values[i]
     }
-    for (let i = 0; i < top.length; i++) if (values[i] > top[i]) top[i] = values[i]
-  }
-  return top.sort().at(small ? -1 : -2)
+    return top.sort().at(small ? -1 : -2)
+  })
+  // 攒多了只留这一问用到的。库再大，库没变时下一问都不用重算
+  if (near.size > KEEP) near = new Map(lists.flat().map(({ key }) => [nameOf(key), near.get(nameOf(key))]))
+  return lines
 }

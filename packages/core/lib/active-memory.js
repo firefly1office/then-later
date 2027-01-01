@@ -21,7 +21,7 @@ const LABELS = {
 
 // One controller per authenticated conversation. The host supplies the scope
 // and invokes this hook on incoming turns or wake events, before building context.
-export function createActiveMemory(dir, { chatKey, allows, port, embed, now = Date.now, lang = 'zh' }) {
+export function createActiveMemory(dir, { chatKey, allows, port, embed, prefixes, now = Date.now, lang = 'zh' }) {
   if (typeof allows !== 'function') throw Error('a host visibility predicate is required')
   const seen = new Map()
   const dueShown = new Map()
@@ -35,7 +35,7 @@ export function createActiveMemory(dir, { chatKey, allows, port, embed, now = Da
     if (turn <= latestTurn) return quiet('already-processed')
     // 直接交给数组 map 的，第二个参数是下标，不是取消信号
     if (typeof signal?.throwIfAborted !== 'function') signal = undefined
-    const options = { allows, port, embed, context, signal, deep: false }
+    const options = { allows, port, embed, prefixes, context, signal, deep: false }
     // 重试期间只读 seen / lastWakeId，不推进轮次。核验通过后才统一提交一次。
     const planned = await withConsistentReadAsync(dir, async () => {
       const time = now()

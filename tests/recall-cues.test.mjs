@@ -1,3 +1,5 @@
+// 夹具里的卡片按东八区写着时刻；别的机器（CI 是 UTC）上也得比得上
+process.env.TZ = 'Asia/Shanghai'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -23,15 +25,15 @@ test('写入核线索：去空白、去重、按码点数；不用和 unfinished
     const other = addExperience(dir, { text: '普通一件', recallCues: value })
     assert.equal('recallCues' in other.then.state, false)
   }
-  for (const value of ['不是数组', [null], [''], ['一'], ['x'.repeat(61)], ['有\n换行'], ['有\u0000控制'], Array(6).fill(0).map((_, i) => '第' + i + '句')]) {
+  for (const value of ['不是数组', [null], [''], ['一'], ['x'.repeat(121)], ['有\n换行'], ['有\u0000控制'], Array(6).fill(0).map((_, i) => '第' + i + '句')]) {
     assert.throws(() => addExperience(dir, { text: '不写进去', recallCues: value }), /recallCues/)
   }
-  const emoji = '😀'.repeat(60)
+  const emoji = '😀'.repeat(120)
   assert.equal(addExperience(dir, { text: '码点上限', recallCues: [emoji] }).then.state.recallCues[0], emoji)
 })
 
 test('宿主塞坏形状时不抛，只认安全的前五条', () => {
-  const row = { then: { state: { recallCues: [null, 3, '  可以用的  ', '', 'x'.repeat(61), '可以用的', '第二句', '第三句', '第四句', '第五句', '第六句'] } } }
+  const row = { then: { state: { recallCues: [null, 3, '  可以用的  ', '', 'x'.repeat(121), '可以用的', '第二句', '第三句', '第四句', '第五句', '第六句'] } } }
   assert.deepEqual(cuesOf(row), ['可以用的', '第二句', '第三句', '第四句', '第五句'])
   for (const row of [null, {}, { then: null }, { then: { state: { recallCues: '一句话' } } }]) assert.deepEqual(cuesOf(row), [])
 })
@@ -46,7 +48,8 @@ test('投影分开放；只有线索能对上，展示、回执和搜索正文�
   const query = 'injection throat today'
   const [hit] = recall(dir, query, { ranker: 'related' })
   assert.equal(hit.id, row.id)
-  assert.equal(hit.via, 'cue')
+  assert.equal(hit.foundBy, 'cue')
+  assert.equal('via' in hit, false, 'via 留给图扩展补进来的那几条')
   assert.deepEqual(hit.matchedIn, ['cue'])
   const answer = surface(dir, { chatKey: 'local:owner', text: query, ranker: 'related' })
   assert.equal(answer.id, row.id)

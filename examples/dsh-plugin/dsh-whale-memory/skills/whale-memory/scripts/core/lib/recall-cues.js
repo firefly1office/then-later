@@ -1,7 +1,7 @@
 // 回忆线索只是将来可能听见的话，不是经历原文；展示路径一律不取它。
 import { inputError } from './write-receipt.js'
 
-export const RECALL_CUE_LIMITS = Object.freeze({ count: 5, minChars: 2, maxChars: 60 })
+export const RECALL_CUE_LIMITS = Object.freeze({ count: 5, minChars: 2, maxChars: 120 })
 
 function usable(value) {
   if (typeof value !== 'string' || !value.isWellFormed()) return null
@@ -18,7 +18,7 @@ export function recallCuesState(value) {
   const cues = []
   for (const given of value) {
     const cue = usable(given)
-    if (cue === null) throw inputError('recallCues items must be strings of 2 to 60 characters after trimming, without newlines or control characters.（recallCues 每句要是字符串，去掉首尾空白后 2 到 60 个字，不能有换行和控制字符。）')
+    if (cue === null) throw inputError('recallCues items must be strings of 2 to 120 characters after trimming, without newlines or control characters.（recallCues 每句要是字符串，去掉首尾空白后 2 到 120 个字，不能有换行和控制字符。）')
     if (!cues.includes(cue)) cues.push(cue)
   }
   if (cues.length > RECALL_CUE_LIMITS.count) throw inputError('recallCues takes up to 5 distinct items.（recallCues 最多写 5 句不同的线索。）')

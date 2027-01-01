@@ -52,7 +52,6 @@ export { searchMemory } from './lib/memory-search.js'
 export { revisionEvidence } from './lib/revision-evidence.js'
 export type { RevisionScope, RevisionRecord, RevisionRequest, RevisionResult } from './lib/revision-evidence.js'
 export { refreshVectors } from './lib/refresh-vectors.js'
-export * as recallCues from './lib/recall-cues.js'
 
 export type { ReadDetailResult, ReadDetailEvidence } from './lib/detail-recall.js'
 export type { ReadRecallTrace, ReadRecallExplanation } from './lib/recall-explain.js'

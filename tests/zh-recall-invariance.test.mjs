@@ -114,7 +114,7 @@ const LATEST_END = '以上是这条写下的全部；没写下的，这里没有
 const LATEST_END_MORE = '没列出的那几次还留着；没写下的，这里没有。'
 const NEW_END = '以上是这条写下的全部；没写下的，我不记得。', OLD_END = '以上是那天留下的全部；没留下的，我不记得。'
 const NEW_END_MORE = '没列出的那几次还留着；没写下的，我不记得。'
-const LATEST_CUE = '（下面这件只对上了一点线索，不一定是对方说的那件；拿不准就先问一句。）'
+const LATEST_CUE = '（下面这件是按几个词对上的，不一定是对方说的那件；拿不准就先问一句。）'
 const PREVIOUS_CUE = '（这件事我好像有点印象，但不一定对得上；你要是想听，我再往下想。）'
 const canonText = (v) => v.replace(/\n- 依据后来有更新：[^\n]*/g, '')
 function canon(x) {

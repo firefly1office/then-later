@@ -1649,62 +1649,68 @@ function evidence(units, fieldTokens) {
 function relatedRank(rows, query, fallback, meaning = null) {
   const units = contentUnits(query).filter(x => !x.word || !skipEnglishRankingToken(x.u))
   const rank = rankAll(rows, query, meaning, { queryOnly: true })
-  const { groups, ranking, records } = rank
+  const { groups, ranking, records, literal = ranking } = rank
   const hasCues = records.some(record => record.cueTokens.length)
   const scores = groups.map(group => group.score).sort((a, b) => b - a)
   const top = scores[0]
   const next = scores[1] || 0
+  // 一条记录照字面够不够。够的带 sure；不够、只沾到一个词的也给，留给「拿不准也递」。一个词都没沾给 null
+  const weigh = (group, record) => {
+    const proofs = [
+      { ...evidence(units, record.fieldTokens), tokens: record.fieldTokens, by: 'words' },
+      ...record.cueTokens.map(tokens => ({ ...evidence(units, [tokens]), tokens: [tokens], by: 'cue' }))
+    ]
+    const strong = proofs.find(({ anchors, count, cover }) => {
+      // 小库里共有词分值低。落后太远的，得同时够三个词、接住半句才留。
+      if (group.score < top / 2 && (cover < 0.5 || count < 3)) return false
+      return !(anchors.size < 2 || count < 2 || (count < 3 && cover < 0.5 && group.score < 2 * next))
+    })
+    const proof = strong || proofs.find(({ anchors }) => anchors.size)
+    if (!proof) return null
+    const { anchors, tokens, by } = proof
+    const { row } = record
+    const fields = tokens.filter(f => f.tokens.some(t => anchors.has(t)))
+    const matchedIn = by === 'cue' ? ['cue'] : [...new Set(fields.map(({ field: f }) => f.laterIndex != null ? 'later' : f.kind.startsWith('quote') ? 'quote' : 'then'))]
+    const matchedLater = by === 'cue' ? [] : row.later.filter((_, index) => fields.some(f => f.field.laterIndex === index))
+    return { hit: { ...row, matchedIn, matchedLater, ...(hasCues ? { foundBy: by } : {}) }, anchors, sure: Boolean(strong) }
+  }
   const output = (function* () {
     if (!units.length) return
-    let start = 0
+    let order = literal
+    let first = null // 按意思递出去的那一条
     if (rank.vectors?.used) {
-      const group = groups[ranking[0]]
+      // 过了线的里头，字面、意思合起来最靠前的那件。没过线的只沾到一个词、碰巧排在它前头，不挡它
+      const group = groups[ranking.find(i => groups[i].nearest.via) ?? ranking[0]]
       const { record, via, own } = group.nearest
-      const later = via === 'meaning' ? own.field.laterIndex : undefined
-      const hit = { ...record.row, matchedIn: [via === 'cue' ? 'cue' : later === undefined ? 'then' : 'later'],
-        matchedLater: later === undefined ? [] : [record.row.later[later]], ...(via ? { via } : {}) }
-      // 配对仍只看头名的字面锚；意思命中不能替后来的记录放宽证据。
-      const { anchors } = evidence(units, record.fieldTokens)
-      if (!via) {
-        // 不够像就不给，也不退回字面那道关。「拿不准也递」的照旧要沾一个词
-        if (fallback && (anchors.size || record.cueTokens.some(cue => evidence(units, [cue]).anchors.size))) fallback.hit = hit
-        return
+      if (via) {
+        first = record
+        order = ranking
+        const later = via === 'meaning' ? own.field.laterIndex : undefined
+        const hit = { ...record.row, matchedIn: [via === 'cue' ? 'cue' : later === undefined ? 'then' : 'later'],
+          matchedLater: later === undefined ? [] : [record.row.later[later]], foundBy: via }
+        // 配对仍只看头名的字面锚；意思命中不能替后来的记录放宽证据。
+        yield { hit, anchors: evidence(units, record.fieldTokens).anchors, score: group.score }
+      } else {
+        // 不够像就不给，也不退回字面那道关。「拿不准也递」的照旧要沾一个词，头名这组里谁沾了就是谁
+        if (fallback) fallback.hit = group.records.filter(one => one.matched).map(one => weigh(group, one)?.hit).find(Boolean)
+        // 字面最高的那组一段向量都没有（刚写下的、旧格式的、依据封存了的），说不上像不像，照字面那道关
+        if (!literal.length || groups[literal[0]].nearest.similarity > -Infinity) return
       }
-      yield { hit, anchors, score: group.score }
-      start = 1
     }
-    for (const i of ranking.slice(start)) {
+    for (const i of order) {
       const group = groups[i]
-      let accepted = false
+      let accepted = Boolean(first)
       for (const record of group.records) {
-        if (!record.matched) continue
-        const proofs = [
-          { ...evidence(units, record.fieldTokens), tokens: record.fieldTokens, via: 'words' },
-          ...record.cueTokens.map(tokens => ({ ...evidence(units, [tokens]), tokens: [tokens], via: 'cue' }))
-        ]
-        let weak = null
-        let chosen = null
-        for (const proof of proofs) {
-          const { anchors, count, cover } = proof
-          // 小库里共有词分值低。落后太远的，得同时够三个词、接住半句才留。
-          if (group.score < top / 2 && (cover < 0.5 || count < 3)) continue
-          const rejected = anchors.size < 2 || count < 2 || (count < 3 && cover < 0.5 && group.score < 2 * next)
-          if (!rejected) { chosen = proof; break }
-          if (!weak && fallback && i === ranking[0] && anchors.size && !fallback.hit) weak = proof
-        }
-        if (!chosen && !weak) continue
-        const { anchors, tokens, via } = chosen || weak
-        const { row } = record
-        const fields = tokens.filter(f => f.tokens.some(t => anchors.has(t)))
-        const matchedIn = via === 'cue' ? ['cue'] : [...new Set(fields.map(({ field: f }) => f.laterIndex != null ? 'later' : f.kind.startsWith('quote') ? 'quote' : 'then'))]
-        const matchedLater = via === 'cue' ? [] : row.later.filter((_, index) => fields.some(f => f.field.laterIndex === index))
-        const hit = { ...row, matchedIn, matchedLater, ...(hasCues ? { via } : {}) }
+        if (!record.matched || record === first) continue
+        const found = weigh(group, record)
+        if (!found) continue
+        if (found.sure) {
+          accepted = true
+          yield { hit: found.hit, anchors: found.anchors, score: group.score }
         // 同组里可能还有过关的记录，先留一件，不混进召回结果。
-        if (!chosen) { fallback.hit = hit; continue }
-        accepted = true
-        yield { hit, anchors, score: group.score }
+        } else if (fallback && !first && i === order[0] && !fallback.hit) fallback.hit = found.hit
       }
-      if (!accepted && i === ranking[0]) return
+      if (!accepted && i === order[0]) return
     }
   })()
   output.vectors = rank.vectors

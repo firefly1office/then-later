@@ -22,6 +22,14 @@ export const internals = { FILE: log.FILE, valid }
 // 坏行数（给 doctor 用）；只给数字，不给内容
 export const badLines = (dir) => log.readAll(dir).bad
 
+// 只答这个编号在不在抽屉里，说出口的、丢掉的都算；不给内容。没找到又有坏行，说不准，就抛错
+export function hasUnsaidId(dir, id) {
+  const { rows, bad } = log.readAll(dir)
+  if (rows.some((row) => row.id === String(id ?? ''))) return true
+  if (bad) throw Object.assign(new Error('Some drawer entries cannot be read.（抽屉里有读不出来的行。）'), { code: 'EVENTS_UNREADABLE' })
+  return false
+}
+
 function gate(chatKey) {
   if (!isPrivateKey(chatKey)) throw inputError('This drawer only opens in a one-to-one private chat; group chats and unrecognized sessions are refused.（这个抽屉只在一对一的私聊里打开；群聊和认不出的会话一律不给。）')
 }

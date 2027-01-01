@@ -60,12 +60,39 @@ test('设了两个变量：结果多一个 vectors 说用上了，说明跟着�
   assert.deepEqual([result.ok, result.status, result.vectors], [true, 'ok', { used: true }])
   assert.match(result.text, /按字面和意思找到/)
   assert.deepEqual(model.asked.slice(0, 8).map((one) => one.count), [2, 1, 10, 10, 10, 10, 5, 4], '问句带着认模型的那句、补之前再问一次那句、考题和三段也都带着它')
+  for (const end = Date.now() + 10000; vectorLines(memOf(data), { calm: true }).length < 204;) {
+    assert.ok(Date.now() < end, '闲话在后台补')
+    await new Promise(resolve => setTimeout(resolve, 5))
+  }
   assert.ok(model.asked.length > 8 && model.asked.slice(8).every(one => one.count <= 10), '闲话也分批补算')
   assert.ok(model.asked.every((one) => one.url === '/v1/embeddings' && one.model === 'bge-m3'))
   assert.equal(vectorLines(memOf(data)).length, 4)
   assert.match((await searchOf(cfgFor(data, { lang: 'en' })).run({ query: '灯塔' })).text, /found by wording and meaning/)
   await assert.rejects(searchOf(cfgFor(data)).run({ query: '' }), { code: 'SEARCH_ARG_INVALID' })
   assert.throws(() => searchOf(cfgFor(data)).run({ query: '灯塔', nope: 1 }), { code: 'SEARCH_ARG_INVALID' })
+})
+
+test('e5 的两个前缀：memory_search、memory_recall_dual、memory_attention 送出去的问句和原文都接上', async (t) => {
+  // 本机召回那个口空着：只看送去算向量的字，核对那一步连不上没关系
+  const idle = http.createServer().listen(0, '127.0.0.1')
+  await new Promise(resolve => idle.once('listening', resolve))
+  const { port } = idle.address()
+  await new Promise(resolve => idle.close(resolve))
+  const PREFIXES = { THEN_LATER_EMBED_QUERY_PREFIX: 'query: ', THEN_LATER_EMBED_TEXT_PREFIX: 'passage: ', THEN_LATER_LOCAL_RECALL_PORT: String(port) }
+  const data = store(t, ROWS), model = await service(t)
+  env(t, model.port, 'e5')
+  Object.assign(process.env, PREFIXES)
+  t.after(() => Object.keys(PREFIXES).forEach(name => { delete process.env[name] }))
+  const tools = buildTools(cfgFor(data, { owner: true }))
+  const calls = { memory_search: { query: '灯塔' }, memory_recall_dual: { query: '灯塔', layer: 'episodic' }, memory_attention: { turn: 1, trigger: 'message', text: '灯塔' } }
+  for (const [name, args] of Object.entries(calls)) {
+    model.embed.sent.length = 0
+    await Promise.resolve(tools.find(tool => tool.name === name).run(args)).catch(error => assert.match(error.message, /fetch failed/))
+    const sent = model.embed.sent.filter(text => text.includes('灯塔'))
+    assert.ok(sent.includes('query: 灯塔'), name)
+    if (name !== 'memory_search') assert.ok(sent.includes('passage: 灯塔的窗坏了'), name)
+    assert.deepEqual(sent.filter(text => !/^(query|passage): /.test(text)), [], name)
+  }
 })
 
 test('只读的服务器：不补、不写文件，库里的原文一段都不送出去', async (t) => {

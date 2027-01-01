@@ -298,6 +298,16 @@ test('--serve：页面能打开；没带 confirm 或令牌的删除被拒；带 
   assert.equal((await fetch(base + 'erase')).status, 405)
 })
 
+test('--serve：抽屉里有读不出来的行，撤一个认不出的编号，页面把警告一起带回来', async (t) => {
+  const dir = makeStore(t)
+  fs.writeFileSync(path.join(dir, 'imagined-events.jsonl'), '{坏的一行\n')
+  const base = await waitForUrl(startServer(t, dir))
+  const [, token] = /name="token" value="([0-9a-f]+)"/.exec(await (await fetch(base)).text())
+  const body = await (await postErase(base, { id: 'imag_nope', reason: '测试', actor: 'leo', confirm: 'true', token })).json()
+  assert.equal(body.alreadyGone, true)
+  assert.match(body.warning, /没法确认.*想象抽屉/)
+})
+
 test('--serve：经历文件坏行时页面 500，不渲染一份少了几条的页面', async (t) => {
   const dir = makeStore(t)
   const server = startServer(t, dir)

@@ -87,8 +87,10 @@ test('环境变量末尾冒号补空格；createMeaningSearch 的问句也接 qu
   assert.ok(embed.sent.includes('passage: 窗边台灯需要修理'))
 })
 
-test('中英文闲话各 100 句，英文不含具体人名、病、日期或约定', () => {
-  assert.equal(SMALL_TALK.zh.length, 100)
-  assert.equal(SMALL_TALK.en.length, 100)
+test('中英文闲话各 100 句，没有重复；不带数字和人名，免得跟谁的记忆撞上', () => {
+  for (const list of [SMALL_TALK.zh, SMALL_TALK.en]) assert.deepEqual([list.length, new Set(list).size], [100, 100])
+  for (const line of [...SMALL_TALK.zh, ...SMALL_TALK.en]) assert.doesNotMatch(line, /\d/)
+  // 英文句中大写开头的词只许是 I
+  for (const line of SMALL_TALK.en) assert.deepEqual(line.split(/[.!?]\s+/).flatMap(part => part.split(/\s+/).slice(1)).filter(word => /^[A-Z]/.test(word) && !/^I\b/.test(word)), [], line)
   assert.match(SMALL_TALK_BATCH, /^[0-9a-f]{16}$/)
 })

@@ -486,7 +486,7 @@ export function buildTools(cfg) {
         episode: str(say('可选，搜索时同一段对话里的几条用同一个名字分组。去掉首尾空白后 1–200 字', 'Optional: use the same name to group entries from one conversation in search. Use 1–200 characters after trimming spaces')),
         who: strs(say('跟谁，每个名字最多 100 字，同一个人每次写成一样的；几个人都在场就都写上。以后再碰见，才翻得出跟对方的上几回。没有别人就不填', 'Optional: who it was with, up to 100 characters per name. Use the same name for the same person every time, and list everyone who was there. This is how you find your last times with them when you meet again')), scene: str(say('当时的场景，可不填', 'Optional: the scene at the time')), thought: str(say('当时的想法，可不填', 'Optional: the thought at the time')),
         feeling: strs(say('当时的感觉词，建议 1–3 个，最多 8 个', 'Feelings at the time, ideally 1–3 words, up to 8')), unfinished: str(say('还没弄完的事，可不填', 'Optional: something not finished yet')),
-        recallCues: strs(say('给以后留 3 到 5 句线索：到时候会听见的那句话，或者正要做的那件事。每句 4 到 16 个字，先写不想起来就会出事、会做错的场合，少重复原文的词，不编新的事实，没有就不填。只拿来找这件事，不会当成发生过的事显示', 'Leave 3 to 5 cues for later: words someone may say, or something they may be about to do. One short line each, 3 to 10 words. Start with cases where forgetting would cause harm or mistakes, avoid repeating the original wording, invent no facts, and leave it empty if none fit. Cues only help find this entry and are never shown as things that happened')),
+        recallCues: strs(say('给以后留 3 到 5 句线索：到时候会听见的那句话，或者正要做的那件事。每句 4 到 16 个字（最多 120），先写不想起来就会出事、会做错的场合，少重复原文的词，不编新的事实，没有就不填。只拿来找这件事，不会当成发生过的事显示', 'Leave 3 to 5 cues for later: words someone may say, or something they may be about to do. One short line each, 3 to 10 words (up to 120 characters). Start with cases where forgetting would cause harm or mistakes, avoid repeating the original wording, invent no facts, and leave it empty if none fit. Cues only help find this entry and are never shown as things that happened')),
         ...(canSetReminders ? {
           remindOn: str(say('和 unfinished 一起写，填今天或以后的日期（YYYY-MM-DD）。醒来时列出的到期事项最多 3 件。改期先用 memory_unfinished 结案，再带 confirm: true 另写一件', 'Use with unfinished. Give today or a future date (YYYY-MM-DD). Waking shows up to 3 due items. To reschedule, mark this one done with memory_unfinished and write another with confirm: true')),
           remindWhen: strs(say('和 unfinished 一起写，最多填 3 个具体的词。memory_recall 或 memory_search 查到这些词时，每次最多附一件提醒', 'Use with unfinished. Give up to 3 specific words. A matching memory_recall or memory_search query includes at most one reminder'))
@@ -640,7 +640,7 @@ export function buildTools(cfg) {
   if (cfg.owner && Number.isInteger(port) && port > 0 && port <= 65535) {
     const embed = (cfg.httpModels ? cfg.httpModels.embed : searchEmbedder()) ?? undefined
     // An owner MCP server is bound to one private data root for its lifetime.
-    const options = { port, embed, allows: row => !row.chatKey || recordInScope(row.chatKey, OWNER_KEY) }
+    const options = { port, embed, prefixes: readEmbedPrefixes(), allows: row => !row.chatKey || recordInScope(row.chatKey, OWNER_KEY) }
     const onEvent = createActiveMemory(M, { ...options, chatKey: OWNER_KEY, lang: cfg.lang })
     tools.push({
       name: 'memory_recall_dual', title: say('查找可以核对的原文', 'Find passages that can be checked'), annotations: READ,

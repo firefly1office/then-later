@@ -62,6 +62,7 @@ The following preflight errors throw with a `code`. They leave records, events, 
 | Missing or blank `reason` or `actor`, or a reason longer than 500 UTF-16 code units before trimming | `INVALID_INPUT` |
 | A record in the experiences file has this legacy id and no record has it as its current id | `ERASE_NEEDS_CURRENT_ID` |
 | The id belongs to the imagined drawer, including an entry already let go | `ERASE_IMAGINED_ENTRY` |
+| The id belongs to the unsaid drawer, including an entry already spoken or discarded | `ERASE_UNSAID_ENTRY` |
 | The experience has a weak legacy id. A legacy id that is not dead is weak if it occurs on multiple rows (even duplicates) or among the tombstone keys. | `ERASE_SHARED_ALIAS` |
 | An experience row cannot be parsed or is invalid | `ERASE_RECORDS_CORRUPT` |
 | A tombstone row is invalid | `ERASE_TOMBSTONES_CORRUPT` |

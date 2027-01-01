@@ -41,8 +41,8 @@
 ## 本次测试汇总
 
 测试 698 项；通过 670 项；普通失败 0 项；todo 28 项。
-逐项解析 698 项，与 TAP 汇总一致；耗时 9467.1336 ms。
+逐项解析 698 项，与 TAP 汇总一致；耗时 9952.0178 ms。
 
 每个 todo 都有同名「前置」普通测试。工具逐条读取真实 TAP error；失败消息不带「【契约】」时判定测试本身没走到，非零退出且不写报告。
 
-命令：`THEN_LATER_LANG=zh node --test --test-concurrency=1 tests/contract-consistency.test.mjs`。
+命令：`node --test --test-reporter=tap --test-concurrency=2 tests/contract-consistency.test.mjs`。

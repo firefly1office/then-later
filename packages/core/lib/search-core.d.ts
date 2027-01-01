@@ -98,7 +98,7 @@ export interface SearchItem {
   cover: number | null
   /** 这组里最像问句的那一段，跟问句的余弦，四位小数。用上向量时才有。换个模型、换批记忆，高低都会变，别拿固定的数当门槛。 */
   similarity?: number
-  /** 无字面命中时，只有靠线索过门槛的组才有。 */
+  /** 原文没对上、靠记的时候留的线索（recallCues）找到的组才有。 */
   via?: 'cue'
   from: string | null
   to: string | null
@@ -112,10 +112,13 @@ export interface SearchItem {
 /**
  * 按意思找用没用上。没用上的那次，结果跟不给向量时一样。
  * missing：看得见的记录里，还有 missing 段没有这个模型的向量；model：存的向量是别的模型算的，或者跟问句的长短不一样；
- * language：这个模型不认得问句这种话（中文，或者英文）；no-hit：问句的词一处都没对上，照旧是没找到。
+ * language：这个模型不认得问句这种话（中文，或者英文）；no-hit：没有可以查的记录；
+ * line：问句的词一处都没对上，定门槛用的 200 句闲话又还没算齐，这次没按意思找。
+ * used: true 又带 wording: false：问句的词一处都没对上，是按意思找的。够像的才交，交没交出来看 status。
+ * 自动想起（surface）用上时也可能带 missing：有几段还没算向量，这次当它们没有。
  */
 export type SearchVectorsState =
-  | { used: true; wording?: false }
+  | { used: true; wording?: false; missing?: number }
   | { used: false; reason: 'missing'; missing: number }
   | { used: false; reason: 'model' | 'language' | 'no-hit' | 'sqlite' | 'line' }
 

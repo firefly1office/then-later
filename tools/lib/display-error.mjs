@@ -15,6 +15,7 @@ const errors = {
   ERASE_ROLLBACK_FAILED: 'Withdrawal and rollback both failed. Stop writing and check the files.',
   ERASE_AUDIT_FAILED: 'The experience was withdrawn and its tombstone was written, but the audit entry could not be saved. Withdrawing it again will not add the entry. Check audit.jsonl and add the missing line by hand.',
   ERASE_IMPORT_INTERRUPTED: 'Finish recovering the interrupted import before withdrawing.',
+  ERASE_UNSAID_ENTRY: 'This id belongs to the unsaid drawer and cannot be withdrawn here; nothing was changed. Use discardUnsaid instead: it will no longer be listed, while the written text remains in unsaid-events.jsonl.',
   ERASE_IMAGINED_ENTRY: 'This id belongs to the imagined drawer and cannot be withdrawn here; nothing was changed. Use letGoImagined instead: it will no longer be listed, while the written text remains in the drawer.',
   CONCURRENT_WRITE: 'A file changed. Stop other writers before trying again.'
 }

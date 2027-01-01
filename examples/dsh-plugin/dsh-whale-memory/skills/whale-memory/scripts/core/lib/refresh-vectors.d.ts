@@ -6,7 +6,7 @@
 export type EmbedPassages = (texts: string[]) => ArrayLike<number>[] | Promise<ArrayLike<number>[]>
 
 export interface RefreshVectorsOptions {
-  /** 会拿到库里全部没封存的原文：接外面的服务，就等于把它们发出去。 */
+  /** 会拿到库里全部没封存的原文、记的时候留的线索（recallCues），另有 200 句固定的闲话：接外面的服务，就等于把它们发出去。 */
   embed: EmbedPassages
   /** 模型的名字，跟 searchMemory 的 embedKind 用同一个；换了名字全部重算。 */
   embedKind: string

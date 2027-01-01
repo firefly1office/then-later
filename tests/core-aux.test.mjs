@@ -277,6 +277,22 @@ test('醒来块安全默认：没 chatKey 或群聊一律空白', (t) => {
   assert.equal(waking.consumeWaking(dataDir, 'group_123456'), false)
 })
 
+test('群聊醒来块：后来补的想法没记是在哪儿补的，只说后来写过，不带内容；一对一照旧', (t) => {
+  const dataDir = tmp(t)
+  fs.mkdirSync(memDir(dataDir), { recursive: true })
+  const row = (id, chatKey) => ({ id, day: yesterday(), at: new Date(Date.now() - 86400000).toISOString(), chatKey, then: { text: '说好周六去爬山', unfinished: '买登山杖' } })
+  fs.writeFileSync(path.join(memDir(dataDir), 'self-experience.jsonl'), [row('exp_g', 'group_123456'), row('exp_p', 'private_1')].map(one => JSON.stringify(one)).join('\n') + '\n')
+  fs.writeFileSync(path.join(memDir(dataDir), 'later-events.jsonl'), ['exp_g', 'exp_p'].map(id => JSON.stringify({ id, at: new Date().toISOString(), thought: '私下说其实不想去' })).join('\n') + '\n')
+  const zh = waking.buildWakingBlock(dataDir, 'group_123456', { allowGroup: true })
+  assert.equal(zh.split('说好周六去爬山（后来又写过，没带到这里）').length, 2)
+  assert.equal(zh.split('买登山杖（').length, 2)
+  assert.doesNotMatch(zh, /私下说/)
+  const en = waking.buildWakingBlock(dataDir, 'group_123456', { allowGroup: true, lang: 'en' })
+  assert.match(en, /updated later; not shown here/)
+  assert.doesNotMatch(en, /私下说/)
+  assert.match(waking.buildWakingBlock(dataDir, 'private_1'), /私下说其实不想去/)
+})
+
 test('群聊醒来块的「还有几件」不数私聊和无会话键记录', (t) => {
   const dataDir = tmp(t)
   const rows = []

@@ -4,6 +4,8 @@ export interface DualOptions extends LayerOptions {
   port: number
   model?: string
   embed?: BatchEmbedder
+  /** e5 一类模型：问句前接 query，原文前接 text。默认都为空。 */
+  prefixes?: { query: string; text: string }
   context?: string
   deep?: boolean
 }

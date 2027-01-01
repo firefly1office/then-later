@@ -37,7 +37,7 @@ Rebuild the table after each `loadAll`. The builder itself is a pure function an
 With an empty library, `r.block` is empty and `r.reason` is `'no-hit'`. With the question itself stored as a visible experience, the block started with this hint.
 
 ```text
-(This may be related, but it might not be the same thing.)
+(The item below was matched by a few words and may not be what the user means; ask a clarifying question if unsure.)
 ```
 
 To check just the cues, use the same table.

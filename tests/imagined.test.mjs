@@ -197,6 +197,26 @@ test('撤回想象编号：开着和放下的都拒绝，原文不动；编号�
   assert.equal('warning' in ghost, false)
 })
 
+test('撤没说出口的抽屉里的编号：开着的、说出口的、丢掉的都拒绝，原文不动；读不全就警告', (t) => {
+  const { mem } = layout(t)
+  const [open, spoken, dropped] = ['甲', '乙', '丙'].map(text => unsaid.leaveUnsaid(mem, { chatKey: OWNER, text: '没说的' + text }).id)
+  unsaid.markUnsaidSpoken(mem, { chatKey: OWNER, id: spoken })
+  unsaid.discardUnsaid(mem, { chatKey: OWNER, id: dropped })
+  const before = fs.readFileSync(unsaid.eventsFile(mem), 'utf8')
+  const erase = id => eraseExperience(mem, { id, reason: '测试', actor: 'self' })
+  for (const id of [open, spoken, dropped]) assert.throws(() => erase(id), error => {
+    assert.equal(error.code, 'ERASE_UNSAID_ENTRY')
+    assert.match(error.message, /没说出口的抽屉.*这里撤不了.*discardUnsaid.*写下的字还留/)
+    assert.doesNotMatch(error.message, /没说的/)
+    return true
+  })
+  assert.equal(fs.readFileSync(unsaid.eventsFile(mem), 'utf8'), before)
+  assert.equal('warning' in erase('unsaid_nope'), false)
+  fs.appendFileSync(unsaid.eventsFile(mem), '{"id":"unsaid_坏\n')
+  assert.match(erase('unsaid_nope').warning, /没法确认.*没说出口的抽屉/)
+  assert.throws(() => erase(open), { code: 'ERASE_UNSAID_ENTRY' })
+})
+
 test('撤回预检读不出抽屉：原回执照旧，并警告没法确认编号归属', (t) => {
   const { mem } = layout(t)
   fs.mkdirSync(file(mem), { recursive: true })

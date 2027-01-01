@@ -102,8 +102,10 @@ export interface Experience {
   }
   /** recall 返回：是哪几条后记让这条被想起 */
   matchedLater?: LaterEntry[]
+  /** ranker 是 related、库里有写了 recallCues 的才有：对上的是原文里的词，还是记的时候留的线索 */
+  foundBy?: 'words' | 'cue'
   /** recall({ graphExpand: true }) 补进来的条目才有：因为哪几条种子、什么关系想到它（基础命中不带） */
-  via?: 'words' | 'cue' | 'meaning' | {
+  via?: {
     /** 指到它的基础命中 id，按基础命中排名列全 */
     seeds: string[]
     /** 一共几条种子指到它 */
@@ -183,7 +185,7 @@ export function addExperience(dir: string, opts: {
   remindOn?: string | null
   /** 碰到哪几个词想起，最多 3 个。要连 unfinished 一起写；存进 then.state.remindWhen */
   remindWhen?: string[] | string | null
-  /** 将来可能听见的话，最多 5 句，每句去空白后 2–60 码点；只用于检索，不作为经历展示。 */
+  /** 将来可能听见的话，最多 5 句，每句去空白后 2–120 码点；只用于检索，不作为经历展示。 */
   recallCues?: string[] | null
   /** 直接给一段字等于 { text } */
   quote?: Quote | string | null

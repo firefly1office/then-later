@@ -41,8 +41,14 @@ import { inputError } from './write-receipt.js'
 import { DERIVED_OWNERS, withdrawnCurs } from './withdrawal-plan.js'
 import { classifyEntry, isLeftoverCopy } from './storage-files.js'
 import { hasImaginedId } from './imagined.js'
+import { hasUnsaidId } from './unsaid.js'
 
 const RECORDS = 'self-experience.jsonl'
+// 两个抽屉里的编号这里都撤不了。放下只是不再列出来，字还在，所以不能回一句「已经没了」
+const DRAWERS = [
+  { has: hasImaginedId, code: 'ERASE_IMAGINED_ENTRY', zh: '想象抽屉', en: 'imagined drawer', letGo: 'letGoImagined', file: 'imagined-events.jsonl' },
+  { has: hasUnsaidId, code: 'ERASE_UNSAID_ENTRY', zh: '没说出口的抽屉', en: 'unsaid drawer', letGo: 'discardUnsaid', file: 'unsaid-events.jsonl' }
+]
 // 挂在这条经历上的事件文件：撤回了就一起删。
 // seal-events 不删：封存是"别再主动提起"的状态记录，不是正文；删了反而让"曾经封存过"这段历史断掉。
 // chapter-events 不删：章节按日子命名一段时间，不指向某一条经历（见 link/chapter 的事件格式）。
@@ -359,13 +365,12 @@ export function eraseExperience(dir, { id, reason = '', actor = '', now = new Da
         // 独写（dualWrite:false）的记录只在库里：只认主键就是这个 id、内容 id 也是它、没有任何旧 id、不在墓碑里的那一行
         if (!storeJson) {
           const tail = leftoverCopies(dir)
-          try {
-            if (hasImaginedId(dir, key)) {
-              throw refuse('这是想象抽屉里的一条，这里撤不了，什么都没动。要放下用 letGoImagined；放下以后不再列出来，写下的字还留在 imagined-events.jsonl 里。（This id belongs to the imagined drawer and cannot be withdrawn here; nothing was changed. Use letGoImagined instead: it will no longer be listed, while the written text remains in imagined-events.jsonl.）', 'ERASE_IMAGINED_ENTRY')
+          for (const { has, code, zh, en, letGo, file } of DRAWERS) {
+            let here = false
+            try { here = has(dir, key) } catch {
+              tail.warning = [tail.warning, `没法确认这个编号是不是${zh}里的：抽屉文件读不出来。这次没有撤任何经历。（Could not confirm whether this id belongs to the ${en} because the drawer could not be read. No experience was withdrawn.）`].filter(Boolean).join(' ')
             }
-          } catch (error) {
-            if (error.code === 'ERASE_IMAGINED_ENTRY') throw error
-            tail.warning = [tail.warning, '没法确认这个编号是不是想象抽屉里的：抽屉文件读不出来。这次没有撤任何经历。（Could not confirm whether this id belongs to the imagined drawer because the drawer could not be read. No experience was withdrawn.）'].filter(Boolean).join(' ')
+            if (here) throw refuse(`这是${zh}里的一条，这里撤不了，什么都没动。要放下用 ${letGo}；放下以后不再列出来，写下的字还留在 ${file} 里。（This id belongs to the ${en} and cannot be withdrawn here; nothing was changed. Use ${letGo} instead: it will no longer be listed, while the written text remains in ${file}.）`, code)
           }
           return { ok: true, id: key, alreadyGone: true, at: '', reason: '', actor: '', hash: undefined, tombstone: false, cleaned: 0, auditFailed: false, removed, ...tail }
         }

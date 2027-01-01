@@ -191,7 +191,7 @@ function present(memDir, { hit, also, cue, decided, left, unsure, text, seen, no
     ...(also ? { also: [also.id] } : {}),
     reason: 'ok',
     ...(vectors ? { vectors } : {}),
-    ...(hit.via ? { via: hit.via } : {}),
+    ...(hit.foundBy ? { via: hit.foundBy } : {}),
     ...(unsure ? { unsure: true } : {}),
     ...(left ? { remind: left.word } : {}),
     ...(cue ? { cue } : {}),

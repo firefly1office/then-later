@@ -22,6 +22,8 @@ export function leaveUnsaid(dir: string, opts: { chatKey: string; kind?: UnsaidK
 export function listUnsaid(dir: string, opts: { chatKey: string; all?: boolean }): { ok: true; items: UnsaidItem[] } | Fail
 export function markUnsaidSpoken(dir: string, opts: { chatKey: string; id: string }): { ok: true; id: string; status: 'spoken'; noop: boolean; at?: string } | Fail
 export function discardUnsaid(dir: string, opts: { chatKey: string; id: string }): { ok: true; id: string; status: 'discarded'; noop: boolean; at?: string } | Fail
+/** 只答这个编号在不在抽屉里（说出口的、丢掉的都算），不给内容；读不全又没找到时抛 EVENTS_UNREADABLE */
+export function hasUnsaidId(dir: string, id: string): boolean
 /** 坏行数，只给数字 */
 export function badLines(dir: string): number
 export function eventsFile(dir: string): string

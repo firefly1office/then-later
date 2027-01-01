@@ -40,8 +40,8 @@ export function isPrivateKey(chatKey) {
 // 醒来块里可能有昨天私下的话，默认不该流到群里
 // 醒来块的文字：zh（默认，原样不变）/ en
 const WAKE = {
-  zh: { head: (d) => '【醒来】今天是 ' + d + '。', yesterday: '昨天你自己的时候：', none: '昨天没有要摆在这里的。', about: (d) => '（' + d + ' 的事）', note: '昨天睡前你给今天留了一句：', due: (d) => '- 你留着 ' + d + ' 想起的：', unfinished: '- 你还没弄完：', more: (n) => '- 没弄完的还有 ' + n + ' 件，这里没列出。', tail: '（这些是记录，不是别人告诉你的。要不要接着想，你自己定。）', mixed: '（这些是记录，标着「' + SAID.zh + '」的是对方的话。要不要接着想，你自己定。）' },
-  en: { head: (d) => '[Waking up] Today is ' + d + '.', yesterday: 'Yesterday, in your own time:', none: 'Nothing from yesterday to show here.', about: (d) => ' (this was on ' + d + ')', note: 'Before sleeping you left a line for today: ', due: (d) => '- You left this to come back to on ' + d + ': ', unfinished: '- Still unfinished: ', more: (n) => '- ' + n + ' more unfinished, not listed here.', tail: '(These are your own records, not something someone told you. Whether to keep thinking about them is up to you.)', mixed: '(These are your records; words after "' + SAID.en + '" are theirs, thoughts are yours. Whether to keep thinking about them is up to you.)' }
+  zh: { head: (d) => '【醒来】今天是 ' + d + '。', yesterday: '昨天你自己的时候：', none: '昨天没有要摆在这里的。', about: (d) => '（' + d + ' 的事）', note: '昨天睡前你给今天留了一句：', due: (d) => '- 你留着 ' + d + ' 想起的：', updated: '（后来又写过，没带到这里）', unfinished: '- 你还没弄完：', more: (n) => '- 没弄完的还有 ' + n + ' 件，这里没列出。', tail: '（这些是记录，不是别人告诉你的。要不要接着想，你自己定。）', mixed: '（这些是记录，标着「' + SAID.zh + '」的是对方的话。要不要接着想，你自己定。）' },
+  en: { head: (d) => '[Waking up] Today is ' + d + '.', yesterday: 'Yesterday, in your own time:', none: 'Nothing from yesterday to show here.', about: (d) => ' (this was on ' + d + ')', note: 'Before sleeping you left a line for today: ', due: (d) => '- You left this to come back to on ' + d + ': ', updated: ' (updated later; not shown here)', unfinished: '- Still unfinished: ', more: (n) => '- ' + n + ' more unfinished, not listed here.', tail: '(These are your own records, not something someone told you. Whether to keep thinking about them is up to you.)', mixed: '(These are your records; words after "' + SAID.en + '" are theirs, thoughts are yours. Whether to keep thinking about them is up to you.)' }
 }
 
 // 没弄完的摆哪几件：不到三件都摆；三件以上，最新的那件天天在，另一格从更早的里头按日期一天换一件。
@@ -94,6 +94,11 @@ export function buildWakingBlock(dataDir, chatKey, { now = new Date(), allowGrou
       // 用合并后的视图：明确想通/暂放的不再进入未完列表；旧库没有状态事件，行为不变
       // 她封存了的经历不出现在醒来块里，昨天的、没弄完的都一样
       // 出处封存了、撤回了的，跟着它的也不出现：跟搜索、到时候想起用同一份取行
+      // 后来补的想法没记是在哪个会话补的：不是一对一时只说后来写过，不带内容
+      const laterOf = (r) => {
+        const hint = laterHint(afterwards(r).map((l) => l.thought), lang)
+        return oneToOne ? hint : hint && W.updated
+      }
       const rows = sourcedVisibleRows(dir).map((r) => ({
         id: r.id, day: r.day,
         chatKey: r.chatKey,
@@ -101,7 +106,7 @@ export function buildWakingBlock(dataDir, chatKey, { now = new Date(), allowGrou
         text: r.then.text,
         then: r.then,
         happened: happenedOn(r),
-        later: laterHint(afterwards(r).map((l) => l.thought), lang),
+        later: laterOf(r),
         unfinishedState: r.unfinishedState || null
       })).filter((r) => r.text && (oneToOne || r.chatKey === key))
       const y = dayStr(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))

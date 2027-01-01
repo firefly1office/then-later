@@ -7,7 +7,7 @@ import {
 import { SAID, fitCount, indentFollowing } from './stored-lines.js'
 import { parseTime } from './instant.js'
 import { cuesOf } from './recall-cues.js'
-import { quietLine } from './quiet-line.js'
+import { quietLines } from './quiet-line.js'
 import { dot, keyOf } from './vector-file.js'
 
 const ASCII = /^[a-z]+$/
@@ -35,9 +35,17 @@ const NOTES = {
     N1: 'These records were found by wording and are listed by time. They are the only evidence: if the question asks for a fact, name, number, or event that the records neither state nor let you work out from what they state, say the records do not contain it rather than assuming zero or guessing. You may summarize, compare, count, calculate, and combine what the records state.'
   }
 }
-// 向量也用上了，就说「按字面和意思」。render 和 createBudget 都从 noteOf 取，两边的字数账才对得上
-const BY_MEANING = { zh: ['按字面找到', '按字面和意思找到'], en: ['found by wording', 'found by wording and meaning'] }
-const noteOf = (rank, lang, variant) => rank.vectors?.used ? NOTES[lang][variant].replace(...BY_MEANING[lang]) : NOTES[lang][variant]
+// 向量也用上了，就说「按字面和意思」；一个词都没对上的，只说「按意思」。render 和 createBudget 都从 noteOf 取，两边的字数账才对得上
+const FOUND_BY = { zh: ['按字面找到', '按字面和意思找到', '按意思找到'], en: ['found by wording', 'found by wording and meaning', 'found by meaning'] }
+const noteOf = (rank, lang, variant) => {
+  const [wording, both, meaning] = FOUND_BY[lang]
+  return rank.vectors?.used ? NOTES[lang][variant].replace(wording, rank.vectors.wording === false ? meaning : both) : NOTES[lang][variant]
+}
+// 有几组只靠线索找到：原文里没有问的那个词，不说一声，读的人会把当时猜的场合当成发生过的事。一个词都没对上的，开头那句已经说了
+const CUE_NOTE = {
+  zh: '有的只对上了当时留的线索，原文里没有问的词，不一定是要问的那件。',
+  en: ' Some match only a cue left at the time, not the original words, and may not be what you asked about.'
+}
 const SHARED_RANK = {
   zh: '名次一样的几条都从同一条记录来，合起来占一个名次，说的不一定一样。',
   en: ' Records with the same rank go back to one record and share one place; they may not say the same thing.'
@@ -277,16 +285,18 @@ function addCharScores(groups, query, { keys, singleChar }) {
     let most = 0
     for (const record of group.records) {
       const own = new Set()
+      const where = { ownHit: false, cueHit: false }
       for (const { field } of [...record.fieldTokens, ...record.cueTokens]) for (const char of charsOf(field.text)) {
         len++
         if (!chars.has(char)) continue
-        if (charsOnly) record[field.kind === 'recallCue' ? 'cueHit' : 'ownHit'] = true
+        where[field.kind === 'recallCue' ? 'cueHit' : 'ownHit'] = true
         tf.set(char, (tf.get(char) || 0) + 1)
         own.add(char)
       }
+      if (charsOnly) Object.assign(record, where)
       if (own.size > most) {
         most = own.size
-        best = record
+        best = { record, where }
       }
     }
     for (const char of tf.keys()) df.set(char, (df.get(char) || 0) + 1)
@@ -299,7 +309,8 @@ function addCharScores(groups, query, { keys, singleChar }) {
       if (docs[i].tf.size < (charsOnly ? 1 : NEW_BY_CHARS)) return
       // 靠单字进来的组只算一条命中：对上的字最多的那条，一样多就取靠前的。装填第一轮先放各组命中的记录，
       // 一场很长的对话多半的话都能沾上一两个字，全算命中就把别组的字数占了。这组别的话等后面几轮再补
-      docs[i].best.matched = true
+      const { record, where } = docs[i].best
+      Object.assign(record, where, { matched: true })
     }
     group.score += scores[i]
   })
@@ -327,7 +338,8 @@ export function passagesOf({ fields, meta }) {
 // known 是 false，就是这个模型不认得问句这种话；same 是 false，就是存着的是另一个模型算的。都照字面排。
 // 主动查：每段原文都有向量才用，差一段就照字面排，说出差几段；rows 里只有看得见的，所以数的也只有看得见的。
 // 问句的词一处都没对上时，只交过了门槛（quiet-line.js）的。
-// 自动想起（auto）：刚写下的还没算向量是常事，缺的就当没有；头一名过没过门槛记在 nearest.via，给不给由 relatedRank 定。
+// 自动想起（auto）：刚写下的还没算向量是常事，缺的就当没有；过没过门槛记在 nearest.via，给不给由 relatedRank 定。
+// 一段向量都没有的组说不上像不像，一律排在有向量的后面，不跟它们争头名；照字面的先后另给一份 literal。
 // 线索缺向量，两边都只当没有这句。
 function byMeaning(groups, ranking, { query, of, known = true, same = true, calm, identity, auto = false }) {
   const wording = ranking.length > 0
@@ -367,23 +379,22 @@ function byMeaning(groups, ranking, { query, of, known = true, same = true, calm
   if (auto || !wording) {
     if (!calm) return { vectors: { used: false, reason: 'line' } }
     const small = groups.reduce((n, group) => n + group.records.filter(record => record.scoreable).length, 0) < 20
-    const lineOf = list => quietLine(list.map(({ id, text, vector }) => ({ key: keyOf(id, text), vector })), calm, { identity, small })
-    const line = { own: lineOf(passages.own), cue: lineOf(passages.cue) }
-    for (const one of nearest) one.via = one.own?.similarity >= line.own ? 'meaning' : one.cue?.similarity >= line.cue ? 'cue' : null
+    const [own, cue] = quietLines([passages.own, passages.cue].map(list => list.map(({ id, text, vector }) => ({ key: keyOf(id, text), vector }))), calm, { identity, small })
+    for (const one of nearest) one.via = one.own?.similarity >= own ? 'meaning' : one.cue?.similarity >= cue ? 'cue' : null
   }
-  // 两边都先归一：字面分除以最高分；像不像从各组的平均算起，平均是 0、最像的是 1，各组一样像就都算 1。一段向量都没有的组按平均算
+  // 两边都先归一：字面分除以最高分；像不像从各组的平均算起，平均是 0、最像的是 1，各组一样像就都算 1
   const mean = some.reduce((sum, { similarity }) => sum + similarity, 0) / some.length
   const most = some.reduce((top, { similarity }) => Math.max(top, similarity), -Infinity)
-  for (const one of nearest) if (one.similarity === -Infinity) one.similarity = mean
   const top = wording ? groups[ranking[0]].score : 1
   const total = groups.map((group, i) => (most > mean ? (nearest[i].similarity - mean) / (most - mean) : 1) + group.score / top)
   groups.forEach((group, i) => {
     Object.defineProperty(group, 'nearest', { value: nearest[i] })
     // 最像的那一条也算命中，装填第一轮才放它
-    nearest[i].record.matched = true
+    if (nearest[i].similarity > -Infinity) nearest[i].record.matched = true
   })
   return {
     vectors: { used: true, ...(wording || auto ? {} : { wording: false }), ...(missing ? { missing } : {}) },
+    ...(auto ? { literal: ranking } : {}),
     ranking: groups.map((_, i) => i).filter(i => wording || auto || nearest[i].via)
       .sort((a, b) => total[b] - total[a] || groups[b].score - groups[a].score || groups[a].scoreableIndex - groups[b].scoreableIndex)
   }
@@ -582,8 +593,12 @@ function outputRecordOf(record, selection) {
 }
 
 // 原文一处都没对上，是靠线索找到的：给宿主看的，不然它会奇怪这条里怎么没有问的那个词
-const foundByCue = (rank, { nearest, records }) => rank.vectors?.wording === false ? nearest.via === 'cue'
-  : records.some(record => record.cueHit) && !records.some(record => record.ownHit)
+function foundByCue(rank, { nearest, records }) {
+  if (rank.vectors?.wording === false) return nearest.via === 'cue'
+  if (records.some(record => record.ownHit)) return false
+  return records.some(record => record.cueHit) || (nearest?.cue?.similarity ?? -Infinity) > (nearest?.own?.similarity ?? -Infinity)
+}
+const needsCueNote = (rank, groups) => rank.vectors?.wording !== false && groups.some(group => foundByCue(rank, group))
 
 function delivered(rank, candidates, selections, attachments = null) {
   const items = []
@@ -696,7 +711,8 @@ function render(rank, candidates, selections, lang, noteVariant, attachments = n
     }
     if (result.moreGroups) blocks.push(moreGroupsLine(result.moreGroups, lang))
   }
-  blocks.push(noteOf(rank, lang, noteVariant) + (tied(result.items) ? SHARED_RANK[lang] : ''))
+  blocks.push(noteOf(rank, lang, noteVariant) + (tied(result.items) ? SHARED_RANK[lang] : '') +
+    (needsCueNote(rank, result.items.map(item => rank.groups[item.groupIndex])) ? CUE_NOTE[lang] : ''))
   return blocks.join('\n\n')
 }
 
@@ -711,6 +727,8 @@ function createBudget(rank, candidates, selections, lang, noteVariant) {
   // 「名次一样」那句只在交出来的里头真有并列时才写，也只在那时才占字数
   const mayTie = tied(candidates)
   const sharedRank = codePoints(SHARED_RANK[lang])
+  const byCue = new Set(candidates.map(({ index }) => index).filter(index => needsCueNote(rank, [rank.groups[index]])))
+  const cueNote = codePoints(CUE_NOTE[lang])
   const headers = new Map(candidates.map(candidate =>
     [candidate.index, codePoints(groupHeader(rank.groups[candidate.index], candidate.rank, lang))]))
   const fullLengths = new Map()
@@ -771,6 +789,7 @@ function createBudget(rank, candidates, selections, lang, noteVariant) {
     }
     if (!shown) return fixed + noneFit
     if (mayTie && tied(candidates.filter(({ index }) => selections.get(index)?.size))) total += sharedRank
+    if (byCue.size && candidates.some(({ index }) => byCue.has(index) && selections.get(index)?.size)) total += cueNote
     const more = candidates.length - shown
     if (more) total += 2 + codePoints(moreGroupsLine(more, lang))
     return total

@@ -95,8 +95,7 @@ test('名字对不上算没算过，长短对不上是换了模型，都照字�
   }
   const semantic = await find(dir, '鲸歌', embed)
   assert.deepEqual(semantic.vectors, { used: true, wording: false })
-  if (semantic.items.length) assert.match(semantic.text, /一个词都没对上，是按意思找的/)
-  else assert.equal(semantic.status, 'none')
+  assert.equal(semantic.status, 'none', '假模型给的方向不沾边，过不了线；过得了线的在 meaning-recall.test.mjs')
 })
 
 test('文件里坏一行算缺一段；文件读不出来算都没算过，不挡查询', async (t) => {

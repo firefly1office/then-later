@@ -166,7 +166,6 @@
     "personCard": "experimental",
     "recallDetail": "experimental",
     "recallLocal": "experimental",
-    "recallCues": "experimental",
     "recallWithCandidates": "experimental",
     "recap": "experimental",
     "refreshVectors": "experimental",

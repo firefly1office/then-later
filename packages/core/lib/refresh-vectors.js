@@ -35,6 +35,7 @@ const head = (text, count) => Array.from(text).slice(0, count).join('')
  * refreshVectors 的里子，参数已经核过。另外多收四样，给 search-by-meaning.js 用：
  * skip（Set）：算不出的那几段的键，这回不试；这回算不出的也记进去。signal：中止了，就算到手上这一批为止，存好再回来。
  * lockWait：写锁最多等几毫秒，不给就照库里的。only：回来一个键的 Set，这一趟只补这几段，别的都算在 left 里。
+ * skipCalm：这一趟不补闲话，缺的也算在 left 里。
  * 回来的多一个 left：还有几段该试、这回没试成，是 max 到了、叫停了，或者赶上服务出错。
  */
 function requireFileOnly(dir) {
@@ -158,10 +159,12 @@ async function fillFileVectors(dir, { embed, embedKind, max = Infinity, skip = n
   const longer = !only && short.length > 0 && await ask([head(planned.get(short[0][0]).text, short[0][1].cut * 2)]).then(() => true, () => false)
   const wanted = [...planned].filter(([key]) => !kept.has(key) && !skip.has(key))
     .concat(longer ? short.map(([key]) => [key, planned.get(key)]) : [])
-  const calmWanted = planned.size && !skipCalm ? SMALL_TALK_LINES.map((text, index) => [SMALL_TALK_BATCH + '\n' + index, { text, index }])
-    .filter(([key]) => !keptCalm.has(key)) : []
-  const done = { added: 0, removed: 0, failed: 0, missing: 0, calm: calmWanted.length, truncated: 0, languages,
-    left: wanted.length + calmWanted.length + (only && short.length ? 1 : 0) }
+  const calmMissing = planned.size ? SMALL_TALK_LINES.map((text, index) => [SMALL_TALK_BATCH + '\n' + index, { text, index }])
+    .filter(([key]) => !keptCalm.has(key) && !skip.has(key)) : []
+  const calmWanted = skipCalm ? [] : calmMissing
+  const calmShort = planned.size ? SMALL_TALK_LINES.length - keptCalm.size : 0
+  const done = { added: 0, removed: 0, failed: 0, missing: 0, calm: calmShort, truncated: 0, languages,
+    left: wanted.length + calmMissing.length + (only && short.length ? 1 : 0) }
   let fresh = new Map()
   let freshCalm = new Map()
   // 等向量的时候库可能变了：写之前拿着写锁重新看一遍，这会儿封存了、撤回了的不写。
@@ -212,7 +215,6 @@ async function fillFileVectors(dir, { embed, embedKind, max = Infinity, skip = n
   // 没有要补的，也没有要清的：不拿锁，不碰文件。考试刚考完、别的还等着补的，先把结论存下
   if (!todo.length && !calmWanted.length && tidy && kept.size === texts && (same || !wanted.length)) {
     done.missing = planned.size - kept.size
-    done.calm = 0
     done.truncated = short.length
     return done
   }
@@ -244,9 +246,11 @@ async function fillFileVectors(dir, { embed, embedKind, max = Infinity, skip = n
     down = !results
     if (down) break
     batch.forEach(([key, { index }], n) => {
-      const { vector } = results[n]
+      const { vector, refused } = results[n]
       if (vector) freshCalm.set(key, { vector, index })
-      done.left--
+      if (refused) skip.add(key)
+      // 服务出了一次错的，跟原文一样留在 left 里，下回再试
+      if (vector || refused) done.left--
     })
   }
   save()
@@ -258,7 +262,7 @@ async function fillFileVectors(dir, { embed, embedKind, max = Infinity, skip = n
  * refreshVectors(dir, { embed, embedKind, max, prefixes }) → { added, removed, failed, missing, calm, truncated, languages }。
  * truncated：有几段太长、服务收不下，只算了开头。languages：{ zh, en }，这个模型认不认得中文、英文；
  * 不认得的那种，searchMemory 遇到那种话的问句就照字面排。
- * embed：收一批字，还一批向量（可以是 Promise），一段一个。它会拿到库里全部没封存的原文，接外面的服务就等于发出去。
+ * embed：收一批字，还一批向量（可以是 Promise），一段一个。它会拿到库里全部没封存的原文、记的时候留的线索，另有 200 句固定的闲话，接外面的服务就等于发出去。
  * embedKind：模型的名字，跟 searchMemory 用同一个。max：这回最多算几段，不给就全算。
  * prefixes：{ query, text }，e5 一类模型要在问句和存的前面各加一段字；换了就全部重算。calm：定门槛用的闲话还差几句，不占 max。
  */

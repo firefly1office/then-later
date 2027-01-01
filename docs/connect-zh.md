@@ -119,7 +119,7 @@ npx -y then-later-mcp --http 7777
 | `THEN_LATER_EMBED_PORT` | 服务监听的端口，Ollama 默认是 `11434` |
 | `THEN_LATER_EMBED_MODEL` | 模型的名字，比如 `bge-m3` |
 
-启用后，`memory_search` 也会用这两个设置，即使以前只给 `memory_recall_dual` 配过。问句和各会话需要补算的可检索原文会发往本机服务，封存记录和助手发言不补算。开启环境代理时，把 `127.0.0.1` 加入 `NO_PROXY`。
+启用后，`memory_search` 也会用这两个设置，即使以前只给 `memory_recall_dual` 配过。问句、各会话需要补算的可检索原文和写了的线索会发往本机服务，另有 200 句固定的闲话，定门槛用。封存记录和助手发言不补算。开启环境代理时，把 `127.0.0.1` 加入 `NO_PROXY`。
 
 查询前优先补本次可见的最多 27 段，通常等约 2 秒，剩下的在后台补。参与排名的段落都有向量就可以用，不必等全库算完。`--readonly true` 不补算，但仍会发问句、用已有向量。文件 `meaning-vectors.v1.jsonl` 不含原文。按 1024 维估算，一万条无后记的短记录约占 15 MB。详见 [MCP 说明](../adapters/mcp/README.md#也按意思找)。
 

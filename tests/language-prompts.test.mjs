@@ -6,8 +6,8 @@ import { cueHintLine, CUE_HINT_LINE } from '../packages/core/lib/cue-table.js'
 import { resolveLang } from '../packages/core/lib/env.js'
 
 const card = { enabled: true, name: 'Lamp', memoryDir: 'memory', today: '2026-01-02', extra: 'Rest' }
-const zh = '（下面这件只对上了一点线索，不一定是对方说的那件；拿不准就先问一句。）'
-const en = '(The item below matches only some cues and may not be what the user means; ask a clarifying question if unsure.)'
+const zh = '（下面这件是按几个词对上的，不一定是对方说的那件；拿不准就先问一句。）'
+const en = '(The item below was matched by a few words and may not be what the user means; ask a clarifying question if unsure.)'
 
 test('线索提示说明只对上一点，不替记忆主人说话', () => {
   assert.equal(CUE_HINT_LINE, zh)

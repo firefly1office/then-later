@@ -12,6 +12,7 @@ import { createMeaningSearch } from '../packages/core/lib/search-by-meaning.js'
 import * as exp from '../packages/core/lib/self-experience.js'
 import { DB_FILE } from '../packages/core/lib/sqlite-store.js'
 import { iso, rec, tmp, writeStore } from './_memory-search-helpers.mjs'
+import { SMALL_TALK } from '../packages/core/lib/small-talk.js'
 import { PROBE } from '../packages/core/lib/vector-file.js'
 import { fakeEmbed, isQuiz, linesOf, vectorLines, vectorsFile } from './_vectors-helpers.mjs'
 
@@ -26,6 +27,7 @@ const alone = (id, text, min) => rec(id, text, { min, then: { state: { at: iso(m
 const SMALL = ['灯塔的窗坏了', '守夜的人换了灯', '晚饭吃的面'].map((text, i) => alone('v' + i, text, i))
 const days = (dir, count) => writeStore(dir, { exp: Array.from({ length: count }, (_, i) => alone('d' + i, '第' + i + '天，下雨', i)) })
 const open = (dir, embed, more = {}) => createMeaningSearch(dir, { embed, embedKind: KIND, ...more })
+const calmOf = (dir) => vectorLines(dir, { calm: true }).filter((row) => row?.type === 'calm').length
 const isBatch = (texts) => texts.length > 2 && !texts.some(isQuiz) // 成批补库里的（带着认模型的那句），不是在问、在考模型
 async function until(ok, what) {
   for (const end = Date.now() + 10000; !await ok();) {
@@ -34,11 +36,18 @@ async function until(ok, what) {
   }
 }
 
+// 头一问回来时，闲话还在后台补；要接着换模型、数调用的，先等它补完
+async function calmDown(dir) {
+  await until(() => calmOf(dir) === 200, '后台补完闲话')
+  await new Promise((resolve) => setTimeout(resolve, 5))
+}
+
 test('头一问先补上缺的，当场就用上；库没变，下一问只算问句；新写一条，只补那一条', async (t) => {
   const dir = writeStore(tmp(t), { exp: SMALL }), embed = fakeEmbed()
   const search = open(dir, embed)
   assert.deepEqual((await search('灯塔', all)).vectors, USED)
-  assert.equal(embed.sent.length, 2 + 1 + 5 + 3 + 1 + 23, '问句、考题、原文，以及 23 批闲话各带一句认模型的话')
+  await calmDown(dir)
+  assert.equal(embed.sent.length, 2 + 1 + 5 + 3 + 1 + 1 + 23, '问句、考题、原文；后台那趟再认一次模型，23 批闲话各带一句')
   embed.sent = []
   const second = await search('灯塔的窗', all)
   assert.deepEqual(embed.sent, ['灯塔的窗', PROBE])
@@ -85,7 +94,63 @@ test('一次最多收十段的服务：每一批都收得下，头一问就用�
   const dir = days(tmp(t), 20), base = fakeEmbed(), sizes = []
   const search = open(dir, async (texts) => { sizes.push(texts.length); if (texts.length > 10) throw Object.assign(Error('batch size is invalid'), { status: 400 }); return base(texts) })
   assert.deepEqual((await search('第7天', all)).vectors, USED)
-  assert.deepEqual(sizes, [2, 1, 10, 10, 10, 10, 5, 10, 10, 3, ...Array(22).fill(10), 3], '问句、考题、原文三批，另有 23 批闲话')
+  await calmDown(dir)
+  assert.deepEqual(sizes, [2, 1, 10, 10, 10, 10, 5, 10, 10, 3, 1, ...Array(22).fill(10), 3], '问句、考题、原文三批；后台认一次模型，另有 23 批闲话')
+})
+
+// 一个词都没对上，才要拿闲话定的门槛
+const withoutCalm = (dir) => fs.writeFileSync(vectorsFile(dir), fs.readFileSync(vectorsFile(dir), 'utf8').split('\n').filter((line) => !line.includes('"calm"')).join('\n'))
+
+test('0.52.0 补齐过的库升上来：不管多大，缺的闲话后台会补上，没对上词的问句也用得上', { timeout: 30000 }, async (t) => {
+  for (const count of [20, 40]) {
+    const dir = days(tmp(t), count), embed = fakeEmbed()
+    await refreshVectors(dir, { embed, embedKind: KIND })
+    withoutCalm(dir)
+    embed.sent = []
+    const search = open(dir, embed, { wait: 20000 })
+    assert.deepEqual((await search('钢琴', all)).vectors, { used: true, wording: false }, count + ' 段')
+    assert.equal(calmOf(dir), 200)
+    assert.equal(embed.sent.filter((text) => text.startsWith('第')).length, 0, '原文没重算')
+  }
+})
+
+test('有词对得上的问句不等闲话；没对上词的等到点，照实说门槛还没齐', { timeout: 30000 }, async (t) => {
+  const dir = days(tmp(t), 20), base = fakeEmbed()
+  await refreshVectors(dir, { embed: base, embedKind: KIND })
+  withoutCalm(dir)
+  let letGo
+  const gate = new Promise((resolve) => { letGo = resolve })
+  const embed = async (texts) => { if (isBatch(texts)) await gate; return base(texts) }
+  const patient = open(dir, embed, { wait: 25000 }) // 要是去等闲话，这条就超时
+  assert.deepEqual((await patient('第7天', all)).vectors, USED)
+  assert.deepEqual((await open(dir, embed, { wait: 60 })('钢琴', all)).vectors, { used: false, reason: 'line' })
+  letGo()
+  await until(() => calmOf(dir) === 200, '后台补完')
+  assert.deepEqual((await patient('钢琴', all)).vectors, { used: true, wording: false })
+})
+
+test('有一句闲话赶上服务出错：过一分钟再补；不肯收的不再试', { timeout: 30000 }, async (t) => {
+  const [unlucky] = SMALL_TALK.zh
+  for (const refused of [false, true]) {
+    const dir = days(tmp(t), 10), base = fakeEmbed()
+    let clock = 5, asked = 0
+    const fails = () => refused || asked <= 2
+    const embed = async (texts) => {
+      if (texts.includes(unlucky)) { asked++; if (fails()) throw Object.assign(Error(refused ? 'input rejected' : 'oops'), { status: refused ? 400 : 500 }) }
+      return base(texts)
+    }
+    const search = open(dir, embed, { now: () => clock })
+    await search('第7天', all)
+    await until(() => calmOf(dir) === 199, '别的都补上')
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    const before = asked
+    clock += MINUTE
+    await search('第7天', all)
+    if (refused) {
+      await new Promise((resolve) => setTimeout(resolve, 60))
+      assert.deepEqual([asked, calmOf(dir)], [before, 199])
+    } else await until(() => calmOf(dir) === 200, '过一分钟补上')
+  }
 })
 
 test('这一问看不见的，有什么要试的也不耽误它：别的会话里截短过的、那天以后才添的后记，都留给后台', { timeout: 20000 }, async (t) => {
@@ -188,7 +253,8 @@ test('太长的截短了算，当场就用上；没写新的就不再问它，�
   const search = open(dir, async (texts) => { if (texts.some((text) => text.length > max)) { base.sent.push('没收下'); throw Error('too long') } return base(texts) })
   const refused = () => base.sent.filter((text) => text === '没收下').length
   assert.deepEqual((await search('灯塔', all)).vectors, USED)
-  assert.deepEqual([linesOf(dir, 'long')[0].cut, refused()], [200, 2])
+  await calmDown(dir)
+  assert.deepEqual([linesOf(dir, 'long')[0].cut, refused()], [200, 3], '两次是减半，一次是后台试收不收得更长')
   base.sent.length = 0
   assert.deepEqual((await search('灯塔', all)).vectors, USED)
   assert.deepEqual(base.sent, ['灯塔', PROBE])
@@ -278,10 +344,12 @@ test('服务底下换了模型、长短变了：这一问照字面，下一问�
   let embed = fakeEmbed()
   const search = open(dir, (texts) => embed(texts))
   assert.deepEqual((await search('灯塔', all)).vectors, USED)
+  await calmDown(dir)
   embed = other
   assert.deepEqual((await search('灯塔', all)).vectors, { used: false, reason: 'model' })
   assert.deepEqual((await search('灯塔', all)).vectors, USED)
-  assert.equal(other.sent.length, 2 + 2 + 1 + 5 + 3 + 1 + 23)
+  await calmDown(dir)
+  assert.equal(other.sent.length, 2 + 2 + 1 + 5 + 3 + 1 + 1 + 23)
 })
 
 test('服务底下换了模型，名字、长短都没变：库没变也认得出来，这一问照字面，下一问全部重算；只读的一直照字面', async (t) => {
@@ -291,6 +359,7 @@ test('服务底下换了模型，名字、长短都没变：库没变也认得�
   const search = open(dir, ask), readonly = open(dir, ask, { readonly: true })
   assert.deepEqual((await search('灯塔', all)).vectors, USED)
   assert.deepEqual((await readonly('灯塔', all)).vectors, USED)
+  await calmDown(dir)
   embed = other
   for (let i = 0; i < 2; i++) assert.deepEqual((await readonly('灯塔', all)).vectors, { used: false, reason: 'model' })
   const found = await search('灯塔', all)
@@ -350,6 +419,7 @@ test('连接断在半路：当场再问一次，接着用；两次都断才算�
     drops = 1
     exp.addExperience(dir, { text: '灯塔又亮了' })
     assert.deepEqual((await open(dir, embed)('灯塔', all)).vectors, USED, code)
+    await calmDown(dir)
   }
   for (const [error, times] of [['ECONNRESET', 2], ['ECONNREFUSED', 1]]) {
     code = error
@@ -380,6 +450,7 @@ test('服务一次只收一段：分开问，照样用得上；往后都分开�
       return texts.length > 1 ? more(vectors) : vectors
     }, { signal })
     assert.deepEqual((await search('灯塔', all)).vectors, USED, name)
+    await calmDown(dir)
     asked.length = 0
     assert.deepEqual((await search('灯塔的窗', all)).vectors, USED, name)
     assert.deepEqual(asked, [1, 1], name)
@@ -459,6 +530,7 @@ test('只封存、只解封、只添后记，下一问都会去清、去补', as
   const dir = writeStore(tmp(t), { exp: SMALL }), search = open(dir, fakeEmbed())
   const next = async () => { assert.deepEqual((await search('灯塔', all)).vectors, USED); return linesOf(dir, 'v1').length }
   assert.equal(await next(), 1)
+  await calmDown(dir)
   exp.setSealed(dir, { id: 'v1', sealed: true })
   assert.equal(await next(), 0)
   exp.setSealed(dir, { id: 'v1', sealed: false })

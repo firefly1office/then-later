@@ -22,6 +22,7 @@ export function createMeaningSearch(dir, { embed, embedKind, readonly = false, s
   let fillAgain = 0 // 补的时候出了别的错（盘满、写锁被占着，单单哪一段赶上服务出错），到这一刻再补
   let settled = '' // 上次补完时那几个文件的样子
   let first = null // 正在补的这一趟里，头 27 段那一截。整趟补完才清掉
+  let whole = null // 正在补的这一整趟，连后台那截
   let apart = false // 这个服务一次只收一段
 
   // 问句的向量、认模型那句的向量。两段一起送；一起送不收、分开送收的，往后都分开
@@ -55,16 +56,15 @@ export function createMeaningSearch(dir, { embed, embedKind, readonly = false, s
       return left
     }
     first = (async () => {
-      const only = () => new Set(searchablePassages(dir, options).map(({ id, text }) => keyOf(id, text)))
-      const visible = only()
-      // 这一问原文能补完就同时等闲话；补不完先按字面答，门槛随后台算。
-      return part(FIRST, () => visible, visible.size > FIRST)
+      const visible = new Set(searchablePassages(dir, options).map(({ id, text }) => keyOf(id, text)))
+      // 闲话都留给后台：有词对得上的问句用不着门槛，别让它干等
+      return part(FIRST, () => visible, true)
     })()
-    first.then((left) => left && part()).then((left) => { if (left) fillAgain = now() + quiet }).catch((error) => {
+    whole = first.then((left) => left && part()).then((left) => { if (left) fillAgain = now() + quiet }).catch((error) => {
       if (signal?.aborted) return
       if (error?.code === 'SEARCH_EMBED_FAILED') askAgain = now() + quiet
       else fillAgain = now() + quiet
-    }).then(() => { first = null })
+    }).then(() => { first = whole = null })
     return first
   }
 
@@ -102,7 +102,14 @@ export function createMeaningSearch(dir, { embed, embedKind, readonly = false, s
       }
       await Promise.race([filled, late])
       active?.throwIfAborted()
-      const found = searchMemory(dir, query, { ...options, vector: got.vector, embedKind }, got.probe, prefixes)
+      const find = () => searchMemory(dir, query, { ...options, vector: got.vector, embedKind }, got.probe, prefixes)
+      let found = find()
+      // 一个词都没对上、门槛又还没算齐：后台正在补，剩下的工夫都等它
+      if (found.vectors.reason === 'line' && whole && await Promise.race([whole.then(() => true), late.then(() => false)])) {
+        active?.throwIfAborted()
+        if (migratedSearch(dir)) return searchMemory(dir, query, options)
+        found = find()
+      }
       if (found.vectors.reason === 'model') settled = '' // 换了模型：下一问全部重算
       return found
     } finally { clearTimeout(timer) }
