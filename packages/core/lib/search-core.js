@@ -249,14 +249,16 @@ const HAN = /\p{Script=Han}/gu
 const charsOf = text => (text.match(HAN) || []).filter(char => !FUNCTION_CHARS.has(char))
 // 停用的词（什么、时候、觉得……）先从问句里拿掉再拆：按词那份里它们不算，拆成单字也不算
 const STOP_WORDS = new RegExp([...GRAM_STOP].sort((a, b) => b.length - a.length).join('|'), 'g')
+const queryChars = query => new Set(charsOf(variantsOf(query).join(' ').replace(STOP_WORDS, ' ')))
 // 原来的词一个都没沾上的组，至少对上三个不同的字才放进来。
 const NEW_BY_CHARS = 3
 
-function addCharScores(groups, query) {
-  // 哪一组都没对上原来的词，就不看单字：该说「没有」的照旧说「没有」
-  if (!groups.some(group => group.score > 0)) return
-  const chars = new Set(charsOf(variantsOf(query).join(' ').replace(STOP_WORDS, ' ')))
+function addCharScores(groups, query, { keys, singleChar }) {
+  const chars = queryChars(query)
   if (!chars.size) return
+  // 主动查完全切不出词时，一个有内容的汉字就够；其它查询仍要先有词命中。
+  const charsOnly = singleChar && keys.length === 0
+  if (!charsOnly && !groups.some(group => group.score > 0)) return
   const df = new Map()
   let total = 0
   const docs = groups.map(group => {
@@ -284,7 +286,7 @@ function addCharScores(groups, query) {
   const scores = bm25Scores({ docs, df, n: docs.length, avgdl: total / docs.length }, chars)
   groups.forEach((group, i) => {
     if (!(group.score > 0)) {
-      if (docs[i].tf.size < NEW_BY_CHARS) return
+      if (docs[i].tf.size < (charsOnly ? 1 : NEW_BY_CHARS)) return
       // 靠单字进来的组只算一条命中：对上的字最多的那条，一样多就取靠前的。装填第一轮先放各组命中的记录，
       // 一场很长的对话多半的话都能沾上一两个字，全算命中就把别组的字数占了。这组别的话等后面几轮再补
       docs[i].best.matched = true
@@ -358,7 +360,7 @@ function byMeaning(groups, ranking, { query, of, known = true, same = true }) {
   }
 }
 
-export function rankAll(rows, query, meaning = null, { queryOnly = false } = {}) {
+export function rankAll(rows, query, meaning = null, { queryOnly = false, singleChar = false } = {}) {
   const { keys, legacyQuery } = queryKeys(query)
   const keySet = new Set(keys)
   // 自动想起只用问到的词。保留原长度，省下每条经历里其余词的两份词频表。
@@ -415,7 +417,7 @@ export function rankAll(rows, query, meaning = null, { queryOnly = false } = {})
   })
   const scores = bm25Scores(index, keys, { legacy: legacyQuery })
   groups.forEach((group, i) => { group.score = scores[i] })
-  addCharScores(groups, query)
+  addCharScores(groups, query, { keys, singleChar })
   // 先全部算完再写回：邻句加的是对方自己的分，不能把加过的分再传一遍
   for (const [group, score] of dialogueScores(groups, query)) group.score = score
   const ranking = groups.map((group, i) => ({ score: group.score, i }))
@@ -779,6 +781,17 @@ function anchoredField(record, keys, legacyQuery) {
   return null
 }
 
+function anchoredCharField(record, chars) {
+  if (!chars?.size) return null
+  for (const { field } of record.fieldTokens) {
+    for (const match of field.text.matchAll(HAN)) {
+      if (!chars.has(match[0])) continue
+      return { field, anchor: { start: match.index, end: match.index + match[0].length, key: match[0] } }
+    }
+  }
+  return null
+}
+
 // 只靠意思找来的那一条，里面没有问句的词可以对着截，就从最像的那一段开头截
 function openingOf(group, record) {
   if (group.nearest?.record !== record) return null
@@ -1104,7 +1117,7 @@ function candidatesByOrigin({ groups, ranking, records }, limit) {
 
 export function searchRows(rows, query, options = {}) {
   const { limit, maxChars, lang, noteVariant, packing, later, limitByOrigin } = validateSearchArguments(rows, query, options)
-  const rank = rankAll(rows, query, options.meaning)
+  const rank = rankAll(rows, query, options.meaning, { singleChar: true })
   const vectors = rank.vectors ? { vectors: rank.vectors } : {}
   rank.coverOf = coverFor(rank.groups, query, rank.legacyQuery)
   if (!rank.ranking.length) return { status: 'none', text: EMPTY_RECALL_NOTE[lang], moreGroups: 0, items: [], ...vectors }
@@ -1157,12 +1170,14 @@ export function searchRows(rows, query, options = {}) {
       if (added || hasContent()) continue
       const record = group.records.find(value => value.matched)
       if (!record) continue
-      const found = anchoredField(record, new Set(rank.keys), rank.legacyQuery) || openingOf(group, record)
+      const chars = rank.keys.length ? null : queryChars(query)
+      const found = anchoredField(record, new Set(rank.keys), rank.legacyQuery) || anchoredCharField(record, chars) || openingOf(group, record)
       if (!found) continue
+      const anchorKeys = chars || new Set(rank.keys)
       budget.put(candidate.index, record, { type: 'window', field: { ...found.field, text: '' } })
       const remaining = maxChars - budget.length()
       const place = width => {
-        const field = makeWindow(new Set(rank.keys), width, found)
+        const field = makeWindow(anchorKeys, width, found)
         if (field) budget.put(candidate.index, record, { type: 'window', field })
         return Boolean(field) && fits()
       }

@@ -489,13 +489,14 @@ describe('C1a 给模型看的文字不替她使用第一人称', () => {
       check.doesNotMatch(modelText(c, out), /我|\b(?:I|my|me)\b/i, `${item.name} / ${lang}`)
     })
   }
-  contract('C1a', { name: 'selfSettings.save 系统生成的经历 / fixed' }, '设置修改自动写入“我把自己的设置改了”（packages/core/lib/self-settings.js:47-55）', (t, check) => {
+  contract('C1a', { name: 'selfSettings.save 系统生成的经历 / fixed' }, null, (t, check) => {
     const c = fixture(t)
     const saved = selfSettings.save(c.data, { readingPerDay: 80 }, '契约测试')
     assert.equal(saved.readingPerDay, 80)
     const rows = exp.loadAll(c.dir)
     const generated = rows.find(row => row.source === 'own-decision')
     assert.ok(generated, '设置修改没有生成经历，正对照不成立')
+    assert.match(generated.then.text, /^设置改了，自己决定的：/)
     check.doesNotMatch(generated.then.text, /我|\b(?:I|my|me)\b/i, '系统生成经历使用第一人称')
   })
   test('C1a | 线索提示路径、目标命中与开关差分正对照', t => {
@@ -507,7 +508,7 @@ describe('C1a 给模型看的文字不替她使用第一人称', () => {
     assert.equal(hintLine, cueTable.CUE_HINT_LINE)
     assert.ok(on.block.split('\n').includes(hintLine))
   })
-  contract('C1a', { name: 'CUE_HINT_LINE 经 injection.surface / fixed' }, '线索提示整句使用“我好像有点印象”（packages/core/lib/cue-table.js:23；injection.js:94-100）', (t, check) => {
+  contract('C1a', { name: 'CUE_HINT_LINE 经 injection.surface / fixed' }, null, (t, check) => {
     const { hintLine } = cuePair(t)
     check.doesNotMatch(hintLine, /我|\b(?:I|my|me)\b/i, '线索提示行使用第一人称')
   })
@@ -530,7 +531,7 @@ describe('C1b 不把系统选中的内容说成她自己想起', () => {
       check.doesNotMatch(exp.renderTwoPart(hit, { now: c.now, lang }), pattern, '较早后记被说成她自己想起')
     })
   }
-  contract('C1b', { name: 'CUE_HINT_LINE 经 injection.surface / fixed' }, '线索提示把系统查表说成“我好像有点印象”', (t, check) => {
+  contract('C1b', { name: 'CUE_HINT_LINE 经 injection.surface / fixed' }, null, (t, check) => {
     const { hintLine } = cuePair(t)
     check.doesNotMatch(hintLine, pattern, '线索提示行把系统查表说成她自己想起')
   })
@@ -546,7 +547,7 @@ describe('C1c 不替她拟台词', () => {
       check.doesNotMatch(modelText(c, out), pattern, `${item.name} / ${lang}`)
     })
   }
-  contract('C1c', { name: 'CUE_HINT_LINE 经 injection.surface / fixed' }, '设计方明确整句同时属于替她拟台词（packages/core/lib/cue-table.js:23）', (t, check) => {
+  contract('C1c', { name: 'CUE_HINT_LINE 经 injection.surface / fixed' }, null, (t, check) => {
     const { hintLine } = cuePair(t)
     check.doesNotMatch(hintLine, pattern, '线索提示行替她拟台词')
   })
@@ -1147,7 +1148,7 @@ describe('C8 私聊记录不能按群聊受众取出', () => {
     const own = waking.buildWakingBlock(c.data, PRIVATE, { now: c.now })
     assert.ok(own.includes(MARK.open), own)
   })
-  contract('C8', { name: 'waking.buildWakingBlock 显式 allowGroup 仍按记录来源隔离' }, 'allowGroup 开启后读取所有未封存经历，没有逐条判断来源会话（packages/core/lib/waking.js:18-20,54-77）', (t, check) => {
+  contract('C8', { name: 'waking.buildWakingBlock 显式 allowGroup 仍按记录来源隔离' }, null, (t, check) => {
     const c = fixture(t, { chatKey: PRIVATE })
     const out = waking.buildWakingBlock(c.data, GROUP, { now: c.now, allowGroup: true })
     assert.ok(out.includes(GROUP_TEXT), 'allowGroup 的群聊正对照不可见')

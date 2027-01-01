@@ -50,6 +50,7 @@ eraseExperience(dir, {
 | `id` 不是合法经历键（空、含空白、逗号或竖线、不是字符串） | `INVALID_EXPERIENCE_KEY` |
 | `reason` 或 `actor` 缺失或全是空白，或 `reason` 超过 500 个 UTF-16 代码单元（去空白前计） | `INVALID_INPUT` |
 | 给的是经历文件里某条记录的旧 id，不是任何记录的当前 id | `ERASE_NEEDS_CURRENT_ID` |
+| 编号属于想象抽屉，包括已经放下的条目 | `ERASE_IMAGINED_ENTRY` |
 | 这条经历有弱旧 id：除死旧 id 外，旧 id 出现在多行（含重复行）或墓碑键里 | `ERASE_SHARED_ALIAS` |
 | 经历文件有坏行（解析不了，或不合格） | `ERASE_RECORDS_CORRUPT` |
 | 墓碑文件有坏行 | `ERASE_TOMBSTONES_CORRUPT` |
@@ -62,6 +63,8 @@ eraseExperience(dir, {
 | 检测到恢复备份（导入）中断，记忆目录不在或被另建 | `ERASE_IMPORT_INTERRUPTED` |
 
 归属报错不列别的经历的 id。**当前 id 优先**：一个旧 id 如果恰好是另一条经历的当前 id，按它撤回会删掉另一条。
+
+想象抽屉的条目不能用这里撤回，拒绝时什么都不动。要放下用 `letGoImagined`：放下后默认不再列出，原文仍留在 `imagined-events.jsonl`。只有编号不是任何经历、也没有墓碑时才检查抽屉；抽屉读不出来时仍回「没有这条」，但 `warning` 会说明没法确认编号是否属于想象。
 
 遇到 `ERASE_NEEDS_CURRENT_ID`，先用 `then-later read --data <数据根>` 核实当前 id 再撤回（要列封存记录加 `--sealed true`）。遇到 `ERASE_SHARED_ALIAS`，说明这条经历的旧 id 上的事件说不清归谁，库不替她判断，需要人工处理（比如先核对、迁移成带当前 id 的数据再撤回）。
 

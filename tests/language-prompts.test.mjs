@@ -6,8 +6,14 @@ import { cueHintLine, CUE_HINT_LINE } from '../packages/core/lib/cue-table.js'
 import { resolveLang } from '../packages/core/lib/env.js'
 
 const card = { enabled: true, name: 'Lamp', memoryDir: 'memory', today: '2026-01-02', extra: 'Rest' }
-const zh = '（这件事我好像有点印象，但不一定对得上；你要是想听，我再往下想。）'
-const en = '(This may be related, but it might not be the same thing.)'
+const zh = '（下面这件只对上了一点线索，不一定是对方说的那件；拿不准就先问一句。）'
+const en = '(The item below matches only some cues and may not be what the user means; ask a clarifying question if unsure.)'
+
+test('线索提示说明只对上一点，不替记忆主人说话', () => {
+  assert.equal(CUE_HINT_LINE, zh)
+  assert.equal(cueHintLine({ lang: 'en' }), en)
+  assert.doesNotMatch([zh, en].join('\n'), /我|\b(?:I|my|me)\b/i)
+})
 
 test('直接调库不传语言就是中文，不跟环境走；命令行按显式、新旧变量、系统的顺序选', t => {
   assert.equal(CUE_HINT_LINE, zh)

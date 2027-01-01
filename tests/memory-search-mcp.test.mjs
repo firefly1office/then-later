@@ -53,6 +53,16 @@ test('工具规格：名字、标题、只读标注、说明、schema 写死；�
   for (const readonly of [false, true]) assert.ok(!buildTools(cfgFor(data, { profile: 'compact', owner: true, readonly })).some((x) => x.name === 'memory_search'))
 })
 
+test('memory_search 主动查一个汉字也能命中', (t) => {
+  const data = tmp(t)
+  writeStore(memOf(data), { exp: [rec('cat', '院子里有一只猫')] })
+  const res = searchOf(cfgFor(data)).run({ query: '猫' })
+  assert.equal(res.ok, true)
+  assert.equal(res.status, 'ok')
+  assert.match(res.text, /院子里有一只猫/)
+  assert.equal(searchOf(cfgFor(data)).run({ query: '他呢' }).status, 'none')
+})
+
 // ---------------------------------------------------------------- 会话键：owner × readonly 四种组合
 test('8 会话键：owner 开关和 readonly 开关四种组合；空串放行；全是空白的键、不是字符串的键两种模式都挡', (t) => {
   const data = tmp(t)

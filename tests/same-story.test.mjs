@@ -162,8 +162,8 @@ test('一天记了两件，想起一件时不说「那天就这些」', t => {
   const { mem } = store(t)
   const one = exp.addExperience(mem, { text: '林舟摔伤了膝盖' })
   exp.addExperience(mem, { text: '买了新的琴弦' })
-  assert.match(exp.renderTwoPart(exp.currentView(mem, one.id)), /以上是这条写下的全部；没写下的，我不记得。/)
-  assert.match(exp.renderTwoPart(exp.currentView(mem, one.id), { lang: 'en' }), /That is everything in this entry; what was not written down, I do not remember\./)
+  assert.match(exp.renderTwoPart(exp.currentView(mem, one.id)), /以上是这条写下的全部；没写下的，这里没有。/)
+  assert.match(exp.renderTwoPart(exp.currentView(mem, one.id), { lang: 'en' }), /That is everything in this entry; what was not written down is not here\./)
 })
 
 test('昨天只补了想法、结了件事：醒来不说「昨天你没有留下记录」', t => {

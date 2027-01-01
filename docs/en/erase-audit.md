@@ -61,6 +61,7 @@ The following preflight errors throw with a `code`. They leave records, events, 
 | The id is not a nonempty string or contains whitespace, a comma (`,` or `，`) or a vertical bar | `INVALID_EXPERIENCE_KEY` |
 | Missing or blank `reason` or `actor`, or a reason longer than 500 UTF-16 code units before trimming | `INVALID_INPUT` |
 | A record in the experiences file has this legacy id and no record has it as its current id | `ERASE_NEEDS_CURRENT_ID` |
+| The id belongs to the imagined drawer, including an entry already let go | `ERASE_IMAGINED_ENTRY` |
 | The experience has a weak legacy id. A legacy id that is not dead is weak if it occurs on multiple rows (even duplicates) or among the tombstone keys. | `ERASE_SHARED_ALIAS` |
 | An experience row cannot be parsed or is invalid | `ERASE_RECORDS_CORRUPT` |
 | A tombstone row is invalid | `ERASE_TOMBSTONES_CORRUPT` |
@@ -73,6 +74,8 @@ The following preflight errors throw with a `code`. They leave records, events, 
 | An interrupted import was detected and the memory directory is missing or has been recreated | `ERASE_IMPORT_INTERRUPTED` |
 
 Ownership errors omit other experiences' ids. **Current ids take priority.** If a legacy id is another experience's current id, using it withdraws that other experience.
+
+An imagined-drawer entry cannot be withdrawn here; refusal changes nothing. Use `letGoImagined` instead: the entry is hidden by default, while its text remains in `imagined-events.jsonl`. The drawer is checked only when the id belongs to no experience and has no tombstone. If the drawer cannot be read, the receipt still says the id is absent, but adds a `warning` that its imagined ownership could not be confirmed.
 
 For `ERASE_NEEDS_CURRENT_ID`, check the current id with `then-later read --data <data-root> --lang en`. Add `--sealed true` to list sealed records. For `ERASE_SHARED_ALIAS`, first check which experience owns the events. You may need to migrate them to current ids before withdrawing.
 

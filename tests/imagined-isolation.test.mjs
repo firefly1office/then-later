@@ -238,6 +238,7 @@ test('T6/T7 MCP（--owner true --imagined true）：除抽屉工具外的每个�
 // 允许提到抽屉文件或引用抽屉模块的文件。名单里的每一个都必须真的提到——引用删了，名单也要跟着删。
 const ALLOWED = [
   'packages/core/lib/imagined.js', // 抽屉本身
+  'packages/core/lib/erase.js', // 撤回预检只调 hasImaginedId，不接触正文
   'packages/core/lib/storage-files.js', // 只登记名字和类别
   'packages/core/lib/ops/doctor.js', // 体检：坏行个数
   'packages/core/lib/ops/damage.js', // 恢复演练、备份打完那一眼：坏行个数、坏字节在第几行

@@ -50,7 +50,7 @@ export function save(dataDir, input, reason = '', { lang = 'zh' } = {}) {
   try {
     // 走同一条追加入口：末尾没换行、文件损坏之类的问题都由 addExperience 处理
     addExperience(path.join(dataDir, 'plugin-data', 'biomimetic-memory'), {
-      text: (lang === 'en' ? 'Settings changed, by own decision: ' : '我把自己的设置改了：') + JSON.stringify(patch),
+      text: (lang === 'en' ? 'Settings changed, by own decision: ' : '设置改了，自己决定的：') + JSON.stringify(patch),
       thought: clipText(String(reason || ''), 200),
       kind: lang === 'en' ? 'decision' : '决定',
       source: 'own-decision'

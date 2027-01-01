@@ -1754,7 +1754,7 @@ const TEXT = {
     shelved: (prev) => (prev === 'done' ? '想通过一次，后来又决定先放下' : '先放下了，还没想通'),
     reopen: (prev) => (prev === 'done' ? '想通过一次，后来又决定接着想' : '放下过，后来又决定接着想'),
     unfinishedState: (u, p, d, note) => '- 当时没弄完的「' + u + '」：' + p + '（' + d + '）' + (note ? '，写了一句「' + note + '」' : ''),
-    end: '以上是这条写下的全部；没写下的，我不记得。', endMore: '没列出的那几次还留着；没写下的，我不记得。'
+    end: '以上是这条写下的全部；没写下的，这里没有。', endMore: '没列出的那几次还留着；没写下的，这里没有。'
   },
   en: {
     missing: (id) => '(' + id + ', can no longer be found)', sealedRef: '(something you sealed)', ref: (x) => pointTo(x, 'en'),
@@ -1777,7 +1777,7 @@ const TEXT = {
     shelved: (prev) => (prev === 'done' ? 'resolved once, then set aside again' : 'set aside, not resolved yet'),
     reopen: (prev) => (prev === 'done' ? 'resolved once, then picked up again' : 'set aside once, then picked up again'),
     unfinishedState: (u, p, d, note) => '- The unfinished "' + u + '": ' + p + ' (' + d + ')' + (note ? ', with a note: "' + note + '"' : ''),
-    end: 'That is everything in this entry; what was not written down, I do not remember.', endMore: 'The ones not listed are still kept; what was not written down, I do not remember.'
+    end: 'That is everything in this entry; what was not written down is not here.', endMore: 'The ones not listed are still kept; what was not written down is not here.'
   }
 }
 const textOf = (lang) => TEXT[lang === 'en' ? 'en' : 'zh']

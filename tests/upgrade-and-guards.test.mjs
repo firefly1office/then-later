@@ -191,7 +191,11 @@ test('英文查询：按词匹配、不分大小写，虚词不把一切拉进�
 
 test('醒来块：认不出是一对一的会话键，一律不给', (t) => {
   const data = tmp(t)
-  fs.mkdirSync(memDir(data), { recursive: true })
+  const day = new Date(Date.now() - 86400000).toLocaleDateString('sv-SE')
+  putRows(memDir(data), 'self-experience.jsonl', [
+    { id: 'wake-group', day, chatKey: 'qq:group:1', then: { text: '群里的公开事', unfinished: '群里要做的事' } },
+    { id: 'wake-private', day, chatKey: 'private_1', then: { text: '私聊的秘密', unfinished: '私聊要做的事' } }
+  ])
   for (const key of ['group_1', 'qq:group:1', 'discord:channel:9', 'room-42']) {
     assert.equal(waking.buildWakingBlock(data, key), '', key)
     assert.equal(waking.consumeWaking(data, key), false, key)
@@ -199,7 +203,9 @@ test('醒来块：认不出是一对一的会话键，一律不给', (t) => {
   for (const key of ['private_1', 'private:1', 'local:owner', 'local_owner']) {
     assert.match(waking.buildWakingBlock(data, key), /【醒来】/, key)
   }
-  assert.match(waking.buildWakingBlock(data, 'qq:group:1', { allowGroup: true }), /【醒来】/)
+  const group = waking.buildWakingBlock(data, 'qq:group:1', { allowGroup: true })
+  assert.match(group, /群里的公开事|群里要做的事/)
+  assert.doesNotMatch(group, /私聊的秘密|私聊要做的事/, '私聊的没出来')
 })
 
 test('睡前留言：目录还没有也能写', (t) => {

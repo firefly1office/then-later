@@ -205,6 +205,30 @@ test('靠单字进来的一条太长、整条放不下时，不截一段交出�
   assert.deepEqual([result.status, result.moreGroups], ['partial', 1])
 })
 
+test('主动查切不出词时，一个汉字就够；自动排名和原有词的规则不变', (t) => {
+  const rows = [row('猫', '院子里有一只猫'), row('狗', '门口来了一只狗', 1), row('别的', '书放在桌上', 2)]
+  assert.deepEqual(shown(searchRows(rows, '猫')), ['猫'])
+  assert.deepEqual(shown(searchRows(rows, '猫 狗')), ['猫', '狗'])
+  for (const query of ['的', '了', '呢', '他呢', '什么']) assert.equal(searchRows(rows, query).status, 'none', query)
+  assert.equal(searchRows(rows, '猫 狗熊').status, 'none', '能切出词的查询不启用单字兜底')
+  assert.deepEqual(rankAll(rows, '猫').ranking, [])
+  assert.deepEqual(rankAll(rows, '猫', null, { queryOnly: true }).ranking, [])
+  assert.equal(searchRows([row('英文', 'cat')], 'c').status, 'none')
+  assert.equal(searchRows([row('数字', '7')], '7').status, 'none')
+  const own = lookUp(library(t, ['院子里有一只猫']), '猫')
+  assert.equal(own.status, 'ok')
+  assert.equal(own.items[0].cover, null)
+})
+
+test('单字命中的长记录，摘录落在那个字附近', () => {
+  const text = '前'.repeat(2500) + '猫' + '后'.repeat(2500)
+  const result = searchRows([row('附近', text)], '猫', { maxChars: 2000 })
+  const record = result.items[0].records[0]
+  assert.equal(record.truncated, true)
+  assert.ok(record.fields[0].text.includes('猫'))
+  assert.ok(record.fields[0].text.length < text.length)
+})
+
 // 照说明另写一遍，不看库里的写法：词的一份用公开的 BM25（一组的字段用换行接起来，词不会跨行），单字的一份从头数
 const real = text => [...text].filter(char => /^\p{Script=Han}$/u.test(char) && !FUNCTION_CHARS.has(char))
 // 停用的词都是两三个字：从左往右一处处看，先认三个字的，认出来就整个跳过

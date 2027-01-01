@@ -40,6 +40,7 @@ import { buildIdentityTable, tombstoneBasis, classifyRow, isExperienceKey } from
 import { inputError } from './write-receipt.js'
 import { DERIVED_OWNERS, withdrawnCurs } from './withdrawal-plan.js'
 import { classifyEntry, isLeftoverCopy } from './storage-files.js'
+import { hasImaginedId } from './imagined.js'
 
 const RECORDS = 'self-experience.jsonl'
 // 挂在这条经历上的事件文件：撤回了就一起删。
@@ -356,7 +357,18 @@ export function eraseExperience(dir, { id, reason = '', actor = '', now = new Da
         if (storeJson && (!one.ok || one.cur !== key)) throw refuse('库里还有这条经历的记录，可是内容和 id 对不上，这次不撤，需要人工处理：' + key + '。（store record identity is uncertain）', 'ERASE_STORE_RECORD_UNCERTAIN')
       } else {
         // 独写（dualWrite:false）的记录只在库里：只认主键就是这个 id、内容 id 也是它、没有任何旧 id、不在墓碑里的那一行
-        if (!storeJson) return { ok: true, id: key, alreadyGone: true, at: '', reason: '', actor: '', hash: undefined, tombstone: false, cleaned: 0, auditFailed: false, removed, ...leftoverCopies(dir) }
+        if (!storeJson) {
+          const tail = leftoverCopies(dir)
+          try {
+            if (hasImaginedId(dir, key)) {
+              throw refuse('这是想象抽屉里的一条，这里撤不了，什么都没动。要放下用 letGoImagined；放下以后不再列出来，写下的字还留在 imagined-events.jsonl 里。（This id belongs to the imagined drawer and cannot be withdrawn here; nothing was changed. Use letGoImagined instead: it will no longer be listed, while the written text remains in imagined-events.jsonl.）', 'ERASE_IMAGINED_ENTRY')
+            }
+          } catch (error) {
+            if (error.code === 'ERASE_IMAGINED_ENTRY') throw error
+            tail.warning = [tail.warning, '没法确认这个编号是不是想象抽屉里的：抽屉文件读不出来。这次没有撤任何经历。（Could not confirm whether this id belongs to the imagined drawer because the drawer could not be read. No experience was withdrawn.）'].filter(Boolean).join(' ')
+          }
+          return { ok: true, id: key, alreadyGone: true, at: '', reason: '', actor: '', hash: undefined, tombstone: false, cleaned: 0, auditFailed: false, removed, ...tail }
+        }
         if (!one.ok || one.cur !== key || one.raw || table.TK.has(key)) {
           throw refuse('库里这条记录的身份核不清（内容 id 对不上、带旧 id 或在墓碑里出现过），这次不撤，需要人工处理：' + key + '。（store record identity is uncertain）', 'ERASE_STORE_RECORD_UNCERTAIN')
         }

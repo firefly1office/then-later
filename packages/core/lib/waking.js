@@ -73,6 +73,7 @@ export function buildWakingBlock(dataDir, chatKey, { now = new Date(), allowGrou
   const W = WAKE[lang === 'en' ? 'en' : 'zh']
   const key = String(chatKey || '').trim()
   if (!mayShow(key, allowGroup)) return ''
+  const oneToOne = isPrivateScope(key)
 
   const dir = path.join(dataDir, 'plugin-data', 'biomimetic-memory')
   // 显式读取（strict）：在「今天已经醒来过」这类业务性提前返回之前，先确认封存状态读得出来
@@ -95,16 +96,18 @@ export function buildWakingBlock(dataDir, chatKey, { now = new Date(), allowGrou
       // 出处封存了、撤回了的，跟着它的也不出现：跟搜索、到时候想起用同一份取行
       const rows = sourcedVisibleRows(dir).map((r) => ({
         id: r.id, day: r.day,
+        chatKey: r.chatKey,
         wrote: r.day || localDay(r.at),
         text: r.then.text,
         then: r.then,
         happened: happenedOn(r),
         later: laterHint(afterwards(r).map((l) => l.thought), lang),
         unfinishedState: r.unfinishedState || null
-      })).filter((r) => r.text)
+      })).filter((r) => r.text && (oneToOne || r.chatKey === key))
       const y = dayStr(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))
       const yRows = rows.filter((r) => r.day === y)
-      const notes = readJsonl(path.join(dir, 'notes-to-tomorrow.jsonl'))
+      // 非一对一只摆本会话写下的；留言没有来源，不能带进群里。
+      const notes = oneToOne ? readJsonl(path.join(dir, 'notes-to-tomorrow.jsonl')) : []
       const lastNote = [...notes].reverse().find((n) => n.day === y)
 
       const lines = [W.head(today)]
