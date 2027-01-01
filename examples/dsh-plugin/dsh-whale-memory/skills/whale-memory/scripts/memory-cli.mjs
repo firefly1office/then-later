@@ -50,7 +50,10 @@ import { memoryState, envDataDir, envName, importDataRoot, otherHomeWithMemories
 
 // Windows 的 mode 只有只读位。先把原件的访问权限复制到空文件，核对后才写正文。
 function copyBookAcl(source, dest) {
-  const shell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+  const home = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0')
+  const shell = path.join(home, 'powershell.exe')
+  // 从 PowerShell 7 里运行时，会继承它的模块目录，这里的 5.1 加载不了那边的 Get-Acl。只给自带的那份。
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toUpperCase() !== 'PSMODULEPATH'))
   const script = [
     "$ErrorActionPreference = 'Stop'",
     '$acl = Get-Acl -LiteralPath $env:BOOK_SOURCE',
@@ -60,7 +63,7 @@ function copyBookAcl(source, dest) {
     '}'
   ].join('\n')
   const result = spawnSync(shell, ['-NoProfile', '-NonInteractive', '-Command', script], {
-    windowsHide: true, timeout: 10000, env: { ...process.env, BOOK_SOURCE: source, BOOK_DEST: dest }
+    windowsHide: true, timeout: 10000, env: { ...env, PSModulePath: path.join(home, 'Modules'), BOOK_SOURCE: source, BOOK_DEST: dest }
   })
   if (result.status !== 0) throw inputError('无法保留原文件权限，请另选文件名。Cannot preserve permissions. Choose another filename.')
 }
