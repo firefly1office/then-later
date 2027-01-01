@@ -200,6 +200,12 @@ test('只算问到的词，分数和次序仍逐项一样', () => {
   }
 })
 
+test('一个汉字不会让 related 自动想起', () => {
+  const dir = store(row('cat', '院子里有一只猫'))
+  assert.deepEqual(find(dir, '猫'), [])
+  assert.equal(ask(dir, '猫').reason, 'no-hit')
+})
+
 test('默认还是字面档，MCP 中英文可选 related，只有 surface 的新档配对', () => {
   const dir = store(old, newer)
   const json = obj => JSON.stringify(obj).replace(/- 现在时间：[^\\]+|- Current time: [^\\]+/g, '')

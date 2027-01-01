@@ -350,6 +350,13 @@ function readText(fd, item) {
   return r.imagining.text
 }
 
+// 撤回只核编号：不用索引，也不回读正文；放下过的仍在 items 里。
+export function hasImaginedId(dir, id) {
+  const s = scan(dir, { useIndex: false })
+  if (s.bad > 0 || (s.exists && s.size > 0 && s.valid === 0)) throw unreadable(new Error('drawer entries are invalid or ownership is unclear'))
+  return s.items.has(String(id ?? ''))
+}
+
 function withDrawer(dir, fn) {
   let fd
   try { fd = fs.openSync(eventsFile(dir), 'r') } catch (error) { throw unreadable(error) }

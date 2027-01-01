@@ -27,6 +27,8 @@ export function letGoImagined(dir: string, opts: { chatKey: string; id: string }
  * total 是符合条件的总条数。limit 不是 1 到 listMax 的整数、before 不是抽屉里的 id 时返回 { ok: false }。
  */
 export function listImagined(dir: string, opts: { chatKey: string; all?: boolean; limit?: number; before?: string }): { ok: true; imagined: true; note: string; items: ImaginedItem[]; total: number; more: boolean; next: string | null } | Fail
+/** 撤回预检：只回答编号是否在抽屉里（含已放下的），不回读正文；不用索引。读不出来或归属不明时抛。 */
+export function hasImaginedId(dir: string, id: string): boolean
 /** 认不出的行数（行坏 + 顺序坏），只给数字；从头读整份文件，不看也不写索引 */
 export function badLines(dir: string): number
 /** 抽屉文件有多大（字节），没有这个文件是 0；只看大小，不打开文件。是链接、是目录时抛 */

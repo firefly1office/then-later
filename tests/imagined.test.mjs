@@ -12,6 +12,7 @@ import { safeRemove, tmpDir } from './_safety.mjs'
 import * as exp from '../packages/core/lib/self-experience.js'
 import * as imagined from '../packages/core/lib/imagined.js'
 import * as archive from '../packages/core/lib/archive.js'
+import { eraseExperience } from '../packages/core/lib/erase.js'
 import { hybridRank } from '../packages/core/lib/hybrid-recall.js'
 import { recallDetail } from '../packages/core/lib/detail-recall.js'
 import { readLayers, readRecallLayers } from '../packages/core/lib/memory-layers.js'
@@ -170,6 +171,41 @@ test('T3 读不出来：文件是链接时拒绝读写（整库备份带不走�
   assert.throws(() => leave(mem, '一句'), (e) => e.code === 'DRAWER_NOT_REGULAR_FILE')
   assert.throws(() => imagined.listImagined(mem, { chatKey: OWNER }), (e) => e.code === 'DRAWER_NOT_REGULAR_FILE')
   assert.equal(fs.readFileSync(target, 'utf8'), '', '链接指向的文件一个字节没写')
+})
+
+test('撤回想象编号：开着和放下的都拒绝，原文不动；编号查询不带正文', (t) => {
+  const { mem } = layout(t)
+  const a = leave(mem, '想象编号甲')
+  const b = leave(mem, '想象编号乙')
+  assert.equal(imagined.letGoImagined(mem, { chatKey: OWNER, id: b.id }).ok, true)
+  const before = raw(mem)
+  for (const id of [a.id, b.id]) {
+    assert.throws(() => eraseExperience(mem, { id, reason: '测试', actor: 'self' }), error => {
+      assert.equal(error.code, 'ERASE_IMAGINED_ENTRY')
+      assert.match(error.message, /想象抽屉.*这里撤不了.*letGoImagined.*写下的字还留/)
+      assert.match(error.message, /imagined drawer.*nothing was changed.*letGoImagined.*written text remains/)
+      return true
+    })
+    assert.equal(imagined.hasImaginedId(mem, id), true)
+  }
+  assert.equal(imagined.hasImaginedId(mem, 'imag_nope'), false)
+  assert.equal(raw(mem), before)
+  for (const name of ['self-experience.jsonl', 'tombstones.jsonl', 'audit.jsonl']) assert.equal(fs.existsSync(path.join(mem, name)), false, name)
+  const ghost = eraseExperience(mem, { id: 'imag_nope', reason: '测试', actor: 'self' })
+  assert.equal(ghost.alreadyGone, true)
+  assert.equal(ghost.tombstone, false)
+  assert.equal('warning' in ghost, false)
+})
+
+test('撤回预检读不出抽屉：原回执照旧，并警告没法确认编号归属', (t) => {
+  const { mem } = layout(t)
+  fs.mkdirSync(file(mem), { recursive: true })
+  const out = eraseExperience(mem, { id: 'imag_unknown', reason: '测试', actor: 'self' })
+  assert.equal(out.ok, true)
+  assert.equal(out.alreadyGone, true)
+  assert.equal(out.tombstone, false)
+  assert.match(out.warning, /没法确认.*想象抽屉|Could not confirm.*imagined drawer/)
+  assert.equal(fs.existsSync(path.join(mem, 'tombstones.jsonl')), false)
 })
 
 test('T4 行坏、顺序坏：badLines 数到；list 和写入都拒绝，只给个数不给内容；体检报出来', (t) => {

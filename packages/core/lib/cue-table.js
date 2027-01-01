@@ -6,7 +6,7 @@
 // 而大多数消息根本不涉及记忆。线索表是一个便宜的旁路：先看这条消息里有没有"她可能被问到的词"，
 // 一个都对不上就别查库。它**不做召回、不给内容**——只回答两件事：
 //   1. 要不要往下走（省掉这次全库检索）；
-//   2. 要不要在递记忆前带一句迟疑（"我好像有点印象，但不一定对得上"）。
+//   2. 要不要在递记忆前带一句迟疑（只对上一点线索，不一定是那件）。
 //
 // 默认关：不传线索表时 `surface()` 的老路径一个字节没改；这个模块纯函数、不读盘不联网。
 import { contentUnits } from './query-match.js'
@@ -26,8 +26,8 @@ export const CUE_SHORT_UNITS = 6
 const CUE_COLLATION = 'zh'
 export function cueHintLine({ lang = 'zh' } = {}) {
   return lang === 'en'
-    ? '(This may be related, but it might not be the same thing.)'
-    : '（这件事我好像有点印象，但不一定对得上；你要是想听，我再往下想。）'
+    ? '(The item below matches only some cues and may not be what the user means; ask a clarifying question if unsure.)'
+    : '（下面这件只对上了一点线索，不一定是对方说的那件；拿不准就先问一句。）'
 }
 // 老入口一直是中文。要英文用 cueHintLine({ lang: 'en' })。
 export const CUE_HINT_LINE = cueHintLine()

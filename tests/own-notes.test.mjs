@@ -149,7 +149,7 @@ test('最近一笔只写了感受，前一笔「取消了」哪个口都还说�
   // 卡片说了还有几次没列出，末句就不能说「全部」
   const card = exp.renderTwoPart(exp.currentView(mem, 'exp_b'))
   assert.match(card, /这里没列出的 2 次/)
-  assert.match(card, /\n没列出的那几次还留着；没写下的，我不记得。$/)
+  assert.match(card, /\n没列出的那几次还留着；没写下的，这里没有。$/)
   assert.doesNotMatch(card, /全部/)
 })
 

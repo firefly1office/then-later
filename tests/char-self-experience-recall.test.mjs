@@ -110,10 +110,17 @@ test('英文两段渲染只展示最近三条反向引用，最近后记命中�
     '- Most recent look back: 抵达 (2024-03-04)', '- (You looked back 3 times in all; the other 1 are in `read`)',
     '- How it felt when recalled later: 轻松 (2024-03-02)',
     '- Later, 4 look-backs mentioned it: 2024-03-05 "乙"; 2024-03-05 "丙"; 2024-03-05 "丁"; …', '',
-    'The ones not listed are still kept; what was not written down, I do not remember.'
+    'The ones not listed are still kept; what was not written down is not here.'
   ].join('\n')
   assert.equal(exp.renderTwoPart(entry, { lang: 'en' }), expected)
   assert.equal(exp.renderTwoPart(entry, { lang: 'en', now: new Date(0) }), expected)
+})
+
+test('卡片末尾只说这里没有，不替记忆主人说不记得', () => {
+  const entry = row('wording', '云帆')
+  assert.match(exp.renderTwoPart(entry), /以上是这条写下的全部；没写下的，这里没有。$/)
+  assert.match(exp.renderTwoPart(entry, { lang: 'en' }), /That is everything in this entry; what was not written down is not here\.$/)
+  assert.doesNotMatch(exp.renderTwoPart({ ...entry, later: [{ at: entry.at, thought: '一' }, { at: entry.at, thought: '二' }] }), /我不记得|I do not remember/)
 })
 
 test('节选从 80 起，刚好等长不标节选，封存行和全量开关都禁止节选', () => {

@@ -110,14 +110,21 @@ const spec = JSON.parse(fs.readFileSync(path.join(FIX, 'queries.json'), 'utf8'))
 const MEASURE_KEYS = ['id', 'day', 'at', 'matched', 'cover', 'score', 'required', 'passes']
 const embed = (text) => Float64Array.from(vec(text))
 
+const LATEST_END = '以上是这条写下的全部；没写下的，这里没有。'
+const LATEST_END_MORE = '没列出的那几次还留着；没写下的，这里没有。'
 const NEW_END = '以上是这条写下的全部；没写下的，我不记得。', OLD_END = '以上是那天留下的全部；没留下的，我不记得。'
 const NEW_END_MORE = '没列出的那几次还留着；没写下的，我不记得。'
+const LATEST_CUE = '（下面这件只对上了一点线索，不一定是对方说的那件；拿不准就先问一句。）'
+const PREVIOUS_CUE = '（这件事我好像有点印象，但不一定对得上；你要是想听，我再往下想。）'
 const canonText = (v) => v.replace(/\n- 依据后来有更新：[^\n]*/g, '')
 function canon(x) {
   return JSON.stringify(x, function (k, v) {
     if (k === 'laterSince' || k === 'laterNotes' || k === 'sameTextLater') return undefined
+    if (typeof v === 'string') v = v.replaceAll(LATEST_CUE, PREVIOUS_CUE)
     if ((k === 'truncated' || k === 'day') && ['then.', 'later.'].some((s) => String(this.field).startsWith(s))) return undefined
-    if (typeof v === 'string' && (v.includes(NEW_END) || v.includes(NEW_END_MORE))) return canonText(v.replaceAll(NEW_END, OLD_END).replaceAll(NEW_END_MORE, OLD_END))
+    if (typeof v === 'string' && [LATEST_END, LATEST_END_MORE, NEW_END, NEW_END_MORE].some(end => v.includes(end))) {
+      return canonText(v.replaceAll(LATEST_END, NEW_END).replaceAll(LATEST_END_MORE, NEW_END_MORE).replaceAll(NEW_END, OLD_END).replaceAll(NEW_END_MORE, OLD_END))
+    }
     if (k === 'note' && typeof v === 'string') return v.replace(mcp.TRY_SEARCH_NOTE.zh, '')
     if (typeof v === 'string') return canonText(v)
     if (v instanceof Set) return { $set: [...v] }

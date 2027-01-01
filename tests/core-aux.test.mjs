@@ -253,19 +253,41 @@ test('醒来块安全默认：没 chatKey 或群聊一律空白', (t) => {
   fs.mkdirSync(memDir(dataDir), { recursive: true })
   fs.writeFileSync(
     path.join(memDir(dataDir), 'self-experience.jsonl'),
-    JSON.stringify({ id: 'w1', day: yesterday(), then: { text: '昨天私下说的话' } }) + '\n',
+    [
+      { id: 'w-group', day: yesterday(), chatKey: 'group_123456', then: { text: '昨天群里说的话', unfinished: '群里还没完的事' } },
+      { id: 'w-private', day: yesterday(), chatKey: 'private_1', then: { text: '昨天私下说的话', unfinished: '私下还没完的事' } },
+      { id: 'w-legacy', day: yesterday(), then: { text: '没写会话键的私事' } }
+    ].map(row => JSON.stringify(row)).join('\n') + '\n',
     'utf8'
   )
+  fs.writeFileSync(path.join(memDir(dataDir), 'notes-to-tomorrow.jsonl'), JSON.stringify({ day: yesterday(), text: '私聊留给明天的话' }) + '\n')
 
   assert.equal(waking.buildWakingBlock(dataDir, ''), '', '没 chatKey 时不能给内容')
   assert.equal(waking.buildWakingBlock(dataDir, undefined), '')
   assert.equal(waking.buildWakingBlock(dataDir, 'group_123456'), '', '群聊默认不能给')
 
   const allowed = waking.buildWakingBlock(dataDir, 'group_123456', { allowGroup: true })
-  assert.match(allowed, /昨天私下说的话/, '显式 allowGroup 才给')
+  assert.match(allowed, /昨天群里说的话|群里还没完的事/, '显式 allowGroup 才给本会话的记录')
+  assert.doesNotMatch(allowed, /昨天私下说的话|私下还没完的事|没写会话键的私事|私聊留给明天的话/, '私聊和无来源内容不能进入群聊')
+  const own = waking.buildWakingBlock(dataDir, 'private_1')
+  assert.match(own, /昨天私下说的话|私下还没完的事/)
+  assert.match(own, /私聊留给明天的话/, '一对一仍带留言')
 
   assert.equal(waking.consumeWaking(dataDir, ''), false)
   assert.equal(waking.consumeWaking(dataDir, 'group_123456'), false)
+})
+
+test('群聊醒来块的「还有几件」不数私聊和无会话键记录', (t) => {
+  const dataDir = tmp(t)
+  const rows = []
+  for (let i = 0; i < 3; i++) rows.push({ id: 'group-' + i, day: yesterday(), chatKey: 'group_123456', then: { text: '群事' + i, unfinished: '群未完' + i } })
+  for (let i = 0; i < 4; i++) rows.push({ id: 'private-' + i, day: yesterday(), chatKey: 'private_1', then: { text: '私事' + i, unfinished: '私未完' + i } })
+  rows.push({ id: 'legacy', day: yesterday(), then: { text: '无会话键的事', unfinished: '无会话键未完' } })
+  fs.mkdirSync(memDir(dataDir), { recursive: true })
+  fs.writeFileSync(path.join(memDir(dataDir), 'self-experience.jsonl'), rows.map(row => JSON.stringify(row)).join('\n') + '\n')
+  const block = waking.buildWakingBlock(dataDir, 'group_123456', { allowGroup: true })
+  assert.match(block, /没弄完的还有 1 件/)
+  assert.doesNotMatch(block, /私事|私未完|无会话键/)
 })
 
 test('记忆块、上次想起和证据按本地日显示，纯日期不换时区', (t) => {

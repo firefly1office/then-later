@@ -150,7 +150,7 @@ export function projectRecord(row: any): ProjectedRecord
 /** 一条记录拿去算向量的几段：当时写的合成一段，每条后记各一段。assistant 说的一段都没有。field 是这一段里打头的那一栏。 */
 export function passagesOf(projected: ProjectedRecord): Array<{ field: SearchField; text: string }>
 export function scoreTexts(texts: string[], query: string): ScoreTextsResult
-export function rankAll(rows: any[], query: string, meaning?: SearchMeaning | null, options?: { queryOnly?: boolean }): RankAllResult
+export function rankAll(rows: any[], query: string, meaning?: SearchMeaning | null, options?: { queryOnly?: boolean; singleChar?: boolean }): RankAllResult
 export function searchRows(rows: any[], query: string, options?: {
   limit?: number
   maxChars?: number | null
