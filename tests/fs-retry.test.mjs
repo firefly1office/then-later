@@ -215,6 +215,24 @@ test('Markdown 更新链接指向的普通文件，保留符号链接', async t 
   assert.match(fs.readFileSync(file, 'utf8'), /书里的字/)
 })
 
+test('从 PowerShell 7 里运行也能覆盖旧稿', { skip: process.platform !== 'win32' && '只有 Windows 要抄权限' }, async t => {
+  const { root, data, dir } = memory(t)
+  addExperience(dir, { text: '换个终端' })
+  const target = path.join(root, 'book.md')
+  fs.writeFileSync(target, '旧稿')
+  // PowerShell 7 会把自己的模块目录传给子进程，系统自带的 5.1 加载不了里头的同名模块
+  const name = 'Microsoft.PowerShell.Security'
+  fs.mkdirSync(path.join(root, 'ps7', name), { recursive: true })
+  fs.writeFileSync(path.join(root, 'ps7', name, name + '.psd1'),
+    "@{ ModuleVersion = '7.0.0.0'; CompatiblePSEditions = @('Core'); PowerShellVersion = '7.0'; CmdletsToExport = @('Get-Acl', 'Set-Acl') }")
+  const before = process.env.PSModulePath
+  t.after(() => { if (before === undefined) delete process.env.PSModulePath; else process.env.PSModulePath = before })
+  process.env.PSModulePath = path.join(root, 'ps7') + ';' + (before || '')
+  const receipt = await memoryCli(t, data, target)
+  assert.equal(receipt.ok, true, JSON.stringify(receipt))
+  assert.match(fs.readFileSync(target, 'utf8'), /换个终端/)
+})
+
 import { generateTokenFile } from '../packages/core/bin/private-token.mjs'
 
 test('令牌写到一半没有发布，重试独占发布', t => {
