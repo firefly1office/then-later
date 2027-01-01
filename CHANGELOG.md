@@ -4,7 +4,17 @@
 
 ## [Unreleased]
 
-这一版主要修「单看都好、连着用就断」的地方：约好的事后来取消了，每个口都一起说；同一件事，各处说的日子、是谁说的对得上；迁到 SQLite 的目录也能搜。照常升级，记忆库不用迁移。
+### 学习实验包和稿本（改在仓库里，包还没发）
+
+- 学习包的示例按组排序，同组后来的改期和取消也会一起显示。
+- 学习包 `ask()` 返回 `not-visible` 时，只交回仍可见的条目，顺序不变。
+- 稿本 `whale-drafts` 追加中断时，只撤掉能核对的本次写入，撤不了就说从哪儿起可能有残片。
+
+## [0.52.0] - 2027-01-01
+
+这一版主要修「单看都好、连着用就断」的地方：约好的事后来取消了，每个口都一起说；同一件事，各处说的日子、是谁说的对得上；迁到 SQLite 的目录也能搜。新添的：没弄完的事可以写上哪天想起，翻记忆可以只翻跟一个人的。照常升级，记忆库不用迁移。
+
+English: this release mostly fixes places where each part looked right on its own but disagreed when used together. When a plan was later cancelled, every way of reading it now says so. Dates, and who said what, now match across recall, detail, recap and the book. Folders migrated to SQLite can be searched. New: an unfinished item can carry a day or a word to come back on, and recall can be limited to what happened with one person. Upgrade as usual; nothing has to be migrated. Before upgrading, note that a migrated folder whose JSONL file has fewer records than the database now refuses to load and says what is missing, that search results show local time, and that `surface` rejects an unknown `ranker`.
 
 ### 升级前先看
 
@@ -101,8 +111,6 @@
 - `renderFactsLine` 不再把已经换掉的旧值念成现在的。以前搬过三次家，念的是前三个旧住址。
 - 人物卡「最近说过」那句，太长截短了会加省略号。
 - 提示词的补充一个字都放不下时，不再只留分隔符，`render` 回 `appended: false`。上回没存完、核不清当前版本时会先停下，请你核对。
-- 学习包的示例按组排序，同组后来的改期和取消也会一起显示。
-- 学习包 `ask()` 返回 `not-visible` 时，只交回仍可见的条目，顺序不变。
 - 帮助里写清了没给 `--data` 时用哪个库。恢复演练的说明也写清了：恢复不了退出 1，恢复得了但有警告、跟原库有差别退出 2。
 - 同时往一个目录备份时，不再互删刚打的包。上次没收尾的那份会跳过，留了超过一天的点名提醒。
 - 编号相同却核不准撤回的是哪一稿时，保留旧备份并提醒。

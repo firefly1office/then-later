@@ -2,7 +2,7 @@
   "name": "then-later",
   "private": true,
   "exports": { ".": "./packages/core/index.js", "./*": "./*" },
-  "version": "0.51.0",
+  "version": "0.52.0",
   "description": "Autobiographical memory for an AI companion: then / later, append-only",
   "type": "module",
   "engines": {
