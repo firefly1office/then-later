@@ -28,10 +28,11 @@ import { withConsistentRead } from './consistent-read.js'
 import { assertSealStorage } from './seal-storage.js'
 import { joinLines } from './stored-lines.js'
 import { meaningForQuery, queryVector } from './meaning-query.js'
+import { DB_FILE } from './sqlite-store.js'
 
 const DAY = 24 * 3600 * 1000
-const invalidVector = () => Object.assign(new Error('SEARCH_ARG_INVALID'), { code: 'SEARCH_ARG_INVALID' })
-const hasSqlite = dir => Boolean(fs.statSync(path.join(dir, 'memory.sqlite'), { throwIfNoEntry: false }))
+const invalidVector = () => Object.assign(new Error("vector and embedKind go together and need ranker 'related': a nonzero vector of finite numbers, and the name of the model that made it.（vector 和 embedKind 要一起给，只配 ranker: 'related'：一个非零的有限数值向量，和算它的模型名。）"), { code: 'SEARCH_ARG_INVALID' })
+const hasSqlite = dir => Boolean(fs.statSync(path.join(dir, DB_FILE), { throwIfNoEntry: false }))
 
 function alreadyInHistory(original, history) {
   const needle = original.trim()
@@ -91,9 +92,9 @@ export function surface(memDir, { chatKey = '', text = '', seen = {}, history, e
     assertSealStorage(memDir)
     const options = { text, seen, history, now, mode, ranker, cueTable, cueGate, turn, cueHint, cuePrefilter, cueMinCover, withVector }
     if (ranker === 'related' && String(text || '').trim()) {
-      if (withVector && hasSqlite(memDir)) return planSurface(memDir, options, null, null, { used: false, reason: 'sqlite' })
-      const meaning = withVector ? meaningForQuery(memDir, text, { vector: normalizedVector, embedKind }) : null
-      return internals.planRelated(memDir, text, (matches, fallback) => planSurface(memDir, options, matches, fallback), unsure, meaning)
+      const unavailable = withVector && hasSqlite(memDir) ? { used: false, reason: 'sqlite' } : null
+      const meaning = withVector && !unavailable ? { ...meaningForQuery(memDir, text, { vector: normalizedVector, embedKind }), auto: true } : null
+      return internals.planRelated(memDir, text, (matches, fallback) => planSurface(memDir, options, matches, fallback, unavailable), unsure, meaning)
     }
     openView(memDir)
     return planSurface(memDir, options)

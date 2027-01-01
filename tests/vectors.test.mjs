@@ -24,7 +24,7 @@ const later = (dir, id, thought) => assert.equal(exp.reviseExperience(dir, { id,
 const seal = (dir, id, sealed = true) => assert.equal(exp.setSealed(dir, { id, sealed }).ok, true)
 const erase = (dir, id) => eraseExperience(dir, { id, actor: 'self', reason: '不想留' })
 // 认不认得中文、英文在 embed-quiz.test.mjs，太长的怎么截在 embed-too-long.test.mjs，这里只看补了几段；没说好就截短了的，在这里露出来
-const counts = ({ languages, left, truncated, ...rest }) => truncated ? { ...rest, truncated } : rest
+const counts = ({ languages, left, calm, truncated, ...rest }) => truncated ? { ...rest, truncated } : rest
 const refresh = async (dir, embed, more = {}) => counts(await refreshVectors(dir, { embed, embedKind: KIND, ...more }))
 const fill = async (dir, embed, more = {}) => counts(await fillVectors(dir, { embed, embedKind: KIND, ...more }))
 // 只共享序列化后的原文。封存、撤回和换库都在独立目录里做。

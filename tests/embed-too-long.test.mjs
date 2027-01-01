@@ -19,7 +19,7 @@ const DAMP = '雨下了一整天，灯塔里又潮又冷。'
 const words = (count) => DAMP.repeat(Math.ceil(count / DAMP.length)).slice(0, count)
 const size = (text) => [...text].length
 const over = (texts, max) => texts.some((text) => size(text) > max)
-const refresh = async (dir, embed, more = {}) => { const { languages, ...rest } = await refreshVectors(dir, { embed, embedKind: KIND, ...more }); return rest }
+const refresh = async (dir, embed, more = {}) => { const { languages, calm, ...rest } = await refreshVectors(dir, { embed, embedKind: KIND, ...more }); return rest }
 const cuts = (dir, id) => linesOf(dir, id).map(({ cut }) => cut)
 
 // 四段：一条长的带一条长后记，两条短的。长的 1,800 字，后记 700 字

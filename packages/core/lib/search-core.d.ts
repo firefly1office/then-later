@@ -137,6 +137,12 @@ export interface SearchMeaning {
   known?: boolean
   /** 存着的向量跟问句的是不是同一个模型算的；false 就照字面排。不给当是。 */
   same?: boolean
+  /** 定门槛用的 100 句闲话的向量。没齐给 null；不给，一个词都没对上时照旧是没有。 */
+  calm?: ArrayLike<number>[] | null
+  /** 认得出是哪个模型、哪一批闲话，换了就不用进程里留着的相似度。跟 calm 一起给。 */
+  identity?: string
+  /** 自动想起用：缺向量的当没有，不整次退回字面。 */
+  auto?: boolean
 }
 
 /** 附块用的 df 上限 K（每个具体词元最多出现在几组里才算数）。 */

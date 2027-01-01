@@ -143,7 +143,7 @@ async function fillFileVectors(dir, { embed, embedKind, max = Infinity, skip = n
     const same = sameModel(old.probe, unpackVector(probe)) && samePrefixes(old.prefixes, prefixes)
     const kept = new Map(same ? [...old.lines].filter(([key]) => now.has(key)) : [])
     const calm = new Map(same ? [...old.calm].filter(([key]) => key.startsWith(SMALL_TALK_BATCH + '\n')) : [])
-    return { kept, calm, same, languages: old.languages, texts: old.texts, tidy: same ? old.tidy : !old.texts && !old.calmTexts && !old.probe }
+    return { kept, calm, same, languages: old.languages, texts: old.texts, calmTexts: old.calmTexts, tidy: same ? old.tidy : !old.texts && !old.calmTexts && !old.probe }
   }
   const { kept, calm: keptCalm, same, languages: known, texts, tidy } = look(planned)
   // 头一回用这个模型，先考它认不认得中文、英文。考过的记在头一行，模型没换就不再考
@@ -160,10 +160,8 @@ async function fillFileVectors(dir, { embed, embedKind, max = Infinity, skip = n
     .concat(longer ? short.map(([key]) => [key, planned.get(key)]) : [])
   const calmWanted = planned.size && !skipCalm ? SMALL_TALK_LINES.map((text, index) => [SMALL_TALK_BATCH + '\n' + index, { text, index }])
     .filter(([key]) => !keptCalm.has(key)) : []
-  const done = { added: 0, removed: 0, failed: 0, missing: 0, truncated: 0, languages,
+  const done = { added: 0, removed: 0, failed: 0, missing: 0, calm: calmWanted.length, truncated: 0, languages,
     left: wanted.length + calmWanted.length + (only && short.length ? 1 : 0) }
-  // 新指标可直接读；不放进 JSON，避免没传新参数的调用多一个序列化字段。
-  Object.defineProperty(done, 'calm', { value: calmWanted.length, writable: true })
   let fresh = new Map()
   let freshCalm = new Map()
   // 等向量的时候库可能变了：写之前拿着写锁重新看一遍，这会儿封存了、撤回了的不写。
@@ -184,12 +182,12 @@ async function fillFileVectors(dir, { embed, embedKind, max = Infinity, skip = n
     }
     for (const [key, { vector, index }] of freshCalm) {
       if (!now.size || keptCalm.has(key)) continue
-      addCalm.push({ index, line: JSON.stringify({ v: 1, type: 'calm', model: embedKind, batch: SMALL_TALK_BATCH, index, vector }) })
+      addCalm.push({ line: JSON.stringify({ v: 1, type: 'calm', model: embedKind, batch: SMALL_TALK_BATCH, index, vector }) })
     }
     const file = path.join(dir, VECTORS_FILE)
     const lines = [...kept.values(), ...add]
-    const calmLines = [...keptCalm.values(), ...addCalm].sort((a, b) => (a.index ?? 0) - (b.index ?? 0))
-    if (!tidy || kept.size !== texts || keptCalm.size !== calmTexts || !same || (add.length && calmLines.length)) {
+    const calmLines = [...keptCalm.values(), ...addCalm]
+    if (!tidy || kept.size !== texts || keptCalm.size !== calmTexts || !same) {
       const first = JSON.stringify({ v: 1, type: 'probe', model: embedKind, languages,
         ...((prefixes.query || prefixes.text) ? { prefixes } : {}), vector: probe })
       const nl = Buffer.from('\n')
@@ -257,11 +255,12 @@ async function fillFileVectors(dir, { embed, embedKind, max = Infinity, skip = n
 }
 
 /**
- * refreshVectors(dir, { embed, embedKind, max }) → { added, removed, failed, missing, truncated, languages }。
+ * refreshVectors(dir, { embed, embedKind, max, prefixes }) → { added, removed, failed, missing, calm, truncated, languages }。
  * truncated：有几段太长、服务收不下，只算了开头。languages：{ zh, en }，这个模型认不认得中文、英文；
  * 不认得的那种，searchMemory 遇到那种话的问句就照字面排。
  * embed：收一批字，还一批向量（可以是 Promise），一段一个。它会拿到库里全部没封存的原文，接外面的服务就等于发出去。
  * embedKind：模型的名字，跟 searchMemory 用同一个。max：这回最多算几段，不给就全算。
+ * prefixes：{ query, text }，e5 一类模型要在问句和存的前面各加一段字；换了就全部重算。calm：定门槛用的闲话还差几句，不占 max。
  */
 export async function refreshVectors(dir, options = {}) {
   const { embed, embedKind, max } = options ?? {}
@@ -269,7 +268,6 @@ export async function refreshVectors(dir, options = {}) {
   if (typeof dir !== 'string' || dir === '' || typeof embed !== 'function' || typeof embedKind !== 'string' || !embedKind.trim() || !prefixes ||
     (max !== undefined && !(Number.isSafeInteger(max) && max >= 1)) ||
     Reflect.ownKeys(options).some((key) => !OPTION_KEYS.has(key))) throw searchError('SEARCH_ARG_INVALID')
-  const result = await fillVectors(dir, { embed, embedKind, max, prefixes })
-  const { left, ...done } = result
-  return Object.defineProperty(done, 'calm', { value: result.calm })
+  const { left, ...done } = await fillVectors(dir, { embed, embedKind, max, prefixes })
+  return done
 }

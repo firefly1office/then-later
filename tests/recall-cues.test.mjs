@@ -73,7 +73,8 @@ test('原文一个词、线索一个词不能凑成两个证据', (t) => {
 test('没线索、没新参数：旧夹具逐字节一致', (t) => {
   const fixture = JSON.parse(fs.readFileSync(new URL('./fixtures/recall-cues-baseline.json', import.meta.url), 'utf8'))
   const dir = writeStore(tmp(t), { exp: fixture.rows })
-  const stable = value => JSON.stringify(value).replace(/- 现在时间：[^\\"]+/g, '- 现在时间：<动态>')
+  // 夹具是改之前存的；卡片末句后来从「我不记得」改成「这里没有」，跟这里要核的无关
+  const stable = value => JSON.stringify(value).replace(/- 现在时间：[^\\"]+/g, '- 现在时间：<动态>').replaceAll('没写下的，这里没有。', '没写下的，我不记得。')
   for (const ranker of ['literal', 'hybrid', 'related']) {
     const now = Date.parse('2026-01-01T00:00:00Z')
     const results = fixture.queries.map(text => {

@@ -1343,8 +1343,6 @@ function buildExperienceRow(dir, { text, scene = '', feeling = [], thought = '',
   const now = new Date()
   const remind = remindState({ remindOn, remindWhen, unfinished: safeUnfinished }, now)
   const cues = recallCuesState(recallCues)
-  // 新参数没写时，不沿用 state 里同名的旧值；直接塞 state 的宿主由 cuesOf 在读取端兜底。
-  const { recallCues: ignoredCues, ...givenState } = state && typeof state === 'object' ? state : {}
   const occupied = writeContext(dir, backend)
   let id = ''
   for (let attempt = 0; attempt < 10000; attempt += 1) {
@@ -1369,7 +1367,7 @@ function buildExperienceRow(dir, { text, scene = '', feeling = [], thought = '',
       thought: safeThought,
       unfinished: safeUnfinished,
       quote: quote && quote.text ? { text: tooLong('quote', quote.text, 500), source: tooLong('quote.source', quote.source || '', 120) } : null,
-      state: { at: now.toISOString(), ...givenState, ...remind, ...cues }
+      state: { at: now.toISOString(), ...(state && typeof state === 'object' ? state : {}), ...remind, ...cues }
     },
     later: [],
     status: 'kept'
@@ -1661,12 +1659,17 @@ function relatedRank(rows, query, fallback, meaning = null) {
     let start = 0
     if (rank.vectors?.used) {
       const group = groups[ranking[0]]
-      const nearest = group?.nearest
-      if (!nearest || (!nearest.ownPass && !nearest.cuePass)) return
-      const via = nearest.ownPass ? 'meaning' : 'cue'
-      const hit = { ...nearest.record.row, matchedIn: via === 'cue' ? ['cue'] : [], matchedLater: [], via }
+      const { record, via, own } = group.nearest
+      const later = via === 'meaning' ? own.field.laterIndex : undefined
+      const hit = { ...record.row, matchedIn: [via === 'cue' ? 'cue' : later === undefined ? 'then' : 'later'],
+        matchedLater: later === undefined ? [] : [record.row.later[later]], ...(via ? { via } : {}) }
       // 配对仍只看头名的字面锚；意思命中不能替后来的记录放宽证据。
-      const { anchors } = evidence(units, nearest.record.fieldTokens)
+      const { anchors } = evidence(units, record.fieldTokens)
+      if (!via) {
+        // 不够像就不给，也不退回字面那道关。「拿不准也递」的照旧要沾一个词
+        if (fallback && (anchors.size || record.cueTokens.some(cue => evidence(units, [cue]).anchors.size))) fallback.hit = hit
+        return
+      }
       yield { hit, anchors, score: group.score }
       start = 1
     }

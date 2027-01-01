@@ -25,8 +25,8 @@ export interface RefreshVectorsResult {
   failed: number
   /** 还差几段记忆，算不出来的也在里面；不数线索以外的闲话 */
   missing: number
-  /** 200 句闲话还差几句。可直接读取；为保持旧序列化形状，不枚举、不进 JSON。 */
-  readonly calm: number
+  /** 定门槛用的 200 句闲话还差几句；没齐之前，一个词都没对上的照旧说没有 */
+  calm: number
   /** 现在有几段是只算了开头的：太长，服务收不下。每次补算会拿一段试试收不收得更长，收得下就全部重算 */
   truncated: number
   /**

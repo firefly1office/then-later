@@ -53,7 +53,7 @@ test('两头各找十次，中十次算认得，九次不算；中文、英文�
 
 test('refreshVectors 的返回里写着；记在认模型那一行，模型没换不再考，换了重考', async (t) => {
   const dir = writeStore(tmp(t), { exp: ROWS }), english = fakeEmbed({ knows: ['en'] })
-  assert.deepEqual(await refresh(dir, english), { added: 4, removed: 0, failed: 0, missing: 0, truncated: 0, languages: { zh: false, en: true } })
+  assert.deepEqual(await refresh(dir, english), { added: 4, removed: 0, failed: 0, missing: 0, calm: 0, truncated: 0, languages: { zh: false, en: true } })
   assert.equal(english.quizzed, 40)
   assert.deepEqual(vectorLines(dir)[0].languages, { zh: false, en: true })
   assert.deepEqual((await refresh(dir, english)).languages, { zh: false, en: true })
@@ -98,7 +98,7 @@ test('考到一半断了：当服务不通，什么都不写，下回从头考�
   await assert.rejects(refresh(dir, async (texts) => { if (left-- <= 0) throw Error('connection reset'); return base(texts) }), { code: 'SEARCH_EMBED_FAILED' })
   assert.equal(fs.existsSync(vectorsFile(dir)), false)
   const picky = fakeEmbed({ refuse: (text) => text === QUIZ.zh[3][1] })
-  assert.deepEqual(await refresh(dir, picky), { added: 4, removed: 0, failed: 0, missing: 0, truncated: 0, languages: { zh: true, en: true } })
+  assert.deepEqual(await refresh(dir, picky), { added: 4, removed: 0, failed: 0, missing: 0, calm: 0, truncated: 0, languages: { zh: true, en: true } })
 })
 
 test('考着考着服务出了错：哪怕只差一句，也不存结论，好了从头考', async (t) => {

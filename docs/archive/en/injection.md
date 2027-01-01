@@ -30,8 +30,6 @@ r.confirm()                      // rule 6: record "recalled" only once it is in
 
 The host saves `seen` itself: the same `id` is not handed back again within 24 hours.
 
-`recallCues` can be saved to help find an entry later; they never appear in its card. With `ranker: 'related'`, `vector` and `embedKind`, only the top record whose meaning clears the threshold derived from 100 small-talk sentences is handed back. There is no fallback to the literal gate when it fails.
-
 ## What the prompt has to say
 
 `renderTwoPart()`'s real output looks like this (the labels are exactly 【当时】 and 【现在】):

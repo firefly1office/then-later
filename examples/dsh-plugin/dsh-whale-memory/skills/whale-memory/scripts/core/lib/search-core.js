@@ -8,6 +8,7 @@ import { SAID, fitCount, indentFollowing } from './stored-lines.js'
 import { parseTime } from './instant.js'
 import { cuesOf } from './recall-cues.js'
 import { quietLine } from './quiet-line.js'
+import { dot, keyOf } from './vector-file.js'
 
 const ASCII = /^[a-z]+$/
 
@@ -279,6 +280,7 @@ function addCharScores(groups, query, { keys, singleChar }) {
       for (const { field } of [...record.fieldTokens, ...record.cueTokens]) for (const char of charsOf(field.text)) {
         len++
         if (!chars.has(char)) continue
+        if (charsOnly) record[field.kind === 'recallCue' ? 'cueHit' : 'ownHit'] = true
         tf.set(char, (tf.get(char) || 0) + 1)
         own.add(char)
       }
@@ -320,96 +322,70 @@ export function passagesOf({ fields, meta }) {
   }))
 }
 
-// 按意思找：每一组取跟问句最像的那一条，跟字面分各占一半，重新排先后。
-// 原文缺向量仍让整次退回字面；线索缺向量只当那段不存在。calm 由公开搜索传入，没齐就报 line。
-function byMeaning(groups, ranking, meaning) {
-  const { query, of, known = true, same = true, calm, embedKind, prefixes, language } = meaning
-  const hasQuietLine = calm !== undefined
-  if (!groups.length || (!ranking.length && !hasQuietLine)) return { vectors: { used: false, reason: 'no-hit' } }
+// 按意思找：每一组取跟问句最像的那一条，跟字面分各占一半，重新排先后。一条有多像，看它的原文、后记、线索里最像的那一段。
+// meaning 是 { query, of, known, same, calm, identity, auto }：query 是问句的向量，of(id, 字) 给那段字的向量，没有就给 undefined；向量都已经归一。
+// known 是 false，就是这个模型不认得问句这种话；same 是 false，就是存着的是另一个模型算的。都照字面排。
+// 主动查：每段原文都有向量才用，差一段就照字面排，说出差几段；rows 里只有看得见的，所以数的也只有看得见的。
+// 问句的词一处都没对上时，只交过了门槛（quiet-line.js）的。
+// 自动想起（auto）：刚写下的还没算向量是常事，缺的就当没有；头一名过没过门槛记在 nearest.via，给不给由 relatedRank 定。
+// 线索缺向量，两边都只当没有这句。
+function byMeaning(groups, ranking, { query, of, known = true, same = true, calm, identity, auto = false }) {
   const wording = ranking.length > 0
-  const candidates = groups.map((_, i) => i)
-  const wanted = new Set(candidates)
+  if (!groups.length || (!wording && calm === undefined)) return { vectors: { used: false, reason: 'no-hit' } }
   let missing = 0
   let odd = 0
-  const similarity = vector => {
-    let sum = 0
-    for (let i = 0; i < query.length; i++) sum += query[i] * vector[i]
-    return sum
-  }
-  const nearest = groups.map((group, groupIndex) => {
-    if (!wanted.has(groupIndex)) return null
-    const records = []
-    for (const record of group.records) {
-      let own = null
-      let cue = null
-      for (const { field, text } of passagesOf(record.projected)) {
-        const vector = of(record.projected.meta.id, text)
-        if (!vector) { missing++; continue }
-        if (!same || vector.length !== query.length) { odd++; continue }
-        const value = similarity(vector)
-        if (!own || value > own.similarity) own = { similarity: value, record, field }
-      }
-      for (const field of record.projected.cues) {
-        const vector = of(record.projected.meta.id, field.text)
-        if (!vector) continue
-        if (!same || vector.length !== query.length) { odd++; continue }
-        const value = similarity(vector)
-        if (!cue || value > cue.similarity) cue = { similarity: value, record, field }
-      }
-      const best = !own ? cue : !cue || own.similarity >= cue.similarity ? own : cue
-      records.push({ own, cue, best, record })
+  const passages = { own: [], cue: [] }
+  const closest = (id, list, kind) => {
+    let best = null
+    for (const { field, text } of list) {
+      const vector = of(id, text)
+      if (!vector) { if (kind === 'own') missing++; continue }
+      if (!same || vector.length !== query.length) { odd++; continue }
+      passages[kind].push({ id, text, vector })
+      const similarity = dot(query, vector)
+      if (!best || similarity > best.similarity) best = { similarity, field }
     }
-    return records
+    return best
+  }
+  const nearest = groups.map(group => {
+    let best = null
+    for (const record of group.records) {
+      if (!record.scoreable) continue
+      const { projected } = record
+      const own = closest(projected.meta.id, passagesOf(projected), 'own')
+      const cue = closest(projected.meta.id, projected.cues.map(field => ({ field, text: field.text })), 'cue')
+      const similarity = Math.max(own?.similarity ?? -Infinity, cue?.similarity ?? -Infinity)
+      // field 只拿来定从正文哪里截起，所以线索最像时也给原文那一栏
+      if (!best || similarity > best.similarity) best = { similarity, record, field: own?.field ?? projected.fields[0], own, cue }
+    }
+    return best
   })
+  const some = nearest.filter(one => one.similarity > -Infinity)
   if (odd) return { vectors: { used: false, reason: 'model' } }
   if (!known) return { vectors: { used: false, reason: 'language' } }
-  if (missing) return { vectors: { used: false, reason: 'missing', missing } }
-  const valid = nearest.filter(Boolean).flat().filter(one => one.best)
-  const average = valid.length ? valid.reduce((sum, one) => sum + one.best.similarity, 0) / valid.length : 0
-  const best = nearest.map(records => {
-    if (!records) return null
-    let chosen = null
-    for (const one of records) {
-      const value = one.best?.similarity ?? average
-      if (!chosen || value > chosen.similarity) {
-        const original = one.own?.field || passagesOf(one.record.projected)[0]?.field || one.record.projected.fields[0]
-        chosen = { similarity: value, record: one.record, field: original,
-          own: one.own?.similarity ?? -Infinity, cue: one.cue?.similarity ?? -Infinity }
-      }
-    }
-    return chosen
-  })
-  const quiet = hasQuietLine ? quietLine(groups, { query, of, calm, embedKind, prefixes, passagesOf }, language) : null
-  if (hasQuietLine && !quiet) return { vectors: { used: false, reason: 'line' } }
-  let sum = 0
-  let most = -Infinity
-  for (const i of candidates) {
-    sum += best[i].similarity
-    if (best[i].similarity > most) most = best[i].similarity
+  if (missing && (!auto || !some.length)) return { vectors: { used: false, reason: 'missing', missing } }
+  if (auto || !wording) {
+    if (!calm) return { vectors: { used: false, reason: 'line' } }
+    const small = groups.reduce((n, group) => n + group.records.filter(record => record.scoreable).length, 0) < 20
+    const lineOf = list => quietLine(list.map(({ id, text, vector }) => ({ key: keyOf(id, text), vector })), calm, { identity, small })
+    const line = { own: lineOf(passages.own), cue: lineOf(passages.cue) }
+    for (const one of nearest) one.via = one.own?.similarity >= line.own ? 'meaning' : one.cue?.similarity >= line.cue ? 'cue' : null
   }
-  // 两边都先归一：字面分除以最高分；像不像从各组的平均算起，平均是 0、最像的是 1，各组一样像就都算 1
-  const mean = sum / candidates.length
-  const top = wording ? groups[ranking[0]].score : 0
-  const total = new Map(candidates.map(i => [i, (most > mean ? (best[i].similarity - mean) / (most - mean) : 1) + (top > 0 ? groups[i].score / top : 0)]))
-  const passing = i => {
-    if (!quiet) return true
-    const one = best[i]
-    one.ownPass = one.own > -Infinity && one.own >= quiet.own
-    one.cuePass = one.cue > -Infinity && one.cue >= quiet.cue
-    one.via = one.ownPass ? 'meaning' : one.cuePass ? 'cue' : null
-    return one.ownPass || one.cuePass
-  }
-  const ordered = candidates.filter(i => wording || passing(i)).sort((a, b) => total.get(b) - total.get(a) || groups[b].score - groups[a].score ||
-    groups[a].scoreableIndex - groups[b].scoreableIndex)
-  if (wording) for (const i of candidates) passing(i)
-  candidates.forEach(i => {
-    Object.defineProperty(groups[i], 'nearest', { value: best[i], configurable: true })
-    // 最像的那一条也算命中，装填第一轮才放它；线索字段不进显示。
-    best[i].record.matched = true
+  // 两边都先归一：字面分除以最高分；像不像从各组的平均算起，平均是 0、最像的是 1，各组一样像就都算 1。一段向量都没有的组按平均算
+  const mean = some.reduce((sum, { similarity }) => sum + similarity, 0) / some.length
+  const most = some.reduce((top, { similarity }) => Math.max(top, similarity), -Infinity)
+  for (const one of nearest) if (one.similarity === -Infinity) one.similarity = mean
+  const top = wording ? groups[ranking[0]].score : 1
+  const total = groups.map((group, i) => (most > mean ? (nearest[i].similarity - mean) / (most - mean) : 1) + group.score / top)
+  groups.forEach((group, i) => {
+    Object.defineProperty(group, 'nearest', { value: nearest[i] })
+    // 最像的那一条也算命中，装填第一轮才放它
+    nearest[i].record.matched = true
   })
   return {
-    vectors: { used: true, ...(wording ? {} : { wording: false }) },
-    ranking: ordered
+    vectors: { used: true, ...(wording || auto ? {} : { wording: false }), ...(missing ? { missing } : {}) },
+    ranking: groups.map((_, i) => i).filter(i => wording || auto || nearest[i].via)
+      .sort((a, b) => total[b] - total[a] || groups[b].score - groups[a].score || groups[a].scoreableIndex - groups[b].scoreableIndex)
   }
 }
 
@@ -444,10 +420,10 @@ export function rankAll(rows, query, meaning = null, { queryOnly = false, single
     records.push(record)
   }
   for (const record of records) {
-    record.matched = record.scoreable && [...record.fieldTokens, ...record.cueTokens].some(field => {
-      const tokens = legacyQuery ? field.legacyTokens : field.tokens
-      return tokens.some(token => keySet.has(token))
-    })
+    const hit = fields => fields.some(field => (legacyQuery ? field.legacyTokens : field.tokens).some(token => keySet.has(token)))
+    record.ownHit = hit(record.fieldTokens)
+    record.cueHit = hit(record.cueTokens)
+    record.matched = record.ownHit || record.cueHit
   }
   // 纯 assistant 组不进 N/df/avgdl，也不进排名。混合组只汇总能打分记录的字段。
   const eligible = [...grouped.values()].filter(value => value.records.some(record => record.scoreable))
@@ -605,6 +581,10 @@ function outputRecordOf(record, selection) {
   return outputRecord
 }
 
+// 原文一处都没对上，是靠线索找到的：给宿主看的，不然它会奇怪这条里怎么没有问的那个词
+const foundByCue = (rank, { nearest, records }) => rank.vectors?.wording === false ? nearest.via === 'cue'
+  : records.some(record => record.cueHit) && !records.some(record => record.ownHit)
+
 function delivered(rank, candidates, selections, attachments = null) {
   const items = []
   let moreGroups = 0
@@ -635,7 +615,7 @@ function delivered(rank, candidates, selections, attachments = null) {
       score: group.score,
       cover: rank.coverOf(group),
       ...(group.nearest ? { similarity: Math.round(group.nearest.similarity * 10000) / 10000 } : {}),
-      ...(rank.vectors?.wording === false && group.nearest?.via === 'cue' ? { via: 'cue' } : {}),
+      ...(foundByCue(rank, group) ? { via: 'cue' } : {}),
       from: group.fromWhen?.raw || null,
       to: group.toWhen?.raw || null,
       episode: group.episode,

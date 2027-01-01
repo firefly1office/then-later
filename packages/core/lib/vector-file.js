@@ -48,6 +48,13 @@ export function unit(values) {
   return out
 }
 
+/** 两个归一了的向量有多像 */
+export function dot(a, b) {
+  let sum = 0
+  for (let i = 0; i < a.length; i++) sum += a[i] * b[i]
+  return sum
+}
+
 /**
  * 读出 model 这个名字底下的：{ probe, languages, lines, texts, tidy }。
  * probe 是认模型那句话的向量，languages 是 { zh, en }，考过没过（embed-quiz.js）；没有那一行，两样都是 null，别的行也都当作没有。
