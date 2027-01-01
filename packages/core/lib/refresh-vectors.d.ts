@@ -13,7 +13,7 @@ export interface RefreshVectorsOptions {
   /** 这回最多算几段记忆（含线索），不占 200 句闲话；不给就全算。 */
   max?: number
   /** e5 一类模型：问句前接 query，原文、线索和认模型句前接 text。默认都为空。 */
-  prefixes?: { query: string; text: string }
+  prefixes?: { query?: string; text?: string }
 }
 
 export interface RefreshVectorsResult {

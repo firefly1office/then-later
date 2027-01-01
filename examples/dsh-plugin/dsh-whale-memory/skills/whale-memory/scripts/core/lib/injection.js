@@ -152,7 +152,8 @@ function planSurface(memDir, { text, seen, history, now, mode, ranker, cueTable,
 
   // 迟疑提醒：覆盖率达到门槛才加这一行，且受频控约束（同标题连贴 ≤3 次、间隔 ≥2 轮）。
   // 这一行不改注入了什么，只让她把"不确定"说出来。这里只判断（gate.allow 只读），记次数在核验通过之后。
-  const decided = cue && !unsure ? cueHintFor({ lookup: cue, gate: cueGate, turn, minCover: cueMinCover, enabled: cueHint }) : null
+  // 靠意思、靠当时留的线索想起的，不是按这张表里的词对上的，不贴。
+  const decided = cue && !unsure && !['meaning', 'cue'].includes(hit.foundBy) ? cueHintFor({ lookup: cue, gate: cueGate, turn, minCover: cueMinCover, enabled: cueHint }) : null
   return { hit, also, unsure, cue: cue ? cueInfo(cue, decided) : null, decided, vectors }
 }
 

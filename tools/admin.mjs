@@ -12,7 +12,7 @@
 //
 // 隐私口径：
 //   · 封存的经历只列 id / 日子 / 种类，正文一个字都不渲染；
-//   · 抽屉（unsaid）根本不读；
+//   · 抽屉里的字一个都不显示；撤一个认不出的编号时，只核一下它在不在抽屉里；
 //   · 召回列表只给 id 与时间，不抄查询原文（和审计同一个理由：查询里常带着她写的原话）；
 //   · 撤回原因、审计 note、id 等所有动态文本一律 HTML 转义。
 //
@@ -288,9 +288,9 @@ flashHtml + '\n' +
 '<section class="panel"><h2>' + (en ? 'Recent audit entries (up to ' + data.limit + ')' : '审计（最近 ' + data.limit + ' 条）') + '</h2>' + auditTable(data, en) + '</section>\n' +
 '<section class="panel"><h2>' + (en ? 'Recent recalls (up to ' + data.limit + ')' : '最近召回（最近 ' + data.limit + ' 条）') + '</h2>' + recallTable(data, en) + '</section>\n' +
 eraseSection(data, { mode, token, en }) + '\n' +
-(en ? '<p class="muted">Only withdrawals change data. <code>eraseExperience</code> records a tombstone and an audit entry. This page never reads the unsaid drawer or displays sealed text.</p>\n' :
+(en ? '<p class="muted">Only withdrawals change data. <code>eraseExperience</code> records a tombstone and an audit entry. This page never displays what is in the drawers or any sealed text.</p>\n' :
 '<p class="muted">除了「撤回一条」，任何操作都不改数据。撤回走 <code>eraseExperience</code>，' +
-'会写墓碑与审计；本页不读抽屉、不渲染封存正文。</p>\n') +
+'会写墓碑与审计；本页不显示抽屉里的字，也不渲染封存正文。</p>\n') +
 '</body>\n</html>\n'
 }
 

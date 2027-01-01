@@ -181,7 +181,7 @@ e5 一类模型还要设 `THEN_LATER_EMBED_QUERY_PREFIX=query: `、`THEN_LATER_E
 | --- | --- |
 | `{ used: true }` | 用上了 |
 | `{ used: true, wording: false }` | 没有一个词对得上，是按意思找的。够像的才交，交没交出来看 `status` |
-| `{ used: false, reason: 'line' }` | 没有一个词对得上，定门槛用的 200 句闲话又还没算齐，这次没按意思找。过一会儿再查就好 |
+| `{ used: false, reason: 'line' }` | 没有一个词对得上，定门槛用的 200 句闲话又还没算齐，这次没按意思找。过一会儿再查就好；只读的服务器不补，要等能写的那个来；一直是它时，检查服务是不是不收其中某句 |
 | `{ used: false, reason: 'sqlite' }` | 迁移目录只查 JSONL 原件，不请求向量。`storage.relation` 的 `equal` 表示逐行相同，`store-prefix` 表示原件只有追加，`differs` 表示内容或顺序等有差异，仍按原件读。缺行和封存历史分叉见[迁移后搜索](../../docs/storage-backend-zh.md) |
 | `{ used: false, reason: 'missing', missing: 3 }` | 看得见的记录还差 3 段没算，这次照字面排。多半是正在后台补，过一会儿再查就用得上；一直是这个数时，检查是否只读、服务是否能处理这些段落 |
 | `{ used: false, reason: 'language' }` | 这个模型不认得问句这种话（有汉字算中文，别的算英文）。要换一个认得的 |

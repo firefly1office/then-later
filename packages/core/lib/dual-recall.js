@@ -5,6 +5,7 @@ import { corpusEmbedder } from './context-vectors.js'
 import { modelSignal, judgeCandidates, judgeReflection, recallLocal, reviewCandidate } from './local-recall.js'
 import { malformed, reasonOf } from './embed-error.js'
 import { readEnv } from './env.js'
+import { checkPrefixes } from './embed-prefixes.js'
 
 const CHUNK = 160
 const BATCH = 8
@@ -75,7 +76,9 @@ function eventOrder(hits, docs) {
 }
 
 export async function recallDual(dir, query, options) {
-  const { port, model = readEnv('LOCAL_RECALL_MODEL'), context = '', prefixes = { query: '', text: '' } } = options
+  const { port, model = readEnv('LOCAL_RECALL_MODEL'), context = '' } = options
+  const prefixes = checkPrefixes(options.prefixes)
+  if (!prefixes) throw Error('expected prefixes of { query, text } strings')
   const endpoint = { port, model, signal: options.signal }
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('expected local judge port')
   if (typeof query !== 'string' || typeof context !== 'string' || query.length > 500 || context.length > 500) throw Error('expected query and context of up to 500 characters')

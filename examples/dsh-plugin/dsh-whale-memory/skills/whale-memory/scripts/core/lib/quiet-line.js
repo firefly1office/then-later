@@ -17,8 +17,11 @@ export function quietLines(lists, calm, { identity, small }) {
     const top = new Float32Array(calm.length).fill(-Infinity)
     for (const { key, vector } of passages) {
       const name = nameOf(key)
-      let values = near.get(name)
-      if (!values) near.set(name, values = Float32Array.from(calm, (line) => dot(line, vector)))
+      // 同一段字也会重新算（先前只算了开头的），头尾两个数对不上就是换过了
+      const first = vector[0], last = vector[vector.length - 1]
+      let kept = near.get(name)
+      if (!kept || kept.first !== first || kept.last !== last) near.set(name, kept = { first, last, values: Float32Array.from(calm, (line) => dot(line, vector)) })
+      const { values } = kept
       for (let i = 0; i < top.length; i++) if (values[i] > top[i]) top[i] = values[i]
     }
     return top.sort().at(small ? -1 : -2)

@@ -285,7 +285,7 @@ test('群聊醒来块：后来补的想法没记是在哪儿补的，只说后�
   fs.writeFileSync(path.join(memDir(dataDir), 'later-events.jsonl'), ['exp_g', 'exp_p'].map(id => JSON.stringify({ id, at: new Date().toISOString(), thought: '私下说其实不想去' })).join('\n') + '\n')
   const zh = waking.buildWakingBlock(dataDir, 'group_123456', { allowGroup: true })
   assert.equal(zh.split('说好周六去爬山（后来又写过，没带到这里）').length, 2)
-  assert.equal(zh.split('买登山杖（').length, 2)
+  assert.match(zh.split('\n').find(line => line.includes('买登山杖')), /后来又写过，没带到这里/)
   assert.doesNotMatch(zh, /私下说/)
   const en = waking.buildWakingBlock(dataDir, 'group_123456', { allowGroup: true, lang: 'en' })
   assert.match(en, /updated later; not shown here/)

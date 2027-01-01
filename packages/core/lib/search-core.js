@@ -359,19 +359,16 @@ function byMeaning(groups, ranking, { query, of, known = true, same = true, calm
     }
     return best
   }
-  const nearest = groups.map(group => {
-    let best = null
-    for (const record of group.records) {
-      if (!record.scoreable) continue
-      const { projected } = record
-      const own = closest(projected.meta.id, passagesOf(projected), 'own')
-      const cue = closest(projected.meta.id, projected.cues.map(field => ({ field, text: field.text })), 'cue')
-      const similarity = Math.max(own?.similarity ?? -Infinity, cue?.similarity ?? -Infinity)
-      // field 只拿来定从正文哪里截起，所以线索最像时也给原文那一栏
-      if (!best || similarity > best.similarity) best = { similarity, record, field: own?.field ?? projected.fields[0], own, cue }
-    }
-    return best
-  })
+  const likeliest = (list, of) => list.reduce((best, one) => !best || of(one) > of(best) ? one : best, null)
+  const members = groups.map(group => group.records.filter(record => record.scoreable).map(record => {
+    const { projected } = record
+    const own = closest(projected.meta.id, passagesOf(projected), 'own')
+    const cue = closest(projected.meta.id, projected.cues.map(field => ({ field, text: field.text })), 'cue')
+    const similarity = Math.max(own?.similarity ?? -Infinity, cue?.similarity ?? -Infinity)
+    // field 只拿来定从正文哪里截起，所以线索最像时也给原文那一栏
+    return { similarity, record, field: own?.field ?? projected.fields[0], own, cue }
+  }))
+  let nearest = members.map(list => likeliest(list, one => one.similarity))
   const some = nearest.filter(one => one.similarity > -Infinity)
   if (odd) return { vectors: { used: false, reason: 'model' } }
   if (!known) return { vectors: { used: false, reason: 'language' } }
@@ -380,13 +377,19 @@ function byMeaning(groups, ranking, { query, of, known = true, same = true, calm
     if (!calm) return { vectors: { used: false, reason: 'line' } }
     const small = groups.reduce((n, group) => n + group.records.filter(record => record.scoreable).length, 0) < 20
     const [own, cue] = quietLines([passages.own, passages.cue].map(list => list.map(({ id, text, vector }) => ({ key: keyOf(id, text), vector }))), calm, { identity, small })
-    for (const one of nearest) one.via = one.own?.similarity >= own ? 'meaning' : one.cue?.similarity >= cue ? 'cue' : null
+    // 原文、线索各比各的线。同组里更像的那条没过自己的线，不挡别条：过了线的里头挑，先看原文
+    nearest = nearest.map((one, i) => {
+      const passed = (kind, line) => likeliest(members[i].filter(each => each[kind]?.similarity >= line), each => each[kind].similarity)
+      const byOwn = passed('own', own), byCue = byOwn ? null : passed('cue', cue)
+      return { ...(byOwn || byCue || one), similarity: one.similarity, via: byOwn ? 'meaning' : byCue ? 'cue' : null }
+    })
   }
   // 两边都先归一：字面分除以最高分；像不像从各组的平均算起，平均是 0、最像的是 1，各组一样像就都算 1
   const mean = some.reduce((sum, { similarity }) => sum + similarity, 0) / some.length
   const most = some.reduce((top, { similarity }) => Math.max(top, similarity), -Infinity)
   const top = wording ? groups[ranking[0]].score : 1
-  const total = groups.map((group, i) => (most > mean ? (nearest[i].similarity - mean) / (most - mean) : 1) + group.score / top)
+  const total = groups.map((group, i) => nearest[i].similarity === -Infinity ? -Infinity
+    : (most > mean ? (nearest[i].similarity - mean) / (most - mean) : 1) + group.score / top)
   groups.forEach((group, i) => {
     Object.defineProperty(group, 'nearest', { value: nearest[i] })
     // 最像的那一条也算命中，装填第一轮才放它

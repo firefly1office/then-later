@@ -129,6 +129,11 @@ test('有词对得上的问句不等闲话；没对上词的等到点，照实�
   assert.deepEqual((await patient('钢琴', all)).vectors, { used: true, wording: false })
 })
 
+test('没对上词、原文还没补齐：也等后台补完再查，不急着说没有', { timeout: 30000 }, async (t) => {
+  const dir = days(tmp(t), 40), search = open(dir, fakeEmbed(), { wait: 20000 })
+  assert.deepEqual((await search('钢琴', all)).vectors, { used: true, wording: false })
+})
+
 test('有一句闲话赶上服务出错：过一分钟再补；不肯收的不再试', { timeout: 30000 }, async (t) => {
   const [unlucky] = SMALL_TALK.zh
   for (const refused of [false, true]) {
@@ -145,8 +150,10 @@ test('有一句闲话赶上服务出错：过一分钟再补；不肯收的不�
     await new Promise((resolve) => setTimeout(resolve, 30))
     const before = asked
     clock += MINUTE
+    exp.addExperience(dir, { text: '第99天，放晴' }) // 库变了，才会真的再去补一趟
     await search('第7天', all)
     if (refused) {
+      await until(() => vectorLines(dir).length === 12, '新写的那条补上')
       await new Promise((resolve) => setTimeout(resolve, 60))
       assert.deepEqual([asked, calmOf(dir)], [before, 199])
     } else await until(() => calmOf(dir) === 200, '过一分钟补上')

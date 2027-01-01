@@ -76,7 +76,7 @@ The following preflight errors throw with a `code`. They leave records, events, 
 
 Ownership errors omit other experiences' ids. **Current ids take priority.** If a legacy id is another experience's current id, using it withdraws that other experience.
 
-An imagined-drawer entry cannot be withdrawn here; refusal changes nothing. Use `letGoImagined` instead: the entry is hidden by default, while its text remains in `imagined-events.jsonl`. The drawer is checked only when the id belongs to no experience and has no tombstone. If the drawer cannot be read, the receipt still says the id is absent, but adds a `warning` that its imagined ownership could not be confirmed.
+Entries in either drawer cannot be withdrawn here; refusal changes nothing. Use `letGoImagined` for the imagined drawer and `discardUnsaid` for the unsaid drawer: the entry is then hidden by default, while its text remains in `imagined-events.jsonl` or `unsaid-events.jsonl`. The drawers are checked only when the id belongs to no experience and has no tombstone. If a drawer cannot be read, the receipt still says the id is absent, but adds a `warning` that it could not be confirmed whether the id belongs to that drawer.
 
 For `ERASE_NEEDS_CURRENT_ID`, check the current id with `then-later read --data <data-root> --lang en`. Add `--sealed true` to list sealed records. For `ERASE_SHARED_ALIAS`, first check which experience owns the events. You may need to migrate them to current ids before withdrawing.
 

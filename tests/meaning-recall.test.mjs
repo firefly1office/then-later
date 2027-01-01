@@ -10,6 +10,7 @@ import { PROBE } from '../packages/core/lib/vector-file.js'
 import { quietLines } from '../packages/core/lib/quiet-line.js'
 import { tmp } from './_memory-search-helpers.mjs'
 import { answerQuiz, vectorsFile } from './_vectors-helpers.mjs'
+import { buildCueTable } from '../packages/core/lib/cue-table.js'
 import { cuesOf } from '../packages/core/lib/recall-cues.js'
 import { eraseExperience } from '../packages/core/lib/erase.js'
 
@@ -224,7 +225,7 @@ const build = async (t, rows) => {
   const write = async row => {
     const { like: own, cues = {}, later = {}, ...given } = typeof row === 'function' ? row(ids) : row
     directions[given.text] = like(own)
-    for (const [cue, x] of Object.entries(cues)) directions[cue] = like(x)
+    for (const [cue, x] of Object.entries(cues)) directions[cue] = Array.isArray(x) ? x : like(x)
     const { id } = addExperience(dir, { ...given, ...(Object.keys(cues).length ? { recallCues: Object.keys(cues) } : {}) })
     for (const [thought, x] of Object.entries(later)) { directions[thought] = like(x); reviseExperience(dir, { id, thought }) }
     ids.push(id)
@@ -327,11 +328,52 @@ test('搜索交给模型的字：只对上线索的说一声，不带线索原�
 test('门槛的缓存：过了两万段，库没变时下一问也不重算；攒多了只留用得着的', () => {
   let read = 0
   const list = (name, count) => Array.from({ length: count }, (_, i) => ({ key: name + i, vector: { length: 1, get 0() { read++; return 1 } } }))
-  const calm = [[1], [0.5]], options = { identity: 'keep', small: false }
+  const calm = [[1], [0.5], ...Array(8).fill([0])], options = { identity: 'keep', small: false }
   const own = list('a', 9000), cue = list('b', 12000)
-  assert.deepEqual(quietLines([own, cue], calm, options), [0.5, 0.5])
-  assert.ok(read > 0)
-  read = 0
-  assert.deepEqual(quietLines([own, cue], calm, options), [0.5, 0.5])
-  assert.equal(read, 0)
+  // 每段认一认头尾两个数是 2 次，重算一遍是再加 10 次
+  const reads = lists => { read = 0; assert.ok(quietLines(lists, calm, options).every(line => line === 0.5)); return read }
+  assert.equal(reads([own, cue]), 21000 * 12)
+  assert.equal(reads([own, cue]), 21000 * 2)
+  const few = list('c', 10)
+  assert.equal(reads([few]), 10 * 12)
+  assert.equal(reads([few]), 10 * 2)
+  assert.equal(reads([own.slice(0, 5)]), 5 * 12, '用不着的已经清掉')
+})
+
+test('门槛的缓存：同一段字重新算了向量，不拿旧的定线', () => {
+  const calm = [[1, 0], [0.6, 0.8]], options = { identity: 'again', small: true }
+  assert.equal(Math.round(quietLines([[{ key: 'k', vector: [1, 0] }]], calm, options)[0] * 100), 100)
+  assert.equal(Math.round(quietLines([[{ key: 'k', vector: [0, 1] }]], calm, options)[0] * 100), 80)
+})
+
+test('同一段对话里，线索没过自己的线，不挡别条过了线的原文；原文过线的不标 cue', async (t) => {
+  // 原文那条线 0.5；线索里有一句也像闲话，线索那条线 0.7
+  const talk = (flower, allergy) => [
+    { text: '窗边那盆花换了土', like: -0.5, cues: { 随口问问花怎么样了: flower }, state: { episode: '闲聊' } },
+    { text: '对头孢过敏', like: allergy, state: { episode: '闲聊' } },
+    { text: '路口的红绿灯', like: -0.5, cues: { 像闲话的线索: [0, Math.sqrt(0.51), 0.7] } }]
+  const first = await build(t, talk(0.6, 0.55))
+  const found = ask3(first.dir, '打针前要说啥')
+  assert.deepEqual([found.id, found.via], [first.ids[1], 'meaning'])
+  const listed = searchMemory(first.dir, '打针前要说啥', { ...all, vector: ASK, embedKind: KIND })
+  assert.deepEqual([listed.items.length, listed.items[0].via], [1, undefined])
+  const both = await build(t, talk(0.8, 0.75))
+  assert.deepEqual([ask3(both.dir, '打针前要说啥').id, ask3(both.dir, '打针前要说啥').via], [both.ids[1], 'meaning'])
+})
+
+test('只有一条算过向量、没过线：没算的那条沾了词，也不抢头名', async (t) => {
+  const dir = tmp(t)
+  const { id } = addExperience(dir, { text: '芦湾码头夜航班次原定八点' })
+  await refreshVectors(dir, { embed: embedFor({}), embedKind: KIND })
+  addExperience(dir, { text: '码头风大' })
+  assert.equal(ask(dir, '码头那边的猫', { unsure: true }).id, id)
+})
+
+test('线索表的迟疑那句只贴给按词对上的；按意思想起的不贴', async (t) => {
+  const { dir, ids } = await build(t, [{ text: '对头孢过敏', like: 0.9 }, { text: '诊所楼下新开了面馆', like: 0.3 }])
+  const table = buildCueTable(loadAll(dir))
+  const byMeaning = ask3(dir, '诊所楼下', { cueTable: table })
+  assert.deepEqual([byMeaning.id, byMeaning.via, byMeaning.cue.hint], [ids[0], 'meaning', false])
+  assert.doesNotMatch(byMeaning.block, /按几个词对上/)
+  assert.match(surface(dir, { chatKey: 'local:owner', text: '诊所楼下新开了面馆', ranker: 'related', cueTable: table }).block, /按几个词对上/)
 })

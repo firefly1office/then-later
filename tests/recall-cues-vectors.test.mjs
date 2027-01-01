@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import { recallDual } from '../packages/core/lib/dual-recall.js'
 import { addExperience, setSealed } from '../packages/core/lib/self-experience.js'
 import { refreshVectors } from '../packages/core/lib/refresh-vectors.js'
 import { createMeaningSearch } from '../packages/core/lib/search-by-meaning.js'
@@ -93,4 +94,14 @@ test('中英文闲话各 100 句，没有重复；不带数字和人名，免得
   // 英文句中大写开头的词只许是 I
   for (const line of SMALL_TALK.en) assert.deepEqual(line.split(/[.!?]\s+/).flatMap(part => part.split(/\s+/).slice(1)).filter(word => /^[A-Z]/.test(word) && !/^I\b/.test(word)), [], line)
   assert.match(SMALL_TALK_BATCH, /^[0-9a-f]{16}$/)
+})
+
+test('双路召回的前缀只给一个，另一个当空的；形状不对就报错', async (t) => {
+  const dir = tmp(t), sent = []
+  addExperience(dir, { text: '灯塔的窗坏了' })
+  const embed = async texts => { sent.push(...texts); return texts.map((_, i) => [1, i + 1]) }
+  const ask = prefixes => recallDual(dir, '灯塔', { port: 1, allows: () => true, embed, layer: 'episodic', deep: false, prefixes }).catch(error => { assert.match(error.message, /fetch failed|prefixes/); return error.message })
+  await ask({ query: 'query: ' })
+  assert.deepEqual(sent, ['query: 灯塔', '灯塔的窗坏了'])
+  assert.match(await ask({ query: 1 }), /prefixes/)
 })

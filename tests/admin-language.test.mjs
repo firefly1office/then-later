@@ -26,7 +26,10 @@ test('中文页面与原样本一致，只有只读自称和样式调整', t => 
     ['serve', '65beba6bf1cc1404cdd6eacde5a88c97dd1fa0fb710acb91bd4efc9ceefbd212']
   ]) {
     const html = renderHtml(data, { lang: 'zh', mode, token: 'test' })
-    assert.equal(createHash('sha256').update(html.replace(/<style>[^]*?<\/style>/, '')).digest('hex'), expected)
+    // 页脚那句后来有意改过（撤回时会核编号在不在抽屉里，不能再说「不读抽屉」），换回老句子再比，别处一个字都不能变
+    const old = html.replace('本页不显示抽屉里的字，也不渲染封存正文。', '本页不读抽屉、不渲染封存正文。')
+    assert.notEqual(old, html)
+    assert.equal(createHash('sha256').update(old.replace(/<style>[^]*?<\/style>/, '')).digest('hex'), expected)
     assert.match(html, /<title>记忆管理<\/title>/)
     english(renderHtml(data, { lang: 'en', mode }))
   }
