@@ -135,6 +135,62 @@ test('头名只沾到一个词、没过关：后头整句听见的照样给，�
   assert.deepEqual(recall(more, '昨天去西山徒步下雨了。钥匙呢', { ranker: 'related' }).map(hit => hit.id), ['walk', 'key'])
 })
 
+test('留的是「现在怎么办」这类套话，别人聊别的事说到它不算听见；话里有实在的词，夹在长句里也算', (t) => {
+  const dir = writeStore(tmp(t), { exp: [
+    row('allergy', '对头孢过敏。', ['现在怎么办', '发烧了怎么办', 'can I take this', 'he has a fever']),
+    row('key', '花盆底下还有一把。', ['我该怎么办', '我不想去了', '你在干什么呢']), row('soup', '锅里留了粥。', ['饿了吗', '是不是病了']), ...others] })
+  const ask = (text) => {
+    const ids = recall(dir, text, { ranker: 'related' }).map(hit => hit.id)
+    assert.equal(surface(dir, { chatKey: 'local:owner', text, ranker: 'related' }).id, ids[0], text)
+    return ids
+  }
+  for (const text of ['我的论文明天就要交了一个字没写，你说我现在怎么办啊', '快递寄丢了客服也不理人，那现在怎么办呢', '现在怎么办',
+    '跟室友因为洗碗的事吵了一架，我该怎么办才能跟她和好', '怎么哄她都不理我，我该怎么办',
+    'Can I take this Friday off to visit my parents?', '你在干什么呢', '你说我妈昨天晚上一直咳嗽是不是病了要不要去看看']) assert.deepEqual(ask(text), [], text)
+  for (const text of ['孩子昨天半夜突然发烧了怎么办才好啊', "Tom called, he has a fever and we're out of medicine"]) assert.deepEqual(ask(text), ['allergy'], text)
+  assert.deepEqual(ask('算了，我不想去了'), ['key'], '天天说的字凑成的，占住那一小句才算')
+  for (const text of ['饿了吗', '在吗？饿了吗', '她今天怪怪的，是不是病了']) assert.deepEqual(ask(text), ['soup'], text + '：实在的字只有一个，也是占住才算')
+})
+
+// 第 1 天约好，第 3 天取消；when 是 8 月几号，who 是跟谁
+const on = (one, when, who) => { const at = `2025-08-${String(when).padStart(2, '0')}T08:00:00.000Z`; return { ...one, at, day: at.slice(0, 10), then: { ...one.then, state: { ...one.then.state, at, ...(who ? { personId: who } : {}) } } } }
+
+test('约好的那件是线索听见了才想起来的，后来取消的那条也一起给，问句说得再长也一样', (t) => {
+  const plan = on(row('plan', '跟小林约好周六一起去西山爬山', ['周六去西山吗', '还去西山吗']), 1)
+  const pairs = {
+    'off': ['小林扭伤了脚，周六去西山爬山取消了', ['对了，周六去西山吗？我看看要不要带水', '带水吗？还去西山吗', '周六去西山吗']],
+    'short': ['周六西山去不成了', ['对了，周六去西山吗？我看看要不要带水', '带水吗？还去西山吗']]
+  }
+  for (const [id, [text, asks]] of Object.entries(pairs)) {
+    const dir = writeStore(tmp(t), { exp: [row('water', '带水带水带水带水'), plan, on(row(id, text), 3), on(row('noodle', '上回在西山脚下吃了碗面'), 4), ...others] })
+    for (const query of asks) {
+      assert.deepEqual(recall(dir, query, { ranker: 'related', limit: 9 }).map(hit => hit.id), ['plan', id], query)
+      const answer = surface(dir, { chatKey: 'local:owner', text: query, ranker: 'related' })
+      assert.deepEqual([answer.id, answer.also], ['plan', [id]], query)
+      assert.ok(answer.block.indexOf('约好周六') < answer.block.indexOf(text), query)
+    }
+  }
+})
+
+test('跟着给的只有后来的、同一批人的：更早的、跟别人的、只沾到一个地名的都不带', (t) => {
+  const plan = on(row('plan', '跟小林约好周六一起去西山爬山', ['周六去西山吗']), 5)
+  const dir = writeStore(tmp(t), { exp: [row('water', '带水带水带水带水'), plan,
+    on(row('before', '周六西山下雨了'), 3), on(row('other', '周六西山去不成了'), 7, '阿周'), on(row('noodle', '在西山脚下吃了碗面'), 8), ...others] })
+  for (const query of ['对了，周六去西山吗？我看看要不要带水', '带水吗？周六去西山吗']) {
+    const answer = surface(dir, { chatKey: 'local:owner', text: query, ranker: 'related' })
+    assert.deepEqual([answer.id, answer.also], ['plan', undefined], query)
+  }
+})
+
+test('话里夹着一大段空格，想起来照样快', (t) => {
+  const dir = writeStore(tmp(t), { exp: [row('allergy', '对头孢过敏。', ['嗓子疼，去打个针']), ...others] })
+  const started = performance.now()
+  // 一长串空格里逐个回头找，十万个要半分钟；改好以后是几十毫秒。线放得很宽，不看机器快慢
+  const text = '帮我看看这段日志 start' + ' '.repeat(100000) + 'end 嗓子疼去打个针'
+  assert.equal(surface(dir, { chatKey: 'local:owner', text, ranker: 'related' }).id, 'allergy')
+  assert.ok(performance.now() - started < 8000)
+})
+
 test('没线索、没新参数：旧夹具逐字节一致', (t) => {
   const fixture = JSON.parse(fs.readFileSync(new URL('./fixtures/recall-cues-baseline.json', import.meta.url), 'utf8'))
   const dir = writeStore(tmp(t), { exp: fixture.rows })

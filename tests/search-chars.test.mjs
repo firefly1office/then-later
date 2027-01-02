@@ -76,6 +76,15 @@ test('关键词里单独写的一个字，别的词都没对上时也算数，�
   assert.match(cut.items[0].records[0].fields[0].text, /前鹤后/)
 })
 
+test('开头单独说的口头字不算关键词：「靠，」「成，」「哇，」找不出不相干的', (t) => {
+  const dir = library(t, ['坐在靠窗的位置', '论文终于完成了', '小娃哇哇大哭', '切了半个西瓜', '办了张图书卡', '谁的伞落在门口了', '接了个电话', '衣服晒干了'])
+  for (const query of ['靠，又堵上了', '成，就这么定了', '哇，这也太贵了吧', '切，谁稀罕', '诶，办不下来', '谁，敲门', '接，电话响了没', '干，又输了']) {
+    const found = searchMemory(dir, query, { allows: () => true })
+    assert.ok(!found.text.includes('单独写的一个字'), query + '\n' + found.text)
+  }
+  assert.equal(searchMemory(dir, '伞 雨衣', { allows: () => true }).items.length, 1)
+})
+
 test('停用的词先从问句里拿掉再拆单字：只跟问句共用「觉得」「记得」「知道」的，不会排到真对得上的前面', (t) => {
   const others = ['晚饭吃的面', '阳台的花开了', '把书架擦了一遍', '下雨，没出门']
   for (const [query, right, wrong] of [

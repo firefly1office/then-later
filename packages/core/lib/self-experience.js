@@ -40,7 +40,7 @@ import { assertSealStorage } from './seal-storage.js'
 import { memoryVersions, versionsCompatible, memoryChanged, withConsistentRead, withConsistentReadAsync, assertVersionsUnchanged, internals as consistentInternals } from './consistent-read.js'
 import { laterWithClosing, joinLines, pointTo, saidByThem, theirWords, toldOn } from './stored-lines.js'
 import { notesSince, sourceGraph, updatedThrough } from './refs-updated.js'
-import { besides, happenedOn, newestFirst, ownNotes, peopleIn, withPeople } from './with-person.js'
+import { besides, happenedAt, happenedOn, newestFirst, ownNotes, peopleIn, withPeople } from './with-person.js'
 
 const FILE = 'self-experience.jsonl'
 const WEIGHTS = new Set(['important', 'normal', 'minor'])
@@ -1647,6 +1647,29 @@ function evidence(units, fieldTokens) {
   return { anchors, count, cover: count / size(total) }
 }
 
+// 后来另记的一件：同一批人，发生得更晚
+const samePeople = (row, other) => JSON.stringify(peopleIn(row).sort()) === JSON.stringify(peopleIn(other).sort())
+const isLater = (hit, other) => other.id !== hit.id && happenedAt(other) > happenedAt(hit) && samePeople(other, hit)
+// 问句里对上的词，两件至少共用两个，且占两边合起来的一半以上
+function sharesAsked(anchors, keys) {
+  const shared = [...keys].filter(key => anchors.has(key))
+  if (shared.length < 2 || shared.length * 2 < new Set([...anchors, ...keys]).size) return false
+  // 三个字可能只是一处地名。刚够两个词时，少的那边得全对上。
+  const parts = new Set(shared.flatMap(key => /^[a-z]+$/.test(key) ? [key] : [...key]))
+  const count = [...parts].reduce((n, part) => n + (part.length > 1 ? 1 : 0.5), 0)
+  return count >= 3 || (count >= 2 && shared.length === Math.min(anchors.size, keys.size))
+}
+// 说的是不是同一件事，拿两件自己的话比：至少共用两个词，话短的那件有一半说的是它
+function sameMatter(...rows) {
+  const [one, other] = rows.map(row => contentUnits(row.then.text).filter(x => !x.word || !skipEnglishRankingToken(x.u)))
+  const wordsOf = units => new Set(units.flatMap(x => x.word ? [x.u] : x.pairs))
+  const known = wordsOf(one), shared = [...wordsOf(other)].filter(word => known.has(word))
+  const said = new Set(shared.flatMap(word => /^[a-z]+$/.test(word) ? [word] : [...word]))
+  return shared.length > 1 && said.size * 2 >= Math.min(...[one, other].map(units => new Set(units.map(x => x.u)).size))
+}
+// 两件该不该一起给。near：听见线索才递的那件自带，问句里别的话会冲淡共用的词，光看问句不够
+const goesWith = (first, other) => isLater(first.hit, other.hit) && (sharesAsked(first.anchors, other.anchors) || Boolean(first.near?.(other)))
+
 // 接住半句才算说到了正题。长话容易冲淡占比，多凑齐一个词或领先一倍也算。
 // 原文整体是一个证据，每条线索各自是一个证据；两处各沾一个词不能拼成过关。线索整句听见了，直接算说到了。
 function relatedRank(rows, query, fallback, meaning = null) {
@@ -1655,18 +1678,19 @@ function relatedRank(rows, query, fallback, meaning = null) {
   const { groups, ranking, records, literal = ranking } = rank
   const hasCues = records.some(record => record.cueTokens.length)
   const hears = hasCues ? hearCues(query) : null
-  const heard = record => record.cueHit && record.cueTokens.some(({ field }) => hears(field.text))
+  const hearsCue = record => record.cueHit && record.cueTokens.some(({ field }) => hears(field.text))
   const scores = groups.map(group => group.score).sort((a, b) => b - a)
   const top = scores[0]
   const next = scores[1] || 0
-  // 一条记录照字面够不够。够的带 sure；不够、只沾到一个词的也给，留给「拿不准也递」。一个词都没沾给 null
-  const weigh = (group, record) => {
+  // 一条记录照字面够不够。够的带 sure；不够、只沾到一个词的也给，留给「拿不准也递」。一个词都没沾给 null。heardOnly：只认听见的那句
+  const weigh = (group, record, heardOnly = false) => {
     const proofs = [
       { ...evidence(units, record.fieldTokens), tokens: record.fieldTokens, by: 'words' },
       ...record.cueTokens.map(tokens => ({ ...evidence(units, [tokens]), tokens: [tokens], by: 'cue' }))
     ]
     const strong = proofs.find(({ anchors, count, cover, tokens, by }) => {
       if (by === 'cue' && hears(tokens[0].field.text)) return true
+      if (heardOnly) return false
       // 小库里共有词分值低。落后太远的，得同时够三个词、接住半句才留。
       if (group.score < top / 2 && (cover < 0.5 || count < 3)) return false
       return !(anchors.size < 2 || count < 2 || (count < 3 && cover < 0.5 && group.score < 2 * next))
@@ -1685,6 +1709,8 @@ function relatedRank(rows, query, fallback, meaning = null) {
     let order = literal
     let first = null // 按意思递出去的那一条
     let heardOnly = false // 头名没过关，往后只剩线索整句听见了的还给
+    const given = [] // 线索整句听见了、递出去的
+    const left = [] // 沾了词、没过关的
     if (rank.vectors?.used) {
       // 过了线的里头，字面、意思合起来最靠前的那件。没过线的只沾到一个词、碰巧排在它前头，不挡它
       const group = groups[ranking.find(i => groups[i].nearest.via) ?? ranking[0]]
@@ -1709,19 +1735,35 @@ function relatedRank(rows, query, fallback, meaning = null) {
       const group = groups[i]
       let accepted = Boolean(first)
       for (const record of group.records) {
-        if (!record.matched || record === first || (heardOnly && !heard(record))) continue
-        const found = weigh(group, record)
+        if (!record.matched || record === first) continue
+        const heard = hasCues && hearsCue(record)
+        if (heardOnly && !heard) { left.push([group, record]); continue }
+        const found = weigh(group, record, heardOnly)
         if (!found) continue
         if (found.sure) {
           accepted = true
-          yield { hit: found.hit, anchors: found.anchors, score: group.score }
+          const one = { hit: found.hit, anchors: found.anchors, score: group.score }
+          if (heard) {
+            one.near = other => sharesAsked(evidence(units, record.fieldTokens).anchors, other.anchors) || sameMatter(one.hit, other.hit)
+            given.push(one)
+          }
+          yield one
+          continue
+        }
+        left.push([group, record])
         // 同组里可能还有过关的记录，先留一件，不混进召回结果。
-        } else if (fallback && !first && i === order[0] && !fallback.hit) fallback.hit = found.hit
+        if (fallback && !first && i === order[0] && !fallback.hit) fallback.hit = found.hit
       }
       if (!accepted && i === order[0]) {
         if (!hasCues) return
         heardOnly = true
       }
+    }
+    // 听见线索就递的那件没过平常那道关。后来另记的那件（「取消了」）一样会被问句里别的话冲淡、过不了关，不带上就只剩约好那半句
+    for (const [group, record] of left) {
+      if (!given.some(one => isLater(one.hit, record.row))) continue
+      const other = { hit: record.row, anchors: evidence(units, record.fieldTokens).anchors, score: group.score }
+      if (given.some(one => goesWith(one, other))) yield { ...other, hit: weigh(group, record)?.hit ?? record.row }
     }
   })()
   output.vectors = rank.vectors
@@ -1960,7 +2002,7 @@ const defaultNewExperienceId = ({ now }) => 'exp_' + now.getTime().toString(36) 
 const planRelated = (dir, text, plan, unsure, relatedMeaning = null) => recallInner(dir, text, { ranker: 'related', relatedMeaning }, plan, unsure ? {} : null)
 const markTogether = (dir, ids) => writeRecallMarks(dir, ids, 'file', undefined, { direct: true }).size === ids.length
 
-export const internals = { planRelated, markTogether, literalRank, WEIGHTS, FILE, normalize, legacyId, loadView, identitiesOf, identifyRaw, newExperienceId: defaultNewExperienceId, defaultNewExperienceId }
+export const internals = { planRelated, goesWith, markTogether, literalRank, WEIGHTS, FILE, normalize, legacyId, loadView, identitiesOf, identifyRaw, newExperienceId: defaultNewExperienceId, defaultNewExperienceId }
 // 兼容旧调用：只要一句摘要的地方仍可用
 // 宿主拿用户的原话直接来召回、再自动塞进提示词：默认走 strict 的新口径（cover）。
 // 旧口径（legacy）在同批用例上编造率 27.8%（见 docs/reports/eval.md），自动递回不能默认用它；

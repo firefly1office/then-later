@@ -296,6 +296,15 @@ test('约好了又取消，写在同一段对话里：给了向量也一起递',
   assert.match(found.block, /取消了/)
 })
 
+test('约好了又取消，写在同一段对话里：没有一件过线、只听见了线索，也一起递', async (t) => {
+  const { dir, ids } = await build(t, [
+    { text: '跟小林约好周六一起去西山爬山', like: -0.5, cues: { 周六去西山吗: -0.5 }, state: { episode: '爬山' } },
+    { text: '小林扭伤了脚，周六去西山爬山取消了', like: -0.5, state: { episode: '爬山' } }])
+  const found = ask3(dir, '对了，周六去西山吗？我看看要不要带水')
+  assert.deepEqual([found.id, found.also, found.via], [ids[0], [ids[1]], 'cue'])
+  assert.equal(ask3(dir, '周六要不要带水').reason, 'no-hit')
+})
+
 test('unsure：头名那组里别的句子沾了词，递沾词的那句；沾到的是后来写的，卡片说出是哪句', async (t) => {
   const talk = await build(t, [
     { text: '芦湾码头夜航班次原定八点', like: 0.1, state: { episode: '夜航' } },

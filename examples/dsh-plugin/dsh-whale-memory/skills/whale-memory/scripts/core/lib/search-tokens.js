@@ -69,6 +69,14 @@ export function skipEnglishRankingToken(word) {
   return skipEnglish(word, { ranking: true })
 }
 
+// 天天都说的字，单独对上一个说明不了什么：主动搜的时候单独写的字、线索里算不算有实在的字，都看这份。末一行是问的字和口头字
+export const EVERYDAY = new Set('一二两三四五六七八九十百千几半多少大小新旧长短高低好坏对错早晚快慢老上下左右前后中内外不没无别只再才更最太真'
+  + '来去到走回进出开关看听说讲问想要会能可用做干弄办搞接买卖拿放找叫让帮等写读吃喝玩人家事年月日天时分点号字话名地边头面该算先请谢得'
+  + '谁哪何啥咋嗯哎唉喂嘿诶噢哈行靠成哇切咦哼呵嘘啧呸唔喔哟呐')
+// 英文里同样的一份，只有线索那头用
+export const EVERYDAY_WORDS = new Set(`take takes took get gets got go goes going gone went come comes came coming make makes made give gives gave help let lets see saw look looks want wants need needs think say says said ask put keep work works try use call feel find leave start stop turn show bring hold
+  time thing things way day days week month year good bad nice great ok okay fine sure sorry please thank thanks yes yeah yep hey hi hello oh well really right wrong now here back much many more most very too also still even ever lot bit kind sort one ones`.split(/\s+/))
+
 // 只起语法作用的单字：只由它们组成的 n-gram 不进索引（和 query-match 的口径一致，但这里只是省空间）
 export const FUNCTION_CHARS = new Set([...'的了吗呢吧啊呀么着过是在里那这个些次段事就也都还又很把被给跟和与及或是有我你他她它们嘛啦哦呃'])
 export const GRAM_STOP = new Set([

@@ -2,6 +2,7 @@
 import { inputError } from './write-receipt.js'
 import { RUN_ON, contains, fold } from './remind.js'
 import { contentUnits } from './query-match.js'
+import { EVERYDAY, EVERYDAY_WORDS, skipEnglishRankingToken } from './search-tokens.js'
 
 export const RECALL_CUE_LIMITS = Object.freeze({ count: 5, minChars: 2, maxChars: 120 })
 
@@ -56,18 +57,29 @@ const tidy = (folded) => folded.replace(GAPS, ' ').replace(LOOSE, '').trim()
 // 中文一个字算一个，英文一个词算两个
 const sizeOf = (text) => (text.match(PIECES) || []).reduce((n, one) => n + (RUN_ON.test(one) ? 1 : 2), 0)
 
+// 线索里有没有内容。said：有个不是天天都说的字、词，或者有两个实词字连着；「现在怎么办」去掉虚词只剩一个「办」，谁聊什么都会说，不算。
+// solid：两样都有（英文一个词就够），夹在长句里也认得出是它
+function contentOf(key) {
+  const units = contentUnits(key).filter((x) => !x.word || !skipEnglishRankingToken(x.u))
+  const together = units.some((x) => x.word || x.pairs.some((pair) => pair.endsWith(x.u)))
+  const uncommon = units.some((x) => !(x.word ? EVERYDAY_WORDS : EVERYDAY).has(x.u))
+  return { said: together || uncommon, solid: together && uncommon }
+}
+
 /**
  * 这句话里，整句听见了某条线索没有。标点、空格、大小写、全半角不同不要紧。
- * 不到三个字、全是虚词的不算；不到五个字的还要占住那一小句的一半，免得「去哪儿」碰上「你昨天到底去哪儿了」。
+ * 不到三个字的、去掉虚词没剩下什么的不算；不到五个字、或者里头的字太平常，还要占住那一小句的一半，免得「去哪儿」碰上「你昨天到底去哪儿了」。
  */
 export function hearCues(text) {
-  const said = fold(String(text ?? '').toWellFormed())
+  // 连着的空格先并成一个：切小句时要看空格两头，一大段空格（贴进来的日志、表格）会逐个回头找，越长越慢
+  const said = fold(String(text ?? '').toWellFormed()).replace(/[^\S\n\r]+/gu, ' ')
   const whole = tidy(said)
   const clauses = [whole, ...said.split(CLAUSES).map(tidy)].map((one) => [one, sizeOf(one)])
   return (cue) => {
     const key = tidy(fold(cue))
     const size = sizeOf(key)
-    if (size < 3 || !contains(whole, key) || !contentUnits(key).length) return false
-    return size >= 5 || clauses.some(([one, length]) => length <= 2 * size && contains(one, key))
+    if (size < 3 || !contains(whole, key)) return false
+    const content = contentOf(key)
+    return content.said && ((size >= 5 && content.solid) || clauses.some(([one, length]) => length <= 2 * size && contains(one, key)))
   }
 }

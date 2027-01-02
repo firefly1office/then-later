@@ -2,7 +2,7 @@
 import { beforeImaginedLabel } from './event-evidence.js'
 import { hasLatinLetters, scanLatinTokens } from './latin-tokens.js'
 import {
-  FUNCTION_CHARS, GRAM_STOP, bm25Scores, buildIndex, indexTokensOf, legacyTokenSpans, legacyTokensOf, skipEnglishRankingToken, tokensOf, variantsOf
+  EVERYDAY, FUNCTION_CHARS, GRAM_STOP, bm25Scores, buildIndex, indexTokensOf, legacyTokenSpans, legacyTokensOf, skipEnglishRankingToken, tokensOf, variantsOf
 } from './search-tokens.js'
 import { SAID, fitCount, indentFollowing } from './stored-lines.js'
 import { parseTime } from './instant.js'
@@ -275,8 +275,7 @@ const charsOf = text => (text.match(HAN) || []).filter(char => !FUNCTION_CHARS.h
 const STOP_WORDS = new RegExp([...GRAM_STOP].sort((a, b) => b.length - a.length).join('|'), 'g')
 const queryChars = query => new Set(charsOf(variantsOf(query).join(' ').replace(STOP_WORDS, ' ')))
 // 关键词写法里用空格、标点隔开，单独写的一个字（「猫 喂食 猫粮」的「猫」）。只认这个字自己，不换同义词：「丢」换成「不见了」再拆，找的就成了「不」「见」。
-// 整句里的字不算，所以夹着英文字母的不看（「和 Tom 去 Paris」）；下面这些字天天说，单独对上一个说明不了什么，也不算
-const EVERYDAY = new Set('一二两三四五六七八九十百千几半多少大小新旧长短高低好坏对错早晚快慢老上下左右前后中内外不没无别只再才更最太真来去到走回进出开关看听说讲问想要会能可用做弄打买卖拿放找叫让帮等写读吃喝玩人家事年月日天时分点号字话名地边头面嗯哎唉喂嘿诶噢哈行')
+// 整句里的字不算，所以夹着英文字母的不看（「和 Tom 去 Paris」）；天天都说的字（EVERYDAY）也不算
 const loneChars = query => new Set(hasLatinLetters(query) ? [] : query.split(/[\s\p{P}\p{S}]+/u)
   .filter(word => [...word].length === 1).flatMap(charsOf).filter(char => !EVERYDAY.has(char)))
 // 原来的词一个都没沾上的组，至少对上三个不同的字才放进来。

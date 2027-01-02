@@ -17,7 +17,7 @@
 //      刚写下六小时内的不递：多半还在这场聊天里
 import fs from 'node:fs'
 import path from 'node:path'
-import { happenedAt, inOrder, peopleIn } from './with-person.js'
+import { inOrder } from './with-person.js'
 import { internals, recall, renderTwoPart, markRecalled } from './self-experience.js'
 import { hasReminders, justWritten, remindedBy, remindLine } from './remind.js'
 import { sourcedVisibleRows } from './memory-layers.js'
@@ -157,21 +157,12 @@ function planSurface(memDir, { text, seen, history, now, mode, ranker, cueTable,
   return { hit, also, unsure, cue: cue ? cueInfo(cue, decided) : null, decided, vectors }
 }
 
-// 只配同一批人的事。问句里对上的词，两件至少共用两个，且占两边合起来的一半以上。
+// 只配同一批人、后来发生的事，问句里对上的词两件得共用（规矩在 self-experience.js 的 goesWith）。
 function withLater(matches) {
   const first = matches.next().value
   if (!first) return {}
-  const { hit, anchors } = first
-  const people = row => JSON.stringify(peopleIn(row).sort())
-  for (const { hit: other, anchors: keys } of matches) {
-    if (other.id === hit.id || happenedAt(other) <= happenedAt(hit) || people(other) !== people(hit)) continue
-    const shared = [...keys].filter(key => anchors.has(key))
-    if (shared.length < 2 || shared.length * 2 < new Set([...anchors, ...keys]).size) continue
-    // 三个字可能只是一处地名。刚够两个词时，少的那边得全对上。
-    const parts = new Set(shared.flatMap(key => /^[a-z]+$/.test(key) ? [key] : [...key]))
-    const count = [...parts].reduce((n, part) => n + (part.length > 1 ? 1 : 0.5), 0)
-    if (count >= 3 || (count >= 2 && shared.length === Math.min(anchors.size, keys.size))) return { hit, also: other }
-  }
+  const { hit } = first
+  for (const other of matches) if (internals.goesWith(first, other)) return { hit, also: other.hit }
   return { hit }
 }
 
