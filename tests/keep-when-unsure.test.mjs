@@ -228,22 +228,32 @@ sq('轮换：核对新旧包不在临时目录再复制整库', (t) => {
   assert.equal('warning' in res, false)
 })
 
-sq('轮换：经历只在库里也算有，照常轮换、不提醒，备份包里不留旁文件', (t) => {
+// 平常读的是 JSONL：它空了、库里还有，读会停下来叫人去找原件。原件就在旧包里，不能轮换掉
+sq('轮换：经历文件空了、只剩库，留着装着原件的旧包并提醒，备份包里不留旁文件', (t) => {
   const { data, mem, main, out } = layout(t)
   const { id } = exp.addExperience(mem, { text: '去看了海' })
   exp.reviseExperience(mem, { id, thought: '还想再去' })
   const old = backup({ data, out })
   const r = spawnSync(process.execPath, [path.join(root, 'tools/migrate-storage.mjs'), mem, '--write'], { encoding: 'utf8' })
   assert.equal(r.status, 0, r.stderr)
+  const whole = fs.readFileSync(main)
   fs.writeFileSync(main, '')
+  assert.throws(() => exp.loadAll(mem), { code: 'STORAGE_SOURCE_DIVERGED' })
   const res = backup({ data, out, keep: 1 })
-  assert.deepEqual(res.removed, [path.basename(old.dir)])
-  assert.equal('warning' in res, false)
+  assert.deepEqual(res.removed, [])
+  assert.match(res.warning, /没删.*kept/)
   assert.deepEqual(fs.readdirSync(res.dir).filter((n) => /-(wal|shm|journal)$/.test(n)), [])
-  // 库也没了：旧的那份留着
-  fs.rmSync(path.join(mem, 'memory.sqlite'))
+  // 库也没了：旧的那份更得留着
+  const db = path.join(mem, 'memory.sqlite'), aside = fs.readFileSync(db)
+  fs.rmSync(db)
   assert.deepEqual(backup({ data, out, keep: 1 }).removed, [])
-  assert.ok(fs.existsSync(res.dir))
+  assert.ok(fs.existsSync(old.dir))
+  // 照旧包找回来，就照常轮换
+  fs.writeFileSync(main, whole)
+  fs.writeFileSync(db, aside)
+  const back = backup({ data, out, keep: 1 })
+  assert.equal(fs.existsSync(old.dir), false)
+  assert.deepEqual([back.kept.length, 'warning' in back], [1, false])
 })
 
 test('主文件只剩空行，事件还指着经历：和空文件一样算丢，旧备份不删，恢复演练不通过', (t) => {

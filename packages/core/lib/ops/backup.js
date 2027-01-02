@@ -199,7 +199,7 @@ function eventCounts(dir, records, skip = () => false) {
     const side = fromFile ? inFile : inStore
     for (const [key, n] of notes) side.set(key, (side.get(key) || 0) + n)
   }
-  // 默认读的是 JSONL，那边的一笔丢了，库里还有也看不见，所以那一边另外核一遍
+  // 默认读的是 JSONL。那边比库里少了，读和体检都会停下、叫人去找原件，所以那一边另外核一遍，别把原件轮换掉
   byFile.inFile = new Map([...byFile].map(([file, counts]) => [file, file === LATER ? inFile : new Map(counts)]))
   // covered 已经确认这份快照可以就地只读。
   if (present(path.join(dir, DB_FILE))) {

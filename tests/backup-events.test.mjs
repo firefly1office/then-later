@@ -220,26 +220,34 @@ test('搬完后记、还没重新迁库时打的包：重新迁库以后照常�
   assert.deepEqual([now.removed.length, now.keptForEvents, now.warning], [1, undefined, undefined])
 })
 
-// 平常读的是 JSONL。那边丢了一笔，库里还有也读不到，旧包可能是最后一份好的
-for (const kind of ['recall', 'link', 'chapter', 'unfinished', 'record']) test('迁过库的：JSONL 丢了一笔、库里还有，也留着旧包 ' + kind, { skip: !sqliteAvailable() }, (t) => {
+// 平常读的是 JSONL。那边比库里少，读会停下来叫人去找原件，旧包里可能就是最后一份。丢了末尾一笔、整份空了、整份没了，都照读的那份规矩
+for (const kind of ['later', 'recall', 'link', 'chapter', 'unfinished', 'record']) test('迁过库的：JSONL 丢了、库里还有，也留着旧包 ' + kind, { skip: !sqliteAvailable() }, (t) => {
   const { data, out, mem, id, to } = setup(t)
   exp.markRecalled(mem, id)
   exp.linkExperiences(mem, { from: id, to, reason: '靠岸' })
   chapter.open(mem, { name: '靠岸', from: '2026-01-01' })
   exp.setUnfinishedState(mem, { id, choice: 'done', note: '靠岸' })
+  exp.reviseExperience(mem, { id, thought: '靠岸' })
   tool('migrate-storage', mem, '--write')
-  const old = backup({ data, out })
   const file = path.join(mem, kind === 'record' ? 'self-experience.jsonl' : kind + '-events.jsonl')
   const whole = fs.readFileSync(file, 'utf8')
-  fs.writeFileSync(file, whole.trim().split('\n').slice(0, -1).map((l) => l + '\n').join(''))
-  const lost = backup({ data, out, keep: 1 })
-  assert.deepEqual([lost.removed, fs.existsSync(old.dir)], [[], true])
-  assert.ok(lost.warning)
-  assert.ok(!lost.warning.includes('靠岸') && !lost.warning.includes(id))
-  // 找回来了就照常轮换
-  fs.writeFileSync(file, whole)
-  const back = backup({ data, out, keep: 1 })
-  assert.deepEqual([back.removed.length, back.warning], [2, undefined])
+  const ways = {
+    '末尾一笔': () => fs.writeFileSync(file, whole.trim().split('\n').slice(0, -1).map((l) => l + '\n').join('')),
+    '整份空了': () => fs.writeFileSync(file, ''), '整份没了': () => fs.rmSync(file)
+  }
+  for (const [how, lose] of Object.entries(ways)) {
+    const old = backup({ data, out, keep: 1 })
+    lose()
+    assert.throws(() => exp.loadAll(mem), { code: 'STORAGE_SOURCE_DIVERGED' }, how)
+    const lost = backup({ data, out, keep: 1 })
+    assert.deepEqual([lost.removed, fs.existsSync(old.dir)], [[], true], how)
+    assert.ok(lost.warning, how)
+    assert.ok(!lost.warning.includes('靠岸') && !lost.warning.includes(id), how)
+    // 找回来了就照常轮换
+    fs.writeFileSync(file, whole)
+    const back = backup({ data, out, keep: 1 })
+    assert.deepEqual([back.kept.length, back.warning], [1, undefined], how)
+  }
 })
 
 test('迁过库、两边都好好的：接着记、撤回、解除，旧包照常轮换', { skip: !sqliteAvailable() }, (t) => {
@@ -249,6 +257,7 @@ test('迁过库、两边都好好的：接着记、撤回、解除，旧包照�
   exp.setUnfinishedState(mem, { id, choice: 'done', note: '靠岸' })
   tool('migrate-storage', mem, '--write')
   backup({ data, out })
+  // 迁过库以后平常只写 JSONL，库旧了不算丢
   exp.setUnfinishedState(mem, { id, choice: 'open' })
   exp.addExperience(mem, { text: '又起雾了' })
   let now = backup({ data, out, keep: 1 })
