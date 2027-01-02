@@ -4,6 +4,18 @@
 
 ## [Unreleased]
 
+### 学习实验包和稿本（改在仓库里，包还没发）
+
+- 学习包的示例按组排序，同组后来的改期和取消也会一起显示。
+- 学习包 `ask()` 返回 `not-visible` 时，只交回仍可见的条目，顺序不变。
+- 稿本 `whale-drafts` 追加中断时，只撤掉能核对的本次写入，撤不了就说从哪儿起可能有残片。
+
+## [0.53.0] - 2027-01-03
+
+这一版主要让它更想得起来：记的时候留几句线索，以后换个说法问，也找得到；接了算向量的服务，自动想起也能按意思。命令行能查以前的对话了。结掉一件事时写的「取消了」，各处都跟着说。照常升级，记忆库不用迁移；接了向量服务的，升级前先看下面「接了向量的，升级后要多算 200 句」那条。
+
+English: this release is mainly about remembering more. Leave a few cues (`recallCues`) when you write something down, and it can be found later in other words; with an embedding service, automatic recall can go by meaning too. The command line can search past conversations. A “cancelled” written when closing something now shows up everywhere. Upgrade as usual; nothing has to be migrated. If you use an embedding service, 200 fixed lines of small talk are embedded once after the upgrade, so close older versions that share the folder first.
+
 ### Added — 记的时候留几句线索，以后换个说法也想得起来
 
 - 记一件事时可以写 `recallCues`：三五句「到时候会听见的话」。记的是「对头孢过敏」，可以留一句「嗓子疼去打针」。每句最多 120 字。线索只拿来找，不会当成发生过的事给人看，也不进搜索正文、卡片、回顾和书；导出和备份里有，接了算向量的服务也会发给它。只靠线索找到的，搜索结果里会说一声。`memory_search`、命令行 `search` 和各处的 `related` 档会看线索，默认的召回、`hybrid`、`verified` 和 `memory_detail` 不看；精简档没有 `memory_search`，查空时会提一句换 `related`。`memory_write`、`addExperience`、命令行 `write --recall-cues "一句；另一句"` 都能写，Python 封装传 `recall_cues` 一列。MCP 和命令行收到写成一个字符串的也认：JSON 列表、编号清单，用换行、竖线、分号隔开的，都拆成一句一句。有一句用不了，整件不写，报错说是第几句。
@@ -18,12 +30,6 @@
 ### Added — 命令行查以前的对话
 
 - `then-later search --query "那把折伞是什么颜色？"` 按字面查原文、编号和时间，默认可见范围与 `memory_search` 相同（实验）。顺口想起仍用 `recall`。
-
-### 学习实验包和稿本（改在仓库里，包还没发）
-
-- 学习包的示例按组排序，同组后来的改期和取消也会一起显示。
-- 学习包 `ask()` 返回 `not-visible` 时，只交回仍可见的条目，顺序不变。
-- 稿本 `whale-drafts` 追加中断时，只撤掉能核对的本次写入，撤不了就说从哪儿起可能有残片。
 
 ### Fixed — 约好的事，结掉时写了一句「取消了」，有几处还只说约好
 
