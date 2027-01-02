@@ -9,6 +9,7 @@ import { SMALL_TALK_LINES } from '../packages/core/lib/small-talk.js'
 import { PROBE } from '../packages/core/lib/vector-file.js'
 import { quietLines } from '../packages/core/lib/quiet-line.js'
 import { tmp } from './_memory-search-helpers.mjs'
+import { nextMs } from './_backup.mjs'
 import { answerQuiz, vectorsFile } from './_vectors-helpers.mjs'
 import { buildCueTable } from '../packages/core/lib/cue-table.js'
 import { cuesOf } from '../packages/core/lib/recall-cues.js'
@@ -213,6 +214,7 @@ test('宿主自己写在 state 里的 recallCues 原样留着；读的时候只�
 test('给向量时，约好了又取消的一对仍按字面证据配上', async (t) => {
   const dir = tmp(t)
   const early = addExperience(dir, { text: '芦湾码头夜航班次原定八点' })
+  nextMs()
   const later = addExperience(dir, { text: '芦湾码头夜航改到九点，八点的取消了' })
   const directions = {
     [early.then.text]: [1, 0], [later.then.text]: [-1, 0], 芦湾码头夜航班次: [1, 0]
@@ -239,6 +241,7 @@ const build = async (t, rows) => {
     for (const [cue, x] of Object.entries(cues)) directions[cue] = Array.isArray(x) ? x : like(x)
     const { id } = addExperience(dir, { ...given, ...(Object.keys(cues).length ? { recallCues: Object.keys(cues) } : {}) })
     for (const [thought, x] of Object.entries(later)) { directions[thought] = like(x); reviseExperience(dir, { id, thought }) }
+    nextMs()   // 快的机器上几件会落在同一毫秒，分不出哪件在后
     ids.push(id)
   }
   for (const row of rows) await write(row)

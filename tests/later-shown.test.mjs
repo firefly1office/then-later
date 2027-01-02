@@ -371,7 +371,7 @@ test('点细节、主动搜、分层读：结掉时写的那句「取消了」�
     const { at, day } = exp.loadAll(dir)[0].unfinishedState
     assert.deepEqual(evidenceOf(dir, '周六去看灯会').slice(1), [{ field: 'later.thought', at, day, text: CLOSED }])
     const found = look(dir, '灯会')
-    assert.match(found.text, new RegExp('后来（' + day + ' \\d\\d:\\d\\d）想的：' + CLOSED))
+    assert.match(found.text, new RegExp('后来（' + day + ' \\d\\d:\\d\\d(?: UTC)?）想的：' + CLOSED))   // 机器在 UTC 时会写明时区
     assert.deepEqual(found.items[0].records[0].fields.at(-1), { kind: 'laterThought', text: CLOSED, laterIndex: 0, laterAt: at })
     assert.match(look(dir, '灯会', { lang: 'en' }).text, /Later \(.*\) thought: 取消了，不用去/)
     for (const layer of ['later', 'reflective', 'all']) {
