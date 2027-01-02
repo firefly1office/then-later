@@ -23,7 +23,7 @@ export interface ProjectedRecord {
     id: string
     source: string
     episode: string | null
-    /** 合法 state.at 或顶层 at 的原字符串；不转换为其他时区。 */
+    /** 合法 state.at 或顶层 at 的原字符串；不转换为其他时区。state.at 只写了日子、又不是记下那天的，是那天（YYYY-MM-DD）。 */
     when: string | null
     speaker: 'user' | 'assistant' | null
     turn: string | null

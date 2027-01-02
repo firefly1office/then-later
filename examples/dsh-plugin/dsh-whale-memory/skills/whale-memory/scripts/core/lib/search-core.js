@@ -6,6 +6,8 @@ import {
 } from './search-tokens.js'
 import { SAID, fitCount, indentFollowing } from './stored-lines.js'
 import { parseTime } from './instant.js'
+import { dayOf, timeOf } from './as-of.js'
+import { dayNamed } from './with-person.js'
 import { cuesOf } from './recall-cues.js'
 import { quietLines } from './quiet-line.js'
 import { dot, keyOf } from './vector-file.js'
@@ -95,8 +97,27 @@ export function normalizedEpisode(value) {
   return length >= 1 && length <= 200 ? episode : null
 }
 
+// 记录的时间。宿主的 state.at 只写了日子的（没写时区的也算），只报那天，不编几点；跟记下那刻是同一天就用记下的，那个带着几点。
+// 哪天的认法跟卡片是同一份：卡片说「18 日的事」，搜索报写下那天，同一件事就成了两天
+function whenOf(row) {
+  const at = row?.then?.state?.at, exact = parseTime(at)
+  if (exact) return exact.raw
+  const written = parseTime(row?.at), day = dayNamed(at)
+  return day && !(written && (day === row.day || day === dayOf(written.ms))) ? day : written?.raw ?? null
+}
+
+// 只有日子的：ms 是那天刚开始，last 是那天最后一刻
+function readWhen(when) {
+  const start = /^\d{4}-\d{2}-\d{2}$/.test(when) ? timeOf(when + 'T00:00') : null
+  return start === null ? parseTime(when) : { raw: when, ms: start, last: timeOf(when + 'T23:59:59.999') }
+}
+
+// 找「更晚的那条」时怎么比。只有日子的算在那天最后：先后说不准，宁可把「后来取消了」带上
+const orderOf = when => when?.last ?? when?.ms ?? null
+
 function displayTime(value, lang) {
   if (!value) return lang === 'en' ? 'time unknown' : '时间不详'
+  if (value.last) return value.raw
   const at = new Date(value.ms)
   if (value.zone !== 'Z' || !at.getTimezoneOffset()) return value.raw.slice(0, 16).replace('T', ' ') + ' ' + (value.zone === 'Z' ? 'UTC' : value.zone)
   // 库自己记的都是 Z。别的口按本地日说「哪天」，这里照写世界时，夜里写的就差一天，再按那天去翻也翻不到。
@@ -122,9 +143,7 @@ export function laterNoteHasContent(note) {
 export function projectRecord(row) {
   const source = typeof row?.source === 'string' ? row.source : ''
   const state = row?.then?.state || {}
-  const stateAt = parseTime(state.at)
-  const rowAt = parseTime(row?.at)
-  const when = (stateAt || rowAt)?.raw || null
+  const when = whenOf(row)
   const episode = normalizedEpisode(state.episode)
   const speaker = state.speaker === 'user' || state.speaker === 'assistant' ? state.speaker : null
   const turn = typeof state.turn === 'string' && state.turn.trim() ? state.turn : null
@@ -202,7 +221,7 @@ function groupTimes(records) {
   let fromWhen = null
   let toWhen = null
   for (const record of records) {
-    const value = parseTime(record.projected.meta.when)
+    const value = readWhen(record.projected.meta.when)
     if (!value) continue
     if (!fromWhen || value.ms < fromWhen.ms) fromWhen = value
     if (!toWhen || value.ms > toWhen.ms) toWhen = value
@@ -689,7 +708,7 @@ function groupHeader(group, rankNumber, lang) {
 const STORED = '    '
 
 function recordText(record, lang) {
-  const when = displayTime(parseTime(record.when), lang)
+  const when = displayTime(readWhen(record.when), lang)
   const tag = record.via ? `｜${LATER_LABEL[record.via]}` : ''
   const lines = [lang === 'en' ? `- ${when} (${record.id})` : `- ${when}（${record.id}${tag}）`]
   for (const field of record.fields) {
@@ -989,7 +1008,9 @@ function laterPicks(rank, candidates, selections) {
   const msOf = (record) => {
     let value = times.get(record.rowIndex)
     if (value === undefined) {
-      value = parseTime(record.projected.meta.when)?.ms ?? null
+      const when = readWhen(record.projected.meta.when)
+      // 同一天有好几条只写了日子的，照文件里的次序
+      value = when?.last ? orderOf(when) + record.rowIndex / 2048 : orderOf(when)
       times.set(record.rowIndex, value)
     }
     return value
@@ -1178,7 +1199,7 @@ function candidatesByOrigin({ groups, ranking, records }, limit) {
     for (const step of steps) known.set(step, origin)
     return origin
   }
-  const msOf = group => group.fromWhen?.ms ?? -Infinity
+  const msOf = group => orderOf(group.fromWhen) ?? -Infinity
   const isLater = (a, b) => (msOf(a) - msOf(b) || a.firstIndex - b.firstIndex) > 0
   const origins = new Map()
   for (const [position, index] of ranking.entries()) {

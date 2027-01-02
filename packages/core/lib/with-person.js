@@ -57,7 +57,7 @@ const zoneOf = (at) => {
 }
 
 // 写着的时间指的是哪天：只写日子的就是那天，宿主照自己时区写的按它写的那天，写世界时的换成本机那天。没有的日子（2 月 30 日）不算
-const dayNamed = (at) => {
+export const dayNamed = (at) => {
   const date = /^(\d{4}-\d{2}-\d{2})(?:$|[T ])/.exec(typeof at === 'string' ? at : '')?.[1]
   if (!date || !parseTime(date + 'T00:00Z') || timeOf(at) === null) return null
   return zoneOf(at) === 0 ? dayOf(timeOf(at)) : date
