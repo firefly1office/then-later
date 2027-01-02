@@ -17,6 +17,50 @@ function usable(value) {
 const NOT_WRITTEN = ['Nothing was written: fix it, or leave recallCues out.', '这次没写：改好再写，或者先不填 recallCues。']
 const refuse = (en, zh) => inputError('recallCues ' + en + ' ' + NOT_WRITTEN[0] + '（recallCues ' + zh + NOT_WRITTEN[1] + '）')
 
+// 照 Python 的写法给的一列：['…', "…", None]。别的样子回 null
+function quotedList(text) {
+  const item = /\s*(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)"|None|null)\s*(,|\])/ysu
+  const items = []
+  if (text[0] !== '[') return null
+  for (item.lastIndex = 1; ;) {
+    const found = item.exec(text)
+    if (!found) return null
+    items.push((found[1] ?? found[2] ?? '').replace(/\\(.)/gsu, (_, char) => char === 'n' ? '\n' : char))
+    const rest = text.slice(item.lastIndex, item.lastIndex + 20).trim()
+    if (found[3] === ']') return rest ? null : items
+    if (rest === ']') return items
+  }
+}
+const parsed = (text) => { try { return JSON.parse(text) } catch { return null } }
+// 从 1 顺着数下来的「1.」「2、」「（3）」「④」，或者每句前头都有的短横、圆点，是清单的记号，不是话
+const MARKS_OF_LIST = [/^(?:[（(]?(\d{1,2})[.．、:：)）]+(?!\d)|([①-⑳]))\s*/u, /^(?:[•·●▪]\s*|[-*–—]\s+)/u]
+function unmarked(list) {
+  for (const mark of MARKS_OF_LIST) {
+    let count = 0
+    const listed = list.every((one) => {
+      if (typeof one !== 'string') return false
+      if (!one.trim()) return true
+      const found = mark.exec(one.trim())
+      count++
+      return found && (mark !== MARKS_OF_LIST[0] || Number(found[1] ?? found[2].codePointAt(0) - 0x245F) === count)
+    })
+    if (listed && count) return list.map((one) => one.trim().replace(mark, ''))
+  }
+  return list
+}
+/**
+ * 几个入口都先过这里：一列线索常被写成一个字符串。JSON 列表、带单引号的列表，用换行、竖线、分号隔开的，都拆成一列；清单的编号去掉。
+ * 本来就是一列的不拆里头的句子，null 当空着。不是字符串也不是列表的原样交回，由 recallCuesState 说清楚。
+ */
+export function cueList(value) {
+  let list = value
+  if (typeof value === 'string') {
+    const text = value.trim(), given = parsed(text) ?? quotedList(text)
+    list = Array.isArray(given) ? given : text.split(/[\r\n|｜;；]+/u).filter((one) => one.trim())
+  }
+  return Array.isArray(list) ? unmarked(list.map((one) => one ?? '')) : value
+}
+
 /** 写入时逐句核，坏一句就整件不写；空的当没写，去重只认去空白后的原句。 */
 export function recallCuesState(value) {
   if (value === undefined || value === null || (Array.isArray(value) && value.length === 0)) return {}

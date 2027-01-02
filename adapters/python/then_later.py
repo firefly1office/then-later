@@ -10,7 +10,7 @@ CLI 把结果以 JSON 打到 stdout，这里解析成 dict。
 * CLI 打出 ``{"ok": false, "error": "..."}`` 时**原样返回**、不抛——CLI 的顶层 catch 对参数错误也用这个形状
   （空正文、负数 ``--limit`` 都是 ``ok: false``），业务错误（目标不存在等）同样如此。
   调用方一律先看 ``ok``；
-* 参数名与 CLI 一致（``--as-of`` 这种用 ``as_of=`` 传）。列表用逗号接，``recall_cues`` 用 ``|`` 接。
+* 参数名与 CLI 一致（``--as-of`` 这种用 ``as_of=`` 传）。列表用逗号接，``recall_cues`` 写成 JSON，句子里有逗号、竖线都不要紧。
 
 用法::
 
@@ -35,7 +35,7 @@ import os
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Union
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Union
 
 __all__ = ["ThenLater", "ThenLaterError", "default_cli_path", "available"]
 
@@ -186,11 +186,12 @@ class ThenLater:
             argv.append(str(sub))
         argv.extend(str(x) for x in positional)
         for key, value in flags.items():
-            if key.replace("-", "_") == "recall_cues" and isinstance(value, (list, tuple)):
-                # 命令行里只有这一项用 | 分句：句子里常有逗号
-                if any("|" in str(cue) for cue in value):
-                    return {"ok": False, "code": "INVALID_INPUT", "error": "A recall_cues item cannot contain |. Nothing was written.（recall_cues 的句子里不能有 |，这次没写。）"}
-                value = "|".join(str(cue) for cue in value)
+            if key.replace("-", "_") == "recall_cues" and value is not None and not isinstance(value, str):
+                # 一列、集合、生成器都收，None 当没写
+                cues = [cue for cue in value if cue is not None] if isinstance(value, Iterable) else [value]
+                if isinstance(value, dict) or not all(isinstance(cue, str) for cue in cues):
+                    return {"ok": False, "code": "INVALID_INPUT", "error": "recall_cues takes strings only. Nothing was written.（recall_cues 只收字符串，这次没写。）"}
+                value = json.dumps(cues)
             rendered = _flag_value(value)
             if rendered is None:
                 continue

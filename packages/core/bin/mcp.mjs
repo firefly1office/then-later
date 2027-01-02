@@ -34,7 +34,7 @@ import { layers, sourcedVisibleRows } from '../lib/memory-layers.js'
 import { recordInScope } from '../lib/scope-key.js'
 import * as waking from '../lib/waking.js'
 import { hasReminders, remindDay, remindedBy, remindLine, remindWords } from '../lib/remind.js'
-import { cuesOf } from '../lib/recall-cues.js'
+import { cueList, cuesOf, recallCuesState } from '../lib/recall-cues.js'
 import * as chapterEvents from '../lib/chapter-events.js'
 import * as recapLib from '../lib/recap.js'
 import * as book from '../lib/book.js'
@@ -134,15 +134,6 @@ const SET_STATE = { ...WRITE, idempotentHint: true }
 
 const limitOf = (v, d, max = 50) => { const n = v === undefined ? d : Number(v); if (!Number.isInteger(n) || n < 0) throw inputError('limit must be a non-negative integer（limit 要是非负整数）'); return Math.min(n, max) }
 const list = (v) => (Array.isArray(v) ? v.map(String).map((s) => s.trim()).filter(Boolean) : typeof v === 'string' ? v.split(',').map((s) => s.trim()).filter(Boolean) : [])
-// 写成一个字符串的：JSON 列表照列表收，换行或 | 隔开的分句，别的当一句
-const cueList = (v) => {
-  if (typeof v === 'string') {
-    let parsed
-    try { parsed = JSON.parse(v) } catch { /* 就是一句话 */ }
-    v = Array.isArray(parsed) ? parsed : v.split(/[\r\n|｜]+/)
-  }
-  return Array.isArray(v) ? v.map((one) => one ?? '') : v
-}
 // 不填、空列都当没填；填了却是空白的，往下交，由库里报错，不能悄悄当成「谁都行」
 const whoOf = (a) => (a.who === undefined || a.who === null || (Array.isArray(a.who) && !a.who.length) ? undefined : a.who)
 const need = (v, name) => { if (typeof v !== 'string' || !v.trim()) throw inputError('Missing ' + name + ' (it cannot be blank)（缺少 ' + name + '（不能是空白））'); return v }
@@ -721,8 +712,11 @@ function checkedArgs(tool, given, lang) {
         const names = value.split(/[、，,；;]/).filter((one) => one.trim())
         args[key] = names.length || value === '' ? names : [' ']
       }
-      // 线索只是帮着找的，别为它的写法丢了整段经历。空的留着位置，报错时数得准第几句
-      if (key === 'recallCues' && field) args[key] = cueList(value)
+      // 线索只是帮着找的，别为它的写法丢了整段经历。里头有不是字的，让库自己说清是第几句、这次没写
+      if (key === 'recallCues' && field) {
+        args[key] = cueList(value)
+        if (!Array.isArray(args[key]) || args[key].some((one) => typeof one !== 'string')) recallCuesState(args[key])
+      }
       if (value === '' && field?.enum && (key === 'mode' || key === 'kind')) delete args[key]
     }
   }

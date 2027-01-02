@@ -7,7 +7,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { addExperience, loadAll, recall, renderTwoPart } from '../packages/core/lib/self-experience.js'
-import { cuesOf } from '../packages/core/lib/recall-cues.js'
+import { cueList, cuesOf } from '../packages/core/lib/recall-cues.js'
 import { surface } from '../packages/core/lib/injection.js'
 import { projectRecord } from '../packages/core/lib/search-core.js'
 import { searchMemory } from '../packages/core/lib/memory-search.js'
@@ -36,17 +36,32 @@ test('写入核线索：去空白、去重、按码点数；不用和 unfinished
   assert.equal(addExperience(dir, { text: '码点上限', recallCues: [emoji] }).then.state.recallCues[0], emoji)
 })
 
+test('一列写成了一个字符串：编号清单、带引号的一列，用换行、竖线、分号隔开的，都拆成一句一句；数字本来就是话里的不动', () => {
+  const two = ['发烧了怎么办', '要不要去打针']
+  for (const given of ['1. 发烧了怎么办\n2. 要不要去打针', '1、发烧了怎么办\r\n\r\n2、要不要去打针\n', '（1）发烧了怎么办；（2）要不要去打针', '①发烧了怎么办\n②要不要去打针',
+    '- 发烧了怎么办\n- 要不要去打针', '• 发烧了怎么办\n• 要不要去打针', "['发烧了怎么办', '要不要去打针']", "[ '发烧了怎么办', \"要不要去打针\", ]", '["发烧了怎么办","要不要去打针"]',
+    '发烧了怎么办；要不要去打针', '发烧了怎么办;要不要去打针;', '发烧了怎么办｜要不要去打针', '|发烧了怎么办||要不要去打针|']) assert.deepEqual(cueList(given), two, given)
+  assert.deepEqual(cueList(['1. 发烧了怎么办', '', '2. 要不要去打针']), ['发烧了怎么办', '', '要不要去打针'])
+  assert.deepEqual(cueList("['I\\'m locked out', \"don't wait\", None]"), ["I'm locked out", "don't wait", ''])
+  for (const given of ['1.5 倍速太快了', '10:30 去打针', '1、2 号线停了', '3. 楼漏水了', '-5 度要加衣服', '嗓子疼、发烧了，去打针', '[急] 去打针', "['没写完"]) assert.deepEqual(cueList(given), [given])
+  for (const given of [['10. 发烧了怎么办'], ['1. 发烧了怎么办', '要不要去打针'], ['发烧了；去打针'], [3, { cue: '疼' }]]) assert.deepEqual(cueList(given), given)
+  assert.deepEqual([cueList('[]'), cueList(' '), cueList(undefined), cueList(7), cueList([null, '疼得厉害'])], [[], [], undefined, 7, ['', '疼得厉害']])
+  const started = performance.now()
+  for (const given of ["['a'" + ' '.repeat(100000) + 'x]', '[' + "'a',".repeat(50000) + 'x]', "['" + '\\'.repeat(100000) + ']']) cueList(given)
+  assert.ok(performance.now() - started < 3000)
+})
+
 test('命令行：多写的 | 不要紧，句子照样分开；用不了的说第几句，这次没写', (t) => {
   const data = tmp(t)
   const cli = fileURLToPath(new URL('../packages/core/bin/memory-cli.mjs', import.meta.url))
   const write = (cues) => spawnSync(process.execPath, [cli, 'write', '--data', data, '--lang', 'zh', '--text', '对头孢过敏', '--recall-cues', cues], { encoding: 'utf8' })
   const kept = () => loadAll(path.join(data, 'plugin-data', 'biomimetic-memory')).map(row => cuesOf(row))
-  for (const cues of ['嗓子疼去打针 | 开消炎药|', '|嗓子疼去打针||开消炎药', '|']) assert.equal(write(cues).status, 0, cues)
-  assert.deepEqual(kept(), [['嗓子疼去打针', '开消炎药'], ['嗓子疼去打针', '开消炎药'], []])
+  for (const cues of ['嗓子疼去打针 | 开消炎药|', '|嗓子疼去打针||开消炎药', '|', '嗓子疼去打针｜开消炎药']) assert.equal(write(cues).status, 0, cues)
+  assert.deepEqual(kept(), [['嗓子疼去打针', '开消炎药'], ['嗓子疼去打针', '开消炎药'], [], ['嗓子疼去打针', '开消炎药']])
   const bad = write('嗓子疼去打针|药')
   assert.notEqual(bad.status, 0)
   assert.match(bad.stdout + bad.stderr, /第 2 句[^]*这次没写/)
-  assert.equal(kept().length, 3)
+  assert.equal(kept().length, 4)
 })
 
 test('MCP：线索写成一个字符串也收，JSON 列表、换行、| 隔开的分句，空的略过；用不了的说第几句、可以先不填', async (t) => {
@@ -55,13 +70,17 @@ test('MCP：线索写成一个字符串也收，JSON 列表、换行、| 隔开�
   const write = async (recallCues) => (await handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'memory_write', arguments: { text: '对头孢过敏', recallCues } } })).result.structuredContent
   const kept = () => cuesOf(loadAll(path.join(data, 'plugin-data', 'biomimetic-memory')).at(-1))
   for (const [given, want] of [['嗓子疼，去打针', ['嗓子疼，去打针']], ['嗓子疼去打针\n开消炎药\n', ['嗓子疼去打针', '开消炎药']], ['嗓子疼去打针|开消炎药', ['嗓子疼去打针', '开消炎药']],
-    ['["嗓子疼去打针", "", "开消炎药"]', ['嗓子疼去打针', '开消炎药']], ['', []], [['嗓子疼去打针', '', null], ['嗓子疼去打针']]]) {
+    ['["嗓子疼去打针", "", "开消炎药"]', ['嗓子疼去打针', '开消炎药']], ['1. 嗓子疼去打针\n2. 开消炎药', ['嗓子疼去打针', '开消炎药']], ['', []], [['嗓子疼去打针', '', null], ['嗓子疼去打针']]]) {
     assert.equal((await write(given)).ok, true, JSON.stringify(given))
     assert.deepEqual(kept(), want)
   }
-  const bad = await write(['嗓子疼去打针', '', '药'])
-  assert.equal(bad.ok, false)
-  assert.match(bad.error, /第 3 句[^]*这次没写[^]*先不填/)
+  for (const [given, which] of [[['嗓子疼去打针', '', '药'], /第 3 句/], [['嗓子疼去打针', 20270102], /第 2 句/], [[{ cue: '嗓子疼去打针' }], /第 1 句/],
+    ['["嗓子疼去打针", 3]', /第 2 句/], [{ cue: '嗓子疼去打针' }, /一列字符串/], [7, /一列字符串/]]) {
+    const bad = await write(given)
+    assert.equal(bad.ok, false, JSON.stringify(given))
+    assert.match(bad.error, which)
+    assert.match(bad.error, /这次没写[^]*先不填/)
+  }
 })
 
 test('宿主塞坏形状时不抛，只认安全的前五条', () => {

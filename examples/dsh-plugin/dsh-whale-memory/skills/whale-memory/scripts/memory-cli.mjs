@@ -20,6 +20,7 @@ import { localEmbedder, recallDual } from './core/lib/dual-recall.js'
 import * as mem from './core/lib/self-memory.js'
 import * as waking from './core/lib/waking.js'
 import { remindDay, remindWords } from './core/lib/remind.js'
+import { cueList } from './core/lib/recall-cues.js'
 import * as prompt from './core/lib/self-prompt.js'
 import * as settings from './core/lib/self-settings.js'
 import * as laterEvents from './core/lib/later-events.js'
@@ -509,7 +510,7 @@ else try {
       unfinished: arg('unfinished', '') || '',
       remindOn: arg('remind-on'),
       remindWhen: arg('remind-when'),
-      recallCues: arg('recall-cues')?.split('|'),
+      recallCues: cueList(arg('recall-cues')),
       quote: arg('quote') ? { text: arg('quote'), source: arg('source', '') || '' } : null,
       weight: weightArg(),
       kind: arg('kind', '其它') || '其它',

@@ -131,7 +131,7 @@ assert (item['text'], item['thought'], item['later']) == (text, '-- 她', ['--�
   assert.equal(r.status, 0, r.err)
 })
 
-pyTest('CLI：recall_cues 传一列就存成几句；句子里有 | 的不写，说清为什么', async t => {
+pyTest('CLI：recall_cues 传一列就存成几句，句子里有逗号、竖线、引号都不拆；None 当没写，不是字的不写，说清为什么', async t => {
   const data = tmp(t)
   const r = await py(`
 from then_later import ThenLater
@@ -139,12 +139,16 @@ m = ThenLater(sys.argv[2])
 assert m.write('对头孢过敏', recall_cues=['嗓子疼，去打针', '医生问对什么过敏'], feeling=['开心', '安静'])['ok']
 assert m.write('不吃花生', recall_cues=['酱料里有什么' * 15] + ['给她带点心'])['ok']
 assert m.write('没有线索', recall_cues=[])['ok']
-bad = m.write('门锁换了', recall_cues=['密码是 a|b 的那台'])
-print(bad['ok'], bad['code'], '|' in bad['error'], '这次没写' in bad['error'])
+assert m.write('门锁换了', recall_cues=('密码是 a|b；"c" 的那台', None, '进不去门'))['ok']
+assert m.write('伞借出去了', recall_cues=(cue for cue in ['下雨了', '伞呢伞呢']))['ok']
+assert m.write('写成一串', recall_cues='下雨了|伞呢伞呢')['ok']
+for odd in (['嗓子疼', 20270102], {'嗓子疼': 1}, True, b'ab'):
+    bad = m.write('不写进去', recall_cues=odd)
+    print(bad['ok'], bad['code'], '这次没写' in bad['error'])
 `, { args: [data] })
-  assert.equal(r.out, 'False INVALID_INPUT True True', r.err)
+  assert.equal(r.out.replace(/\r/g, ''), Array(4).fill('False INVALID_INPUT True').join('\n'), r.err)
   const rows = fs.readFileSync(path.join(data, 'plugin-data', 'biomimetic-memory', 'self-experience.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line).then)
-  assert.deepEqual(rows.map(then => then.state?.recallCues), [['嗓子疼，去打针', '医生问对什么过敏'], ['酱料里有什么'.repeat(15), '给她带点心'], undefined])
+  assert.deepEqual(rows.map(then => then.state?.recallCues), [['嗓子疼，去打针', '医生问对什么过敏'], ['酱料里有什么'.repeat(15), '给她带点心'], undefined, ['密码是 a|b；"c" 的那台', '进不去门'], ['下雨了', '伞呢伞呢'], ['下雨了', '伞呢伞呢']])
   assert.deepEqual(rows[0].feeling, ['开心', '安静'])
 })
 
