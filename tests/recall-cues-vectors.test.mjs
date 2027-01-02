@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { recallDual } from '../packages/core/lib/dual-recall.js'
 import { addExperience, reviseExperience, setSealed } from '../packages/core/lib/self-experience.js'
-import { refreshVectors } from '../packages/core/lib/refresh-vectors.js'
+import { fillVectors, refreshVectors } from '../packages/core/lib/refresh-vectors.js'
 import { createMeaningSearch } from '../packages/core/lib/search-by-meaning.js'
 import { searchMemory } from '../packages/core/lib/memory-search.js'
 import { readVectors, PROBE } from '../packages/core/lib/vector-file.js'
@@ -103,20 +103,53 @@ test('闲话算一截存一截：手上没存的最多 45 句，半路被杀掉�
   assert.equal(calmIn(dir), 200)
 })
 
-test('后台补闲话：服务慢就一批少送几句，有人问话插得进来；快的照旧一批九句', async (t) => {
-  for (const [each, most] of [[300, 2], [10, 9]]) {
+test('后台补闲话：按段数变慢的服务一批少送几句，有人问话插得进来；来回一趟固定要花工夫的、快的，照旧一批九句', async (t) => {
+  for (const [fixed, each, most] of [[0, 300, 2], [0, 500, 1], [0, 10, 9], [750, 0, 9], [1200, 0, 9], [600, 50, 7]]) {
     const dir = tmp(t), plain = fakeEmbed(), sizes = []
     addExperience(dir, { text: '窗边台灯需要修理' })
     let clock = 0
     const embed = async (texts) => {
-      clock += each * texts.length
+      clock += fixed + each * texts.length
       if (texts.some(isSmallTalk)) sizes.push(texts.filter(isSmallTalk).length)
       return plain(texts)
     }
     await createMeaningSearch(dir, { embed, embedKind: KIND, now: () => clock })('窗边台灯', { allows: () => true })
     for (let n = 0; calmIn(dir) < 200 && n < 500; n++) await new Promise(resolve => setTimeout(resolve, 10))
-    assert.deepEqual([calmIn(dir), Math.max(...sizes)], [200, most], each + ' 毫秒一段')
+    assert.deepEqual([calmIn(dir), Math.max(...sizes)], [200, most], fixed + ' 毫秒一趟，另加 ' + each + ' 毫秒一段')
+    assert.ok(sizes.length <= 200 / most + 5, '几批就到这个数：' + sizes.join(' '))
   }
+})
+
+test('头一趟碰上服务刚起来、特别慢：往后照实际快慢送，不会一直卡在一句，也不会一下送太多；钟停着也补得完', async (t) => {
+  for (const [first, each, pace, most] of [[5000, 300, 1000, 2], [5000, 10, 1000, 9], [0, 0, 0, 1]]) {
+    const dir = tmp(t), plain = fakeEmbed(), sizes = [], stop = new AbortController()
+    addExperience(dir, { text: '窗边台灯需要修理' })
+    let clock = 0, calls = 0
+    const embed = async (texts) => {
+      clock += calls++ ? each * texts.length : first
+      if (calls > 300) stop.abort()
+      if (texts.some(isSmallTalk)) sizes.push(texts.filter(isSmallTalk).length)
+      return plain(texts)
+    }
+    await fillVectors(dir, { embed, embedKind: KIND, calmPace: pace, clock: () => clock, signal: stop.signal })
+    assert.deepEqual([calmIn(dir), Math.max(...sizes)], [200, most], [first, each, pace].join(' '))
+  }
+})
+
+test('慢的服务攒不够数，过几秒也存一回：开一会儿就被杀掉的，下回接着来', async (t) => {
+  const dir = tmp(t), plain = fakeEmbed(), behind = []
+  for (let n = 0; n < 40; n++) addExperience(dir, { text: '第' + n + '件事' })
+  let clock = 0, sent = 0
+  const embed = async (texts) => {
+    const real = texts.filter(text => text !== PROBE && !isQuiz(text)).length
+    if (real) behind.push(sent - vectorLines(dir, { calm: true }).filter(row => row?.type !== 'probe').length)
+    sent += real
+    clock += 3000
+    return plain(texts)
+  }
+  const done = await fillVectors(dir, { embed, embedKind: KIND, calmPace: 1000, clock: () => clock })
+  assert.ok(Math.max(...behind) <= 18, '手上没存的最多两批：' + behind.join(' '))
+  assert.deepEqual([done.missing, done.calm, done.left], [0, 0, 0])
 })
 
 test('带前缀的，头一行写成 v 2：只认 v 1 的旧版不会往里掺没带前缀的；清掉头一行的，回来全部重算', async (t) => {

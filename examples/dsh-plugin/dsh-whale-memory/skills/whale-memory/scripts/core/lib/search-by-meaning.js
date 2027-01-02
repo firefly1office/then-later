@@ -51,9 +51,9 @@ export function createMeaningSearch(dir, { embed, embedKind, readonly = false, s
     if (first || now() < fillAgain || stamp(dir, [...SOURCES, VECTORS_FILE]) === settled) return first
     const part = async (max, only, more) => {
       const before = stamp(dir, SOURCES)
-      const { left } = await fillVectors(dir, { embed: (texts) => embed(texts, signal), embedKind, max, skip, signal, lockWait: LOCK_WAIT, only, prefixes, ...more })
+      const { left, yielded } = await fillVectors(dir, { embed: (texts) => embed(texts, signal), embedKind, max, skip, signal, lockWait: LOCK_WAIT, only, prefixes, ...more })
       if (!left) settled = before + ' ' + stamp(dir, [VECTORS_FILE]) // 该试的都试过了
-      return left
+      return yielded ? 0 : left // 给新写的让路才停下的，不是出了错：下一问就接着补
     }
     first = (async () => {
       const visible = new Set(searchablePassages(dir, options).map(({ id, text }) => keyOf(id, text)))

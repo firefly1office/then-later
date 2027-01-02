@@ -14,7 +14,7 @@ import { DB_FILE } from '../packages/core/lib/sqlite-store.js'
 import { iso, rec, tmp, writeStore } from './_memory-search-helpers.mjs'
 import { SMALL_TALK } from '../packages/core/lib/small-talk.js'
 import { PROBE } from '../packages/core/lib/vector-file.js'
-import { fakeEmbed, isQuiz, linesOf, vectorLines, vectorsFile } from './_vectors-helpers.mjs'
+import { fakeEmbed, isQuiz, isSmallTalk, linesOf, vectorLines, vectorsFile } from './_vectors-helpers.mjs'
 
 const KIND = 'm1'
 const all = { allows: () => true }
@@ -128,6 +128,31 @@ test('有词对得上的问句不等闲话；没对上词的等到点，照实�
   letGo()
   await until(() => calmOf(dir) === 200, '后台补完')
   assert.deepEqual((await patient('钢琴', all)).vectors, { used: true, wording: false })
+})
+
+test('后台正补闲话，又新记了一条：手上这批存好就先停，下一问先补新的、照样按意思排；闲话回头接着补，一句不重送', { timeout: 30000 }, async (t) => {
+  const dir = days(tmp(t), 20), base = fakeEmbed()
+  await refreshVectors(dir, { embed: base, embedKind: KIND })
+  withoutCalm(dir)
+  base.calmSent = []
+  let batches = 0, letGo
+  const gate = new Promise((resolve) => { letGo = resolve })
+  const embed = async (texts) => {
+    if (texts.some(isSmallTalk)) {
+      if (++batches === 3) exp.addExperience(dir, { text: '第99天，放晴' })
+      if (batches > 4) await gate // 后头的闲话都挂着：靠等它补完，这一问就答不上来
+    }
+    return base(texts)
+  }
+  const search = open(dir, embed, { ...still, wait: 25000 })
+  assert.deepEqual((await search('第7天', all)).vectors, USED)
+  await until(() => calmOf(dir) === 27, '存好手上这批')
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(batches, 3)
+  assert.deepEqual((await search('第99天', all)).vectors, USED)
+  letGo()
+  await until(() => calmOf(dir) === 200, '后台接着补完')
+  assert.equal(base.calmSent.length, 200)
 })
 
 test('没对上词、原文还没补齐：也等后台补完再查，不急着说没有', { timeout: 30000 }, async (t) => {

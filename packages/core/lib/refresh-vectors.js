@@ -15,6 +15,7 @@ import { checkPrefixes, samePrefixes } from './embed-prefixes.js'
 const BATCH = 9 // 加上认模型那句是十段：有的服务一次最多收十段，多一段就整批不收
 const SAVE_EVERY = 256
 const CALM_SAVE = 45 // 闲话攒够这么多句就存一回：半路被杀掉，下回接着来
+const SAVE_AFTER = 5000 // 慢的服务攒不够数，过了这么多毫秒也存一回
 const SHORTEST = 200 // 太长、服务收不下的，减半再试；减到这么多字还不行，才算这段算不出
 const OPTION_KEYS = new Set(['embed', 'embedKind', 'max', 'prefixes'])
 
@@ -37,6 +38,7 @@ const head = (text, count) => Array.from(text).slice(0, count).join('')
  * skip（Set）：算不出的那几段的键，这回不试；这回算不出的也记进去。signal：中止了，就算到手上这一批为止，存好再回来。
  * lockWait：写锁最多等几毫秒，不给就照库里的。only：回来一个键的 Set，这一趟只补这几段，别的都算在 left 里。
  * skipCalm：这一趟不补闲话，缺的也算在 left 里。calmPace：一批闲话最多占住服务几毫秒，慢的服务就一批少送几句，不给就不管；clock 是拿来量的钟。
+ * 给了 calmPace 的，补闲话时库一变就先停下，多回一个 yielded：新写的那条要先补。
  * 回来的多一个 left：还有几段该试、这回没试成，是 max 到了、叫停了，或者赶上服务出错。
  */
 function requireFileOnly(dir) {
@@ -142,13 +144,22 @@ async function fillFileVectors(dir, { embed, embedKind, max = Infinity, skip = n
   const still = () => versions(dir).every((now, n) => isAppendOnly(was[n], now)) && stamp(dir, HIDES) === hides ? current : passages()
   // 库读不出来就早说，不先去麻烦向量服务
   passages()
-  // 上一回 texts 段用了 took 毫秒，照这个快慢，下一批闲话送几句（每批另带认模型那句）
-  const paceOf = (took, texts) => Math.max(1, Math.min(BATCH, Math.floor(calmPace * texts / took) - 1))
+  // 认模型那句之外又送了 sent 句，一共用了 took 毫秒，下一批闲话送几句。来回一趟本来就要花的（alone）跟多送一句多花的（each）分开算：
+  // 送几句都差不多久的服务，送少了只会拖得更长。光一趟就占掉一半工夫的，少送也让不出来，多花不到一半就照送。一回最多加一倍，免得头一趟量得不准
+  let alone = Infinity
+  const paceOf = (took, sent) => {
+    alone = Math.min(alone, took)
+    const each = sent ? (took - alone) / sent : took
+    const room = Math.max(calmPace - alone, alone / 2)
+    return Math.max(1, Math.min(BATCH, sent ? sent * 2 : BATCH, Math.floor(room / each) || 1))
+  }
   const started = clock()
+  let saved = started
   try { probe = await askProbe() } catch { throw searchError('SEARCH_EMBED_FAILED') }
-  let step = paceOf(clock() - started, 1)
+  let step = paceOf(clock() - started, 0)
   // 每回往外送原文之前都现看一眼：等服务答话的工夫，可能又封存了、撤回了
   const planned = passages()
+  const plannedAt = seen
 
   // 存着的里头哪几行还能用（kept）。tidy 为真、又一行不差都能用，就没有要清的
   const look = (now) => {
@@ -215,6 +226,7 @@ async function fillFileVectors(dir, { embed, embedKind, max = Infinity, skip = n
     } else if (add.length || addCalm.length) appendLog(file, [...add, ...addCalm].map(({ line }) => line + '\n').join(''))
     fresh = new Map()
     freshCalm = new Map()
+    saved = clock()
     done.added += add.length
     done.removed += texts - kept.size
     done.missing = now.size - lines.length
@@ -231,6 +243,7 @@ async function fillFileVectors(dir, { embed, embedKind, max = Infinity, skip = n
     return done
   }
   let down = false
+  const overdue = () => clock() - saved >= SAVE_AFTER
   for (let i = 0; i < todo.length && !signal?.aborted; i += BATCH) {
     const batch = todo.slice(i, i + BATCH)
     const now = still() // 一批只看一回：一段一段看，看到后面的时候，前面放行过的可能又封存了
@@ -249,17 +262,21 @@ async function fillFileVectors(dir, { embed, embedKind, max = Infinity, skip = n
     })
     // 原文刚补齐，往后只剩线索的，也先存一回：按意思找这就能用
     const next = todo[i + BATCH]?.[1]
-    if (fresh.size >= SAVE_EVERY || (next?.cue && !batch[0][1].cue)) save()
+    if (fresh.size >= SAVE_EVERY || (next?.cue && !batch[0][1].cue) || (fresh.size && overdue())) save()
   }
   // 先把记忆段落盘：闲话还没算完就叫停，也不丢掉这次已经补好的原文。
   if (fresh.size) save()
   // 闲话不占 max，也不改变原文段的 added / missing；有记忆时才需要这道门槛。
   for (let i = 0; i < calmWanted.length && !down && !signal?.aborted;) {
+    if (calmPace < Infinity && stamp(dir, SOURCES) !== plannedAt) {
+      done.yielded = true
+      break
+    }
     const batch = calmWanted.slice(i, i + step)
     i += batch.length
     const begun = clock()
     const results = await compute(batch.map(([, { text }]) => text), () => true, 'query').catch(() => null)
-    step = paceOf(clock() - begun, batch.length + 1)
+    step = paceOf(clock() - begun, batch.length)
     down = !results
     if (down) break
     batch.forEach(([key, { index }], n) => {
@@ -269,7 +286,7 @@ async function fillFileVectors(dir, { embed, embedKind, max = Infinity, skip = n
       // 服务出了一次错的，跟原文一样留在 left 里，下回再试
       if (vector || refused) done.left--
     })
-    if (freshCalm.size >= CALM_SAVE) save()
+    if (freshCalm.size >= CALM_SAVE || (freshCalm.size && overdue())) save()
   }
   save()
   if (down) throw searchError('SEARCH_EMBED_FAILED')
