@@ -617,6 +617,22 @@ function sourceKey(kind, row, owner) {
   return JSON.stringify([...subjects.map(owner), Number.isNaN(time) ? row.at ?? null : time])
 }
 
+// 早先的后记写在经历行里，搬后记的工具会把它们挪进事件日志。两边各按「行内的＋日志里的」算，挪过的不算少，挪完又丢了的才看得出来。
+// 缺时刻的照搬的工具那样借经历的时刻。只写了感受的不算：以前的工具会丢掉它，算进来那些目录就读不了了。
+// 搬到一半断了的，行里和日志里各有一份一字不差的，说的是一笔。
+function laterRows(records, events, owner) {
+  const same = (row) => sourceKey('later', row, owner) + row.thought
+  const twins = new Map()
+  for (const row of events) twins.set(same(row), (twins.get(same(row)) || 0) + 1)
+  const inline = records.flatMap((row) => (Array.isArray(row.later) ? row.later : []).filter((note) => note?.thought)
+    .map((note) => ({ id: classifyRow(row).cur, at: String(note.at || row.at), thought: note.thought })))
+  return [...inline.filter((row) => {
+    const n = twins.get(same(row)) || 0
+    if (n) twins.set(same(row), n - 1)
+    return !n
+  }), ...events]
+}
+
 function missingRows(kind, file, store, retired, owner) {
   const counts = new Map()
   for (const row of file) {
@@ -646,10 +662,12 @@ function compareFileSources(dir) {
   let retired
   let marks
   let owner
+  let recordsDiffer = false
   let missing = 0
   function compare(kind, file, store) {
     if (file.bad || store.bad) throw coded('原件或库有无法核对的行。（Unreadable source or database rows.）', 'STORAGE_SOURCE_UNVERIFIABLE')
-    if (store.rows.every((row, i) => JSON.stringify(row) === JSON.stringify(file.rows[i]))) {
+    // 经历行对不上时，行内的后记可能挪走了，日志一字不差也得再数一遍
+    if (!(kind === 'later' && recordsDiffer) && store.rows.every((row, i) => JSON.stringify(row) === JSON.stringify(file.rows[i]))) {
       if (relation === 'equal' && store.rows.length < file.rows.length) relation = 'store-prefix'
       return
     }
@@ -673,7 +691,9 @@ function compareFileSources(dir) {
         }
       }
     }
-    missing += missingRows(kind, file.rows, store.rows, retired, owner)
+    if (!kind) recordsDiffer = true
+    const [mine, kept] = kind === 'later' ? [laterRows(records.rows, file.rows, owner), laterRows(snapshot.records.rows, store.rows, owner)] : [file.rows, store.rows]
+    missing += missingRows(kind, mine, kept, retired, owner)
     relation = 'differs'
   }
   compare(null, records, snapshot.records)
