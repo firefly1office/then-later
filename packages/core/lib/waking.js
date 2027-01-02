@@ -11,7 +11,8 @@ import { isPrivateScope } from './scope-key.js'
 import { withConsistentRead } from './consistent-read.js'
 import { sourcedVisibleRows } from './memory-layers.js'
 import { happenedOn } from './with-person.js'
-import { SAID, afterwards, joinLines, laterHint, quoteHint, saidByThem, theirWords } from './stored-lines.js'
+import { SAID, afterwards, basisHint, joinLines, laterHint, quoteHint, saidByThem, theirWords } from './stored-lines.js'
+import { refsUpdatedOf } from './refs-updated.js'
 import { REMIND_LIMITS, remindDay, sortByDay, stillOpen } from './remind.js'
 
 function readJsonl(file) {
@@ -99,6 +100,8 @@ export function buildWakingBlock(dataDir, chatKey, { now = new Date(), allowGrou
         const hint = laterHint(afterwards(r).map((l) => l.thought), lang)
         return oneToOne ? hint : hint && W.updated
       }
+      // 依据后来改过的只提一声，写了什么按编号去翻。不是一对一时也提：不带内容
+      const withId = (r, hint) => hint && hint + ' (' + r.id + ')'
       const rows = sourcedVisibleRows(dir).map((r) => ({
         id: r.id, day: r.day,
         chatKey: r.chatKey,
@@ -106,6 +109,7 @@ export function buildWakingBlock(dataDir, chatKey, { now = new Date(), allowGrou
         text: r.then.text,
         then: r.then,
         happened: happenedOn(r),
+        basis: basisHint(refsUpdatedOf(r), lang),
         later: laterOf(r),
         unfinishedState: r.unfinishedState || null
       })).filter((r) => r.text && (oneToOne || r.chatKey === key))
@@ -119,8 +123,7 @@ export function buildWakingBlock(dataDir, chatKey, { now = new Date(), allowGrou
       if (yRows.length) {
         lines.push(W.yesterday)
         for (const r of yRows.slice(-3)) {
-          const hint = quoteHint(r.then.quote?.text, lang)
-          lines.push('- ' + theirWords(saidByThem(r), lang) + clipText(String(r.text), 60) + (r.happened ? W.about(r.happened) : '') + (hint ? hint + ' (' + r.id + ')' : '') + r.later)
+          lines.push('- ' + theirWords(saidByThem(r), lang) + clipText(String(r.text), 60) + (r.happened ? W.about(r.happened) : '') + withId(r, quoteHint(r.then.quote?.text, lang) + r.basis) + r.later)
         }
       } else {
         lines.push(W.none)
@@ -130,9 +133,9 @@ export function buildWakingBlock(dataDir, chatKey, { now = new Date(), allowGrou
       const unfinished = rows.filter(stillOpen)
       const { due, usual } = sortByDay(unfinished, now)
       const dueNow = turnDue(due, today)
-      for (const r of dueNow) lines.push(W.due(remindDay(r)) + clipText(String(r.then.unfinished), 120) + writtenOn(r.wrote, lang) + r.later)
+      for (const r of dueNow) lines.push(W.due(remindDay(r)) + clipText(String(r.then.unfinished), 120) + writtenOn(r.wrote, lang) + withId(r, r.basis) + r.later)
       const shown = turnUnfinished(usual, now)
-      for (const r of shown) lines.push(W.unfinished + clipText(String(r.then.unfinished), 50) + writtenOn(r.wrote, lang) + r.later)
+      for (const r of shown) lines.push(W.unfinished + clipText(String(r.then.unfinished), 50) + writtenOn(r.wrote, lang) + withId(r, r.basis) + r.later)
       const left = unfinished.length - dueNow.length - shown.length
       if (left > 0) lines.push(W.more(left))
       lines.push(yRows.slice(-3).some(saidByThem) ? W.mixed : W.tail)

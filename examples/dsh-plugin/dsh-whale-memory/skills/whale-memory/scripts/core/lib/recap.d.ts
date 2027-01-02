@@ -22,7 +22,8 @@ export interface Recap {
   reopened: Array<RecapItem & { unfinished: string; choice: 'reopen'; stateDay: string }>
   /** 最新的五件 */
   /** laterNotes：这件事后来的想法，不限这几天，没有就没有这一项 */
-  stillOpen: Array<RecapItem & { unfinished: string; laterNotes?: string[] }>
+  /** refsUpdated：它引用的哪几件在这条写下之后又添了后记，没有就没有这一项 */
+  stillOpen: Array<RecapItem & { unfinished: string; laterNotes?: string[]; refsUpdated?: Array<{ id: string; count: number; latest: string; through?: string[] }> }>
   /** 没列进 stillOpen 的还有几件；都列出来了就没有这一项 */
   stillOpenMore?: number
 }

@@ -88,3 +88,6 @@ export const afterwards = (row) => laterWithClosing(row).filter((l) => typeof l?
 
 // 正文写着「他说了下面这句」，原话在 quote 里：摘要里提一声，按 id 另读
 export const quoteHint = (hasQuote, lang) => !hasQuote ? '' : lang === 'en' ? ' [has a quote]' : '（另有引文）'
+
+// 引用的那件在这条写下之后又添了后记（updated 是 refs-updated.js 的 refsUpdatedOf）：短的那几处只提一声，是哪件、写了什么，按 id 去翻
+export const basisHint = (updated, lang) => !updated?.length ? '' : lang === 'en' ? ' [what it was based on has newer notes]' : '（依据后来有更新）'

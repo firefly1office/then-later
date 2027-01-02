@@ -46,7 +46,7 @@ import { cliLang, cliMessage } from '../lib/cli-language.js'
 import { inputError, writeFailure } from '../lib/write-receipt.js'
 import { besides, happenedOn, inOrder, latestWith, onlyPeople, peopleOf, similarPeople, withPeople } from '../lib/with-person.js'
 import { clipText } from '../lib/text-boundary.js'
-import { jsonText, oneLine, saidByThem } from '../lib/stored-lines.js'
+import { basisHint, jsonText, oneLine, saidByThem } from '../lib/stored-lines.js'
 import { BASIS_LIMITS } from '../lib/direct-basis.js'
 import { refsUpdatedOf } from '../lib/refs-updated.js'
 import { readByIdDetails } from '../lib/read-by-id.js'
@@ -275,7 +275,8 @@ function reminderIn(cfg, query, asOf, who) {
   if (asOf || !hasReminders(cfg.mem)) return {}
   const rows = sourcedVisibleRows(cfg.mem, { allows: searchAllows(Boolean(cfg.owner)) })
   const left = remindedBy(onlyPeople(rows, who), String(query || ''))[0]
-  return left ? { reminder: { id: left.row.id, text: oneLine(remindLine(left, cfg.lang === 'en' ? 'en' : 'zh')) } } : {}
+  const lang = cfg.lang === 'en' ? 'en' : 'zh'
+  return left ? { reminder: { id: left.row.id, text: oneLine(remindLine(left, lang)) + basisHint(refsUpdatedOf(left.row), lang) } } : {}
 }
 
 function searchTool(cfg) {

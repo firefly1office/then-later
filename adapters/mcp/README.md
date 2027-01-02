@@ -36,7 +36,7 @@ claude mcp add then-later -- npx -y then-later-mcp
 | 工具 | 读 / 写 | 做什么 |
 | --- | --- | --- |
 | `memory_recall` | 读 | 按字面回想经历，聊天时顺着想起用的：门槛高，常常什么都不给，库里有也可能不给。要回答以前的事，用 `memory_search`。提供同一会话的上轮话题 `context` 时默认用 hybrid。可显式选择实验模式 `ranker: "verified"`，有核对证据时在 `items[].evidence` 中查看匹配原文。`ranker: "related"` 按字面和写下时留的线索（`recallCues`）排先后，头一件不够像就不算命中；线索别的档都不看，接了算向量的服务，这里也不按意思找。带 `who` 只在这个人在场的里头找，各档都可能补上最近几件（`latest`），见[按人翻](#按人翻who)。只查未封存的经历 |
-| `memory_detail` | 读 | 传 `query` 核对具体细节。supported 提供有依据的值，related 给出相关经历原文，ambiguous 列出多条候选，unmatched 表示本次未查到。追问“后来怎么样了？”时，可用 `context` 传入同一会话的上轮话题 |
+| `memory_detail` | 读 | 传 `query` 核对具体细节。supported 提供有依据的值，related 给出相关经历原文，ambiguous 列出多条候选，unmatched 表示本次未查到。追问“后来怎么样了？”时，可用 `context` 传入同一会话的上轮话题。原话引用的那件后来又添了后记的，只给 related，候选里带 `refsUpdated` |
 | `memory_recall_local` | 读 | 实验工具。完整档下宿主设置 `THEN_LATER_LOCAL_RECALL_PORT` 后才会列出。传 `query`，默认将最多五条可见候选发送给本机推理进程，`review: "event"` 最多八条。返回相关记录与原文片段 |
 | `memory_recall_dual` | 读 | 主人模式且设置本机模型端口时可用。传 `query` 按层查原文，一般事件优先用已有核对路径，查空后用词面和向量补查。 |
 | `memory_attention` | 读 | 同一主人服务的入站消息与唤醒入口。传入递增回合号 `turn` 和 `trigger`（`wake` 或 `message`），返回本回合可展示的一段原文或空块。 |
@@ -56,6 +56,8 @@ claude mcp add then-later -- npx -y then-later-mcp
 | `memory_imagined` | 写 | 测试功能。想象的以后：盼的、怕的、随便想想的（要 `--owner true --imagined true` 才打开；没打开时列出的是关着的一版，调用只返回打开方法）。不会自己出现，不能拿来证明事情发生过。打开后要传 `action`，`leave` 要 `text`，`letgo` 要 `id`，只读时仅允许 `list`。list 一次最多 200 条（默认 50，给最近写下的），用 `limit` / `before` 翻页；本机 HTTP 服务（serve）第一版只列关着的一版 |
 
 只有 `full` 档的 `memory_write` 接受 `remindOn` 和 `remindWhen`。查找时碰到留下的词，`memory_recall` 或 `memory_search` 每次最多附一件提醒（`reminder`）。带 `asOf` 回看过去时不附。
+
+没弄完的事用 `refs` 写了依据，依据后来又添了后记的，醒来那段、提醒、回顾和 `memory_attention` 递出它时会加一句「依据后来有更新」。写了什么，按编号用 `memory_read` 看。
 
 所有工具都有 `annotations`（`readOnlyHint` 等），结果里同时有文字和 `structuredContent`。`ok: false` 的结果会标 `isError: true`。
 

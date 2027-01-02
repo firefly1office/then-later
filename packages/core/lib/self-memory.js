@@ -6,7 +6,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { loadAll } from './self-experience.js'
 import { queryTerms, requiredOverlap, matchedTerms, contentUnits, coverage, MIN_COVER } from './query-match.js'
-import { SAID, afterwards, joinLines, laterHint, saidByThem, theirWords, toldOn } from './stored-lines.js'
+import { SAID, afterwards, basisHint, joinLines, laterHint, saidByThem, theirWords, toldOn } from './stored-lines.js'
+import { refsUpdatedOf } from './refs-updated.js'
 import { happenedOn } from './with-person.js'
 
 function readJsonl(file) {
@@ -25,6 +26,7 @@ const openRows = (dir) => loadAll(dir).filter((r) => !r.sealed)
 
 function itemOf(r) {
   const notes = afterwards(r).map((l) => l.thought)
+  const updated = refsUpdatedOf(r)
   return {
     id: r.id,
     at: r.at || r.day || '',
@@ -33,6 +35,7 @@ function itemOf(r) {
     thought: clipText(String(r.then.thought || ''), 200),
     later: (r.later || []).map((l) => String(l.thought || '')).join(' '),
     ...(notes.length ? { laterNotes: notes } : {}),
+    ...(updated.length ? { refsUpdated: updated } : {}),
     ...(happenedOn(r) ? { happened: happenedOn(r), day: r.day } : {}),
     ...(saidByThem(r) ? { speaker: 'user' } : {}),
     origin: 'own-time',
@@ -102,7 +105,7 @@ export function renderBlock(items, { lang = 'zh', title = titleOf(items, lang), 
   if (!items || !items.length || maxChars < 1) return ''
   const thoughtOf = (s) => (lang === 'en' ? ' (thought then: ' + s + ')' : '（当时想：' + s + '）')
   const clip = (s) => clipText(s, maxChars - 1) + '…'
-  const lines = [title]
+  const lines = [title], shown = []
   let skipped = false
   for (const r of items) {
     const wrote = r.day || localDay(r.at), short = (day) => (!r.happened || r.happened.slice(0, 4) === wrote.slice(0, 4) ? day.slice(5, 10) : day)
@@ -114,17 +117,23 @@ export function renderBlock(items, { lang = 'zh', title = titleOf(items, lang), 
     if (!long) {
       const now = joinLines(lines), next = joinLines([...lines, head + thought])
       if (next.length > maxChars) return now.length <= maxChars && now.length + 2 > maxChars ? now : clip(next)
-      lines.push(head + thought)
+      shown.push([lines.push(head + thought) - 1, r])
       continue
     }
     // 后来那笔一定跟着原话。放不下先省「当时想」，再把后来那笔缩短，还不行这条就不递：只剩前半句，取消了的约会看着还在。
     // 原话也缩短的，后来几笔得一笔不少：两头都省，中间那笔「取消了」就看不出来
     const brief = text.length > 30 ? lead + clipText(text, 30) + '…' : head
     const line = [head + thought + long, head + long, head + later(60), head + later(24), brief + later(Infinity), head + later(24, true)].find((s) => joinLines([...lines, s]).length <= maxChars)
-    if (line) lines.push(line)
+    if (line) shown.push([lines.push(line) - 1, r])
     else skipped = true
   }
   if (skipped && joinLines([...lines, '…']).length <= maxChars) lines.push('…')
+  // 「依据后来有更新」最后才加，只用剩下的字数：不挤掉原话，也不少摆一条
+  for (const [i, r] of shown) {
+    const line = lines[i]
+    lines[i] += basisHint(r.refsUpdated, lang)
+    if (joinLines(lines).length > maxChars) lines[i] = line
+  }
   const out = joinLines(lines)
   return out.length <= maxChars ? out : clip(out)
 }

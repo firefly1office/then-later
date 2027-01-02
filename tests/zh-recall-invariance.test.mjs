@@ -8,7 +8,7 @@
 // 「中文查询」按原文判：原文里没有任何拉丁字母（不先做 NFKC）。线索表三层都要跟 main 一样。
 //
 // 放宽只有这几处：onMeasure 回调的对象只比 main 当时就有的键（以后加诊断字段不算变）；
-// 「依据后来有更新」是后加的一项（指路上的 laterSince、文字里单独的一行），比之前先去掉，去掉以后必须跟基线一字不差；
+// 「依据后来有更新」是后加的一项（指路上的 laterSince、条目上的 refsUpdated、文字里单独的一行或者接在句后的一句），比之前先去掉，去掉以后必须跟基线一字不差；
 // memory_recall 查空那句后面接的半句（请它换 memory_search）也一样，先去掉再比。
 // selfMemory.recall 的条目上后加的 laterNotes（把后来的想法一条条分开放）、sameTextLater（同一句另一次记的后来）也先去掉，找到哪几条、先后和别的字段都要一样。
 // memory_detail 摘短了的原话后加的 truncated、证据是本机哪一天的 day 先去掉；卡片末句「那天留下的全部」改成了「这条写下的全部」，
@@ -116,10 +116,10 @@ const NEW_END = '以上是这条写下的全部；没写下的，我不记得。
 const NEW_END_MORE = '没列出的那几次还留着；没写下的，我不记得。'
 const LATEST_CUE = '（下面这件是按几个词对上的，不一定是对方说的那件；拿不准就先问一句。）'
 const PREVIOUS_CUE = '（这件事我好像有点印象，但不一定对得上；你要是想听，我再往下想。）'
-const canonText = (v) => v.replace(/\n- 依据后来有更新：[^\n]*/g, '')
+const canonText = (v) => v.replace(/\n- 依据后来有更新：[^\n]*|（依据后来有更新）/g, '')
 function canon(x) {
   return JSON.stringify(x, function (k, v) {
-    if (k === 'laterSince' || k === 'laterNotes' || k === 'sameTextLater') return undefined
+    if (k === 'laterSince' || k === 'refsUpdated' || k === 'laterNotes' || k === 'sameTextLater') return undefined
     if (typeof v === 'string') v = v.replaceAll(LATEST_CUE, PREVIOUS_CUE)
     if ((k === 'truncated' || k === 'day') && ['then.', 'later.'].some((s) => String(this.field).startsWith(s))) return undefined
     if (typeof v === 'string' && [LATEST_END, LATEST_END_MORE, NEW_END, NEW_END_MORE].some(end => v.includes(end))) {

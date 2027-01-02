@@ -6,6 +6,7 @@ import { beforeImaginedLabel } from './event-evidence.js'
 import { withConsistentRead } from './consistent-read.js'
 import { byTime, localDay, timeOf } from './as-of.js'
 import { closingNote, laterWithClosing, saidByThem } from './stored-lines.js'
+import { refsUpdatedOf } from './refs-updated.js'
 import { happenedOn } from './with-person.js'
 
 // Strip only the requested attribute and conversational wrappers. The remaining
@@ -50,7 +51,7 @@ function directValue(row, topic, attribute, prefix) {
     if (prefix && prefix !== statedPrefix) return null
     text = text.slice(statedPrefix.length)
   }
-  if (laterWithClosing(row).length || row.then.thought || row.then.scene || row.then.quote || !text.startsWith(topic)) return null
+  if (laterWithClosing(row).length || refsUpdatedOf(row).length || row.then.thought || row.then.scene || row.then.quote || !text.startsWith(topic)) return null
   const value = statements[attribute]?.exec(text.slice(topic.length))?.[1]
   if (!value || (attribute === 'brand' && uncertainBrand.test(value))) return null
   return value
@@ -146,8 +147,8 @@ function candidate(row, topic, attribute, terms, clues) {
     if (!thought.trim() || (field === 'later.thought' && at === note.at && text === thought)) continue
     evidence.push({ field: 'later.thought', at: note.at, ...on(note.at), ...excerpt(thought, topic) })
   }
-  const happened = happenedOn(row)
-  return { id: row.id, day: row.day, ...(happened ? { happened } : {}), ...(saidByThem(row) ? { speaker: 'user' } : {}), match, evidence }
+  const happened = happenedOn(row), updated = refsUpdatedOf(row)
+  return { id: row.id, day: row.day, ...(happened ? { happened } : {}), ...(saidByThem(row) ? { speaker: 'user' } : {}), ...(updated.length ? { refsUpdated: updated } : {}), match, evidence }
 }
 
 // Only an elliptical question about an outcome inherits the previous topic.

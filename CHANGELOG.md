@@ -32,6 +32,12 @@
 - 接了算向量的服务，这句也会发给它；升级后会补算一次。
 - 直接调库的：`memoryLayers.visibleEvents` 里办完、搁置的多一栏 `unfinishedState`，`readLayers` 里这句的出处写 `unfinishedState.note`，`searchMemory` 里按一条后记给。
 
+### Fixed — 打算的依据后来改过了，自己递出来的几处不说
+
+- 没弄完的事用 `refs` 写了依据，依据后来又添了后记（比如「记错了」），以前去翻、去搜才看得到提示。现在醒来那段、`memory_recall` 和 `memory_search` 附的提醒、回顾、`memory_attention` 递的那句、`memory` 那一小段也会加一句「依据后来有更新」。写了什么，按编号去翻，醒来那段把编号写在后面。群里只提这一句，不带内容。`memory` 字数不够就不加，不挤掉原话。
+- `memory_detail` 找到的原话，引用的那件后来又添了后记的，不再当成定论（`supported`），候选里带 `refsUpdated`，写着是哪条。
+- 直接调库的：`recap().stillOpen` 和 `selfMemory.recall()` 的条目多一栏 `refsUpdated`，没有更新就没有这个键。
+
 ### Fixed — 模板、单字查询、抽屉撤回和群聊醒来
 
 - 库写的卡片句尾、线索提示和设置改动记录不再替记忆主人说「我」。卡片句尾改成「没写下的，这里没有」，英文也改成不带第一人称的说法。

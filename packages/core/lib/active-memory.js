@@ -4,7 +4,7 @@ import { hasReminders, sortByDay, stillOpen } from './remind.js'
 import { recallDual } from './dual-recall.js'
 import { isPrivateKey } from './waking.js'
 import { withConsistentReadAsync } from './consistent-read.js'
-import { joinLines, laterHint } from './stored-lines.js'
+import { basisHint, joinLines, laterHint } from './stored-lines.js'
 
 const DAY = 86400000
 // 递出来的那句前面的标签：zh（默认，原样不变）/ en
@@ -67,7 +67,7 @@ export function createActiveMemory(dir, { chatKey, allows, port, embed, prefixes
       const later = row.fields.filter(f => /^(?:later\[\d+\]\.thought|unfinishedState\.note)$/.test(f.source)), last = later.at(-1)
       const said = last && field.source === last.source && item.passage.text.includes(last.text)
       const hint = said ? '' : laterHint(later.map(f => f.text), lang)
-      const result = { block: joinLines([labels[item.layer] + item.passage.text + date + hint]), id: item.id, source: item.passage.source,
+      const result = { block: joinLines([labels[item.layer] + item.passage.text + date + hint + basisHint(row.refsUpdated, lang)]), id: item.id, source: item.passage.source,
         layer: item.layer, reason: item.layer === 'working' ? 'open-item' : 'related-passage' }
       return { result, item }
     }, { retry: trigger === 'wake' })

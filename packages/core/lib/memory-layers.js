@@ -5,6 +5,7 @@ import { beforeImaginedLabel } from './event-evidence.js'
 import { withConsistentRead } from './consistent-read.js'
 import { happenedOn } from './with-person.js'
 import { closingNote, saidByThem } from './stored-lines.js'
+import { refsUpdatedOf } from './refs-updated.js'
 
 export const layers = ['working', 'episodic', 'reflective', 'then', 'later']
 
@@ -114,7 +115,7 @@ function sourcedVisibleRowsOnce(dir, { asOf = null, backend = 'file', allows = (
 }
 
 // Views share an event id and its seal. Keep original field paths for citations.
-export function visibleEvents(dir, { asOf = null, backend = 'file', allows = () => true } = {}) {
+export function visibleEvents(dir, { asOf = null, backend = 'file', allows = () => true, includeDay = false } = {}) {
   return sourcedVisibleRows(dir, { asOf, backend, allows }).map(row => {
     // loadAll also attaches backlinks and summaries of other events. The
     // recall boundary exports only this event's fields and admitted source ids.
@@ -122,11 +123,13 @@ export function visibleEvents(dir, { asOf = null, backend = 'file', allows = () 
     const closed = ['done', 'shelved'].includes(row.unfinishedState?.choice)
     // state 不往外给，只说这两样：事情是哪天的、是不是对方说的
     const happened = happenedOn(row)
+    // includeDay：自动递的那条路自己用，另带上引用的那几件后来有没有添后记
+    const updated = includeDay ? refsUpdatedOf(row) : []
     return { id: row.id, at: row.at, day: row.day, ...(happened ? { happened } : {}), ...(saidByThem(row) ? { speaker: 'user' } : {}), kind: row.kind, weight: row.weight,
       then: { text, scene, thought, quote: quote && { text: quote.text, source: quote.source }, feeling, refs,
         unfinished: closed ? '' : row.then.unfinished },
       later: row.later.map(({ at, day, thought, feeling }) => ({ at, day, thought, feeling })),
-      ...(closed ? { unfinishedState: { ...row.unfinishedState } } : {}) }
+      ...(closed ? { unfinishedState: { ...row.unfinishedState } } : {}), ...(updated.length ? { refsUpdated: updated } : {}) }
   })
 }
 
@@ -164,7 +167,7 @@ function projectLayers(dir, options, includeBackground) {
     // A named event without a thought at this time is a legitimate reason to
     // abstain. Let it compete for event identity without supplying an answer.
     if (!fields.length && !contextual) continue
-    const entry = { id: row.id, sourceIds: row.then.refs || [], ...(row.happened ? { happened: row.happened } : {}), ...(row.speaker ? { speaker: row.speaker } : {}), fields }
+    const entry = { id: row.id, sourceIds: row.then.refs || [], ...(row.happened ? { happened: row.happened } : {}), ...(row.speaker ? { speaker: row.speaker } : {}), ...(row.refsUpdated ? { refsUpdated: row.refsUpdated } : {}), fields }
     if (contextual) {
       entry.background = []
       for (const key of ['text', 'scene']) {

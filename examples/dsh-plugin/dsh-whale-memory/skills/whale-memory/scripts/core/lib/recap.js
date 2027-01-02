@@ -3,7 +3,8 @@
 // 不调模型、不下结论、不替她归纳；她封存了的不列。要不要写回想、从哪几件事想到的，由她定
 import { loadAll } from './self-experience.js'
 import { parseAsOf, dayOf, localDay, writtenOn } from './as-of.js'
-import { afterwards, joinLines, laterHint, pointTo, quoteHint, saidByThem } from './stored-lines.js'
+import { afterwards, basisHint, joinLines, laterHint, pointTo, quoteHint, saidByThem } from './stored-lines.js'
+import { refsUpdatedOf } from './refs-updated.js'
 import { happenedOn } from './with-person.js'
 
 const snippet = (s, n = 40) => { const c = [...String(s || '')]; return c.length > n ? c.slice(0, n).join('') + '…' : c.join('') }
@@ -47,7 +48,8 @@ export function recap(dir, { days = 7, asOf = null, now = new Date() } = {}) {
   // 没弄完的不管多早都列，后来的想法只列这几天的。早先就写过「取消了」的，得跟着它一起递
   const stillOpen = open.slice(-5).map((r) => {
     const later = afterwards(r).map((l) => l.thought)
-    return { ...head(r), unfinished: r.then.unfinished, ...(later.length ? { laterNotes: later } : {}) }
+    const updated = refsUpdatedOf(r)
+    return { ...head(r), unfinished: r.then.unfinished, ...(later.length ? { laterNotes: later } : {}), ...(updated.length ? { refsUpdated: updated } : {}) }
   })
   const more = open.length - stillOpen.length
 
@@ -108,7 +110,7 @@ export function renderRecap(rc, { lang = 'zh' } = {}) {
   }
   if (rc.stillOpen.length) {
     lines.push(L.open)
-    for (const x of rc.stillOpen) lines.push('- ' + L.item(x.unfinished, x.id) + writtenOn(x.day, lang) + laterHint(x.laterNotes, lang))
+    for (const x of rc.stillOpen) lines.push('- ' + L.item(x.unfinished, x.id) + writtenOn(x.day, lang) + laterHint(x.laterNotes, lang) + basisHint(x.refsUpdated, lang))
     if (rc.stillOpenMore) lines.push('- ' + L.more(rc.stillOpenMore))
   }
   lines.push(L.tail)

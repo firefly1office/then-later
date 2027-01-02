@@ -7,6 +7,8 @@ export interface MemoryItem {
   later?: string
   /** Later thoughts in the order written; `renderBlock` shows the latest. 后来的想法，按写下的先后 */
   laterNotes?: string[]
+  /** Entries this one cites that gained later notes after it was written. 它引用的哪几件在这条写下之后又添了后记，没有就没有这一项 */
+  refsUpdated?: Array<{ id: string; count: number; latest: string; through?: string[] }>
   /** 宿主标了是对方说的；没标的没有这一项 */
   speaker?: 'user'
   /** 补记的旧事：事情是哪天的。跟记下那天是同一天就没有这一项 */

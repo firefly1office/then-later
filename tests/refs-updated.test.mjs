@@ -15,6 +15,12 @@ import { dropMarked } from '../packages/core/lib/visibility.js'
 import { searchMemory } from '../packages/core/lib/memory-search.js'
 import { renderHitsForContext } from '../packages/core/lib/context-budget.js'
 import { notesSince, sourceGraph, updatedThrough, THROUGH_LIMITS } from '../packages/core/lib/refs-updated.js'
+import { buildWakingBlock } from '../packages/core/lib/waking.js'
+import { recap, renderRecap } from '../packages/core/lib/recap.js'
+import { createActiveMemory } from '../packages/core/lib/active-memory.js'
+import { recallDetail } from '../packages/core/lib/detail-recall.js'
+import * as memory from '../packages/core/lib/self-memory.js'
+import { buildTools } from '../packages/core/bin/mcp.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const at = (day, hour = 10) => `2026-11-${String(day).padStart(2, '0')}T${String(hour).padStart(2, '0')}:00:00.000Z`
@@ -353,4 +359,113 @@ test('一件事攒了十几万条后记，隔着引用它的照样读得出来',
   const edges = { me: ['a'], a: ['b'], b: [] }
   const graph = sourceGraph(Object.keys(edges), (id) => id in edges ? { key: id, id, refs: edges[id], notes: () => id === 'b' ? notes : [] } : null)
   assert.deepEqual(updatedThrough('me', ['a'], at(2), graph).map((x) => [x.node.id, x.since.count, x.through]), [['b', 1, ['a']]])
+})
+
+// ── 自己递出来的几处：没去翻，也得看得出来 ──
+// 第 1 天放了南瓜；第 2 天据此留了两件没弄完的，一件直接引用，一件隔着一层；第 5 天早上又写了一条，随后看清放南瓜那条记错了
+const MORNING = new Date('2026-11-06T09:00:00Z')
+const HINT = '（依据后来有更新）', HINT_EN = ' [what it was based on has newer notes]'
+function plans(t, notes = [note('exp_src', at(5), '这条我记错了，南瓜没有放进风车村')], more = {}) {
+  const data = tmpDir('whale-refs-own-')
+  t.after(() => safeRemove(data))
+  const mem = path.join(data, 'plugin-data', 'biomimetic-memory')
+  put(mem, 'self-experience.jsonl', [
+    rec('exp_src', '南瓜放进了风车村的储物箱', at(1)),
+    rec('exp_plan', '站在空箱子前，想起那个南瓜', at(2), { refs: ['exp_src'], unfinished: '去风车村取南瓜', state: { remindWhen: ['铃铛'] } }),
+    rec('exp_due', '想着周末跑一趟', at(2, 12), { refs: ['exp_plan'], unfinished: '周末跑一趟风车村', state: { remindOn: '2026-11-06' } }),
+    rec('exp_map', '又看了一眼去风车村的路', at(5, 8), { refs: ['exp_src'] })
+  ].map((row) => ({ ...row, ...more })))
+  if (notes.length) put(mem, 'later-events.jsonl', notes)
+  return { data, mem }
+}
+const wakeUp = (data, opts = {}) => buildWakingBlock(data, 'private_1', { now: MORNING, strict: true, ...opts })
+
+test('醒来那段：昨天的、到了日子的、还没弄完的，依据改过的都提一声，带上编号；没改过的一个字不多', (t) => {
+  for (const [lang, hint] of [['zh', HINT], ['en', HINT_EN]]) {
+    const told = wakeUp(plans(t).data, { lang }), plain = wakeUp(plans(t, []).data, { lang })
+    for (const id of ['exp_map', 'exp_due', 'exp_plan']) assert.ok(told.includes(hint + ' (' + id + ')'), id + '\n' + told)
+    assert.equal(told.split(hint).length, 4, told)
+    assert.equal(told.replace(/(?:（依据后来有更新）| \[what it was based on has newer notes\]) \(exp_[a-z]+\)/g, ''), plain)
+    assert.doesNotMatch(told, /记错了/)
+  }
+})
+
+test('醒来那段：引文和依据都有的，编号只写一次；自己后来也想过的，那句还在', (t) => {
+  const { data, mem } = plans(t, [note('exp_src', at(5), '记错了'), note('exp_map', at(5, 20), '路修好了')])
+  const rows = fs.readFileSync(path.join(mem, 'self-experience.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+  rows[3].then.quote = { text: '往北走三里', source: '路牌' }
+  put(mem, 'self-experience.jsonl', rows)
+  assert.ok(wakeUp(data).includes('- 又看了一眼去风车村的路（另有引文）（依据后来有更新） (exp_map)（后来想：路修好了）'), wakeUp(data))
+})
+
+test('醒来那段摆在群里时也提，不带那条后记写了什么；封存了依据的，那件打算照旧不摆', (t) => {
+  const { data, mem } = plans(t, undefined, { chatKey: 'group_9' })
+  assert.doesNotMatch(buildWakingBlock(data, 'group_8', { now: MORNING, strict: true, allowGroup: true }), /风车村|依据/, '不是这个会话写下的不摆')
+  const here = buildWakingBlock(data, 'group_9', { now: MORNING, strict: true, allowGroup: true })
+  assert.ok(here.includes('去风车村取南瓜（2026-11-02 写的）' + HINT + ' (exp_plan)'), here)
+  assert.doesNotMatch(here, /记错了/)
+  put(mem, 'seal-events.jsonl', [{ id: 'exp_src', at: at(6), day: '2026-11-06', action: 'seal', note: '' }])
+  assert.doesNotMatch(buildWakingBlock(data, 'group_9', { now: MORNING, strict: true, allowGroup: true }), /风车村|依据/)
+})
+
+test('memory_recall 和 memory_search 附的提醒，依据改过的也提一声', async (t) => {
+  for (const [lang, want] of [['zh', '【你留的话】碰到「铃铛」就想起：去风车村取南瓜（2026-11-02 写的）'], ['en', '[You left this] When "铃铛" comes up: 去风车村取南瓜 (written 2026-11-02)']]) {
+    for (const [notes, tail] of [[undefined, lang === 'en' ? HINT_EN : HINT], [[], '']]) {
+      const { data, mem } = plans(t, notes)
+      for (const name of ['memory_recall', 'memory_search']) {
+        const got = await buildTools({ mem, data, lang }).find((x) => x.name === name).run({ query: '铃铛' })
+        assert.deepEqual(got.reminder, { id: 'exp_plan', text: want + tail }, name)
+      }
+    }
+  }
+})
+
+test('回顾里还没弄完的，依据改过的也提一声，栏里写着是哪条；隔着一层的也算', (t) => {
+  const rc = recap(plans(t).mem, { days: 3, now: MORNING })
+  const changed = { id: 'exp_src', count: 1, latest: at(5) }
+  assert.deepEqual(rc.stillOpen.map((x) => [x.id, x.refsUpdated]), [['exp_plan', [changed]], ['exp_due', [{ ...changed, through: ['exp_plan'] }]]])
+  assert.ok(renderRecap(rc).includes('- 「去风车村取南瓜」（exp_plan）（2026-11-02 写的）' + HINT + '\n'), renderRecap(rc))
+  assert.ok(renderRecap(rc, { lang: 'en' }).includes('- "去风车村取南瓜" (exp_plan) (written 2026-11-02)' + HINT_EN + '\n'), renderRecap(rc, { lang: 'en' }))
+  const plain = recap(plans(t, []).mem, { days: 3, now: MORNING })
+  assert.ok(plain.stillOpen.every((x) => !('refsUpdated' in x)))
+  assert.doesNotMatch(renderRecap(plain), /依据/)
+})
+
+test('自动递的未完事项，依据改过的也提一声', async (t) => {
+  const wake = (mem, lang) => createActiveMemory(mem, { chatKey: 'private_1', allows: () => true, port: 1, now: () => MORNING.getTime(), lang })({ turn: 1, trigger: 'wake' })
+  const { mem } = plans(t)
+  const got = await wake(mem)
+  assert.equal(got.id, 'exp_due')
+  assert.equal(got.block, '我先前记下的未完事项：周末跑一趟风车村（2026-11-02 写的）' + HINT)
+  assert.equal((await wake(mem, 'en')).block, 'Left unfinished earlier: 周末跑一趟风车村 (written 2026-11-02)' + HINT_EN)
+  assert.equal((await wake(plans(t, []).mem)).block, '我先前记下的未完事项：周末跑一趟风车村（2026-11-02 写的）')
+})
+
+test('memory 那一小段：还有地方才提，不挤掉原话，也不少摆一条', (t) => {
+  const { mem } = plans(t)
+  const items = memory.recall(mem, ''), bare = memory.recall(plans(t, []).mem, '')
+  assert.deepEqual(items.filter((x) => x.refsUpdated).map((x) => x.id), ['exp_map', 'exp_due', 'exp_plan'])
+  assert.ok(bare.every((x) => !('refsUpdated' in x)))
+  const full = memory.renderBlock(items, { maxChars: 2000 })
+  assert.equal(full.split(HINT).length, 4, full)
+  assert.ok(full.includes('站在空箱子前，想起那个南瓜' + HINT), full)
+  const strip = (list) => list.map(({ refsUpdated, ...x }) => x)
+  for (const lang of ['zh', 'en']) for (let maxChars = 1; maxChars < 420; maxChars++) {
+    const block = memory.renderBlock(items, { maxChars, lang })
+    assert.ok(block.length <= maxChars, maxChars + ' ' + block.length)
+    assert.equal(block.replaceAll(HINT, '').replaceAll(HINT_EN, ''), memory.renderBlock(strip(items), { maxChars, lang }), lang + maxChars)
+  }
+})
+
+test('点细节：依据改过的，原话里的值不再当成定论，写着是哪条改过', (t) => {
+  const detail = (notes) => recallDetail(store(t, { records: [
+    rec('exp_src', '阿禾说那件雨衣是蓝色的', at(1)),
+    rec('exp_coat', '阿禾的雨衣是蓝色。', at(2), { refs: ['exp_src'] })
+  ], notes }), '阿禾的雨衣是什么颜色')
+  const sure = detail([note('exp_src', at(1, 12), '写下之前就补的')])
+  assert.deepEqual([sure.status, sure.value], ['supported', '蓝色'])
+  assert.equal('refsUpdated' in sure.candidates[0], false)
+  const now = detail([note('exp_src', at(5), '听错了，是绿色')])
+  assert.deepEqual([now.status, now.value], ['related', null])
+  assert.deepEqual(now.candidates[0].refsUpdated, [{ id: 'exp_src', count: 1, latest: at(5) }])
 })
