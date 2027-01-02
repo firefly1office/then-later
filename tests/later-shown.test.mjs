@@ -184,7 +184,27 @@ const tail = (dir, query = '', opts) => memory.renderBlock(memory.recall(dir, qu
 test('同一句记过三次：附的是最近改的那一笔，不是日子最近的那一条', t => {
   const { dir } = vault(t)
   seed(dir, [[1, {}, [['2026-03-05', '取消了。']]], [2, {}, [['2026-03-02', '照常。']]], [3, {}, [['2026-03-03', '照常。']]]])
-  assert.equal(tail(dir), '- 03-03 ' + PLAN + '（后来想：照常。）（03-01 也记过这句，后来想：取消了。）')
+  assert.equal(tail(dir), '- 03-03 ' + PLAN + '（后来想：照常。）（03-01 也记过这句，更晚又想：取消了。）')
+})
+
+test('同一句记过两次、各改过主意：哪个主意在后，说得出来', t => {
+  const { dir } = vault(t), [off, on] = ['取消了。', '照常。']
+  seed(dir, [[1, {}, [['2026-03-05', off]]], [2, {}, [['2026-03-04', on]]]])
+  const offLast = tail(dir), en = (query) => memory.renderBlock(memory.recall(dir, query, { limit: 1 }), { lang: 'en' })
+  assert.match(offLast, /（后来想：照常。）（03-01 也记过这句，更晚又想：取消了。）$/)
+  assert.match(en(''), /\(thought later: 照常。\) \(also written 03-01; thought even later: 取消了。\)$/)
+  seed(dir, [[1, {}, [['2026-03-04', off]]], [2, {}, [['2026-03-05', on]]]])
+  assert.match(tail(dir), /（后来想：照常。）（03-01 也记过这句，更早想过：取消了。）$/)
+  assert.match(en(''), / \(also written 03-01; thought earlier: 取消了。\)$/)
+  assert.deepEqual(memory.recall(dir, '')[0].sameTextLater, { id: 'exp_later_b1', day: '2026-03-01', laterNotes: [off], newer: false })
+  const many = Array.from({ length: 3 }, (_, i) => ['2026-03-0' + (i + 2), String(i).repeat(60)])
+  seed(dir, [[1, {}, many], [2, {}, [['2026-03-05', on]]]])
+  assert.match(tail(dir), /也记过这句，更早想过 3 次，最近一次：2{60}）$/)
+  assert.match(en(''), /; 3 earlier thoughts, latest: 2{60}\)$/)
+  // 同一刻写的分不出先后，不乱说
+  seed(dir, [[1, {}, [['2026-03-05', off]]], [2, {}, [['2026-03-05', on]]]])
+  assert.match(tail(dir), /也记过这句，后来想：取消了。）$/)
+  assert.equal('newer' in memory.recall(dir, '')[0].sameTextLater, false)
 })
 
 test('开头四百字一样、后面不一样的，不算同一句', t => {
@@ -209,6 +229,42 @@ test('后来那笔很长、取消写在末尾：几处都看得见末尾，也�
   const blocks = [tail(dir), waking.buildWakingBlock(data, 'private_1', { now: NOW }), (await wake(dir)).block]
   for (const block of blocks) assert.match(block, /原来打算去的。 路+……路+最后取消了）/)
   assert.equal(blocks[2].split('\n').length, 1)
+})
+
+test('后来那笔太长、中间省掉的：后半截从一小句的开头起，「没有取消」不会剩下「取消」', async t => {
+  const front = '灯会的事来回商量了好几遍', back = '，他说路上滑也不要紧，慢慢走就是了，到了先去桥头找个地方坐下来，等天黑透了再看那一排船'
+  for (const [said, gap] of [['我们谁也没有取消', '，'], ['他说了一句 我没有取消', '。'], ['we have not cancelled it', '. ']]) for (let pad = 0; pad < 12; pad++) {
+    const long = front + '，又绕回来'.repeat(14) + gap + said + back + '啊'.repeat(pad)
+    const { dir } = vault(t, [long]), block = tail(dir)
+    const kept = block.split('……')[1]
+    assert.ok(kept.startsWith(said.split(' 我')[0]) || kept.startsWith('我没有取消') || !/取消|cancelled/.test(kept), block)
+    assert.ok(block.length < 175, String(block.length))
+  }
+})
+
+test('最近一笔是一大段闲话，前面那句短的「取消了」照样看得见', async t => {
+  const chat = '照片洗出来了，' + '她翻着看了好一会儿，说那盏兔子灯最好看，'.repeat(8) + '改天再送一份过去。'
+  const { data, dir } = vault(t, ['取消了', chat])
+  for (const block of [tail(dir), waking.buildWakingBlock(data, 'private_1', { now: NOW }), (await wake(dir)).block]) {
+    assert.match(block, /（后来想：取消了；照片洗出来了，[^）]*……[^）]*改天再送一份过去。）/)
+  }
+  // 再早还有的，照实说一共几次
+  assert.match(tail(vault(t, ['长'.repeat(80), '取消了', chat]).dir), /（后来想过 3 次，最近 2 次：取消了；照片/)
+  // 前一笔也长的，让不出位子，照旧只摆最近一笔，次数说清
+  assert.match(tail(vault(t, ['长'.repeat(80), chat]).dir), /（后来想过 2 次，最近一次：照片洗出来了，/)
+})
+
+test('摆得下才算说全：截短了的原话、当时想、没弄完的事，都带省略号', t => {
+  const text = '跟小林说好周六去看灯会，' + '路线他来定，'.repeat(12) + '后来他说不去了', open = '周六去看灯会，' + '票他来买，'.repeat(12) + '不去的话提前说'
+  const { data, dir } = vault(t, [], { text, thought: '想'.repeat(41), unfinished: open })
+  const cut = (s, n) => s.slice(0, n) + '…'
+  assert.equal(tail(dir), '- 03-04 ' + cut(text, 70) + '（当时想：' + cut('想'.repeat(41), 40) + '）')
+  fs.writeFileSync(path.join(dir, 'notes-to-tomorrow.jsonl'), JSON.stringify({ at: '2026-03-04T23:00:00+08:00', day: '2026-03-04', text: '留'.repeat(121) }) + '\n')
+  const block = waking.buildWakingBlock(data, 'private_1', { now: NOW })
+  assert.ok(block.includes(cut(text, 60)) && block.includes(cut(open, 50)) && block.includes(cut('留'.repeat(121), 120)), block)
+  // 刚好摆得下的，一个字不多
+  const whole = vault(t, [], { text: '灯'.repeat(70), thought: '想'.repeat(40), unfinished: '' })
+  assert.equal(tail(whole.dir), '- 03-04 ' + '灯'.repeat(70) + '（当时想：' + '想'.repeat(40) + '）')
 })
 
 test('默认字数装不下全部时，先省「当时想」；太长的那条让开，后面短的照样递', t => {

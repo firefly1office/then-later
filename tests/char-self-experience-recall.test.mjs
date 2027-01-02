@@ -106,7 +106,7 @@ test('英文两段渲染只展示最近三条反向引用，最近后记命中�
   const expected = [
     '[Then]', '- When: 2024-03-01 12:34', '- What I wrote: 折纸船', '',
     '[As of 2024-03-05]', '- This is how it looked as of 2024-03-05; later notes and choices are not shown',
-    '- You have recalled this 0 times', '- Recalled this time because of a later note: 启程 (2024-03-02)',
+    '- Recalled this time because of a later note: 启程 (2024-03-02)',
     '- Most recent look back: 抵达 (2024-03-04)', '- (You looked back 3 times in all; the other 1 are in `read`)',
     '- How it felt when recalled later: 轻松 (2024-03-02)',
     '- Later, 4 look-backs mentioned it: 2024-03-05 "乙"; 2024-03-05 "丙"; 2024-03-05 "丁"; …', '',
@@ -114,6 +114,13 @@ test('英文两段渲染只展示最近三条反向引用，最近后记命中�
   ].join('\n')
   assert.equal(exp.renderTwoPart(entry, { lang: 'en' }), expected)
   assert.equal(exp.renderTwoPart(entry, { lang: 'en', now: new Date(0) }), expected)
+})
+
+test('没记过想起的，卡片不说「0 次」：只用工具翻的从来不记，说了像是从没想起过', () => {
+  const entry = row('times', '云帆')
+  for (const none of [{}, { recalls: 0 }]) for (const lang of ['zh', 'en']) assert.doesNotMatch(exp.renderTwoPart({ ...entry, ...none }, { lang }), /想起过|recalled this/)
+  assert.match(exp.renderTwoPart({ ...entry, recalls: 2, lastRecalledAt: '2024-03-03T04:00:00.000Z' }), /\n- 这条被你想起过 2 次，上次是 2024-03-03\n/)
+  assert.match(exp.renderTwoPart({ ...entry, recalls: 1 }, { lang: 'en' }), /\n- You have recalled this 1 time\n/)
 })
 
 test('卡片末尾只说这里没有，不替记忆主人说不记得', () => {

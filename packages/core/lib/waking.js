@@ -11,7 +11,7 @@ import { isPrivateScope } from './scope-key.js'
 import { withConsistentRead } from './consistent-read.js'
 import { sourcedVisibleRows } from './memory-layers.js'
 import { happenedOn } from './with-person.js'
-import { SAID, afterwards, basisHint, joinLines, laterHint, quoteHint, saidByThem, theirWords } from './stored-lines.js'
+import { SAID, afterwards, basisHint, clipShown, joinLines, laterHint, quoteHint, saidByThem, theirWords } from './stored-lines.js'
 import { refsUpdatedOf } from './refs-updated.js'
 import { REMIND_LIMITS, remindDay, sortByDay, stillOpen } from './remind.js'
 
@@ -123,19 +123,19 @@ export function buildWakingBlock(dataDir, chatKey, { now = new Date(), allowGrou
       if (yRows.length) {
         lines.push(W.yesterday)
         for (const r of yRows.slice(-3)) {
-          lines.push('- ' + theirWords(saidByThem(r), lang) + clipText(String(r.text), 60) + (r.happened ? W.about(r.happened) : '') + withId(r, quoteHint(r.then.quote?.text, lang) + r.basis) + r.later)
+          lines.push('- ' + theirWords(saidByThem(r), lang) + clipShown(String(r.text), 60) + (r.happened ? W.about(r.happened) : '') + withId(r, quoteHint(r.then.quote?.text, lang) + r.basis) + r.later)
         }
       } else {
         lines.push(W.none)
       }
-      if (lastNote && lastNote.text) lines.push(W.note + clipText(String(lastNote.text), 120))
+      if (lastNote && lastNote.text) lines.push(W.note + clipShown(String(lastNote.text), 120))
       // 写了日子的：没到先不摆，到了排在前头，多出来的跟没到的一起算进「还有几件」
       const unfinished = rows.filter(stillOpen)
       const { due, usual } = sortByDay(unfinished, now)
       const dueNow = turnDue(due, today)
-      for (const r of dueNow) lines.push(W.due(remindDay(r)) + clipText(String(r.then.unfinished), 120) + writtenOn(r.wrote, lang) + withId(r, r.basis) + r.later)
+      for (const r of dueNow) lines.push(W.due(remindDay(r)) + clipShown(String(r.then.unfinished), 120) + writtenOn(r.wrote, lang) + withId(r, r.basis) + r.later)
       const shown = turnUnfinished(usual, now)
-      for (const r of shown) lines.push(W.unfinished + clipText(String(r.then.unfinished), 50) + writtenOn(r.wrote, lang) + withId(r, r.basis) + r.later)
+      for (const r of shown) lines.push(W.unfinished + clipShown(String(r.then.unfinished), 50) + writtenOn(r.wrote, lang) + withId(r, r.basis) + r.later)
       const left = unfinished.length - dueNow.length - shown.length
       if (left > 0) lines.push(W.more(left))
       lines.push(yRows.slice(-3).some(saidByThem) ? W.mixed : W.tail)

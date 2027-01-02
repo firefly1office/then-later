@@ -1941,7 +1941,8 @@ export function renderTwoPart(entry, { now = new Date(), lang = 'zh', excerpt, i
     if (now !== null) lines.push(L.nowTime + now.toLocaleString(L.locale, { hour12: false }))
   }
   if (entry.sealed) lines.push(L.sealed(entry.sealed))
-  lines.push(L.recalls(Number(entry.recalls || 0), localDay(entry.lastRecalledAt)))
+  // 一次都没记的不说：用工具去翻的从来不记，写成「0 次」像是从没想起过
+  if (Number(entry.recalls) > 0) lines.push(L.recalls(Number(entry.recalls), localDay(entry.lastRecalledAt)))
   const later = (Array.isArray(entry.later) ? entry.later : []).filter((l) => showSealed || !l?.sealed)
   if (allLater === true && later.length) {
     for (const note of later.filter(Boolean)) {

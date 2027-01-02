@@ -13,8 +13,12 @@ export interface MemoryItem {
   speaker?: 'user'
   /** 补记的旧事：事情是哪天的。跟记下那天是同一天就没有这一项 */
   happened?: string
-  /** The same text was written another time, not listed here, and had later thoughts. 同一句另外记过一次，没列出来，它有后来的想法 */
-  sameTextLater?: { id: string; day: string; laterNotes: string[] }
+  /**
+   * The same text was written another time, not listed here, and had later thoughts. 同一句另外记过一次，没列出来，它有后来的想法。
+   * newer: its latest thought came after (true) or before (false) the latest one of this item; absent when this item has none or the order is unknown.
+   * newer：它最近那笔比这条最近那笔晚还是早；这条没有后来的、或者分不出先后的，没有这一项
+   */
+  sameTextLater?: { id: string; day: string; laterNotes: string[]; newer?: boolean }
   origin: 'own-time' | 'diary'
   author: string
 }

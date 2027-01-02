@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { loadAll } from './self-experience.js'
 import { queryTerms, requiredOverlap, matchedTerms, contentUnits, coverage, MIN_COVER } from './query-match.js'
-import { SAID, afterwards, basisHint, joinLines, laterHint, saidByThem, theirWords, toldOn } from './stored-lines.js'
+import { SAID, afterwards, basisHint, clipShown, joinLines, laterHint, saidByThem, theirWords, toldOn } from './stored-lines.js'
 import { refsUpdatedOf } from './refs-updated.js'
 import { happenedOn } from './with-person.js'
 
@@ -85,13 +85,15 @@ function withTwin(item, rowOf) {
   if (!own) return item
   const others = [...rowOf.values()].filter((row) => row !== own && row.then.text === own.then.text)
     .map((row) => ({ twin: row, last: afterwards(row).at(-1) })).filter((x) => x.last)
-  const { twin, last } = byTime(others, (x) => x.last).at(-1) || {}
-  if (!twin || last.thought === afterwards(own).at(-1)?.thought) return item
-  return { ...item, sameTextLater: { id: twin.id, day: twin.day || localDay(twin.at), laterNotes: afterwards(twin).map((l) => l.thought) } }
+  const { twin, last } = byTime(others, (x) => x.last).at(-1) || {}, mine = afterwards(own).at(-1)
+  if (!twin || last.thought === mine?.thought) return item
+  // 两条都改过主意的，说清哪个在后：一条说照常、一条说取消，不说先后就不知道该信哪句。正着反着排都一样的才算分得出
+  const [first, other] = mine ? [[mine, last], [last, mine]].map((pair) => byTime(pair)[0]) : []
+  return { ...item, sameTextLater: { id: twin.id, day: twin.day || localDay(twin.at), laterNotes: afterwards(twin).map((l) => l.thought), ...(first && first === other ? { newer: first === mine } : {}) } }
 }
 
 function twinHint(twin, lang, maxChars) {
-  const hint = laterHint(twin?.laterNotes, lang, maxChars)
+  const hint = laterHint(twin?.laterNotes, lang, maxChars, false, { true: 'after', false: 'before' }[twin?.newer])
   if (!hint) return ''
   const day = /^\d{4}-\d\d-\d\d$/.test(twin.day) && !Number.isNaN(Date.parse(twin.day)) ? twin.day.slice(5) : ''
   return lang === 'en' ? ' (also written ' + (day || 'another time') + '; ' + hint.slice(2) : '（' + (day || '另有一次') + ' 也记过这句，' + hint.slice(1)
@@ -110,8 +112,8 @@ export function renderBlock(items, { lang = 'zh', title = titleOf(items, lang), 
   for (const r of items) {
     const wrote = r.day || localDay(r.at), short = (day) => (!r.happened || r.happened.slice(0, 4) === wrote.slice(0, 4) ? day.slice(5, 10) : day)
     const when = r.happened ? toldOn(short(wrote), short(r.happened), lang) : short(wrote)
-    const lead = '- ' + (when ? when + ' ' : '') + theirWords(r.speaker === 'user', lang), text = String(r.text), head = lead + clipText(text, 70)
-    const thought = r.thought ? thoughtOf(clipText(String(r.thought), 40)) : ''
+    const lead = '- ' + (when ? when + ' ' : '') + theirWords(r.speaker === 'user', lang), text = String(r.text), head = lead + clipShown(text, 70)
+    const thought = r.thought ? thoughtOf(clipShown(String(r.thought), 40)) : ''
     const later = (n, lastOnly) => (laterHint(r.laterNotes, lang, n, lastOnly) || laterHint([r.later], lang, n)) + twinHint(r.sameTextLater, lang, n)
     const long = later()
     if (!long) {
@@ -122,7 +124,7 @@ export function renderBlock(items, { lang = 'zh', title = titleOf(items, lang), 
     }
     // 后来那笔一定跟着原话。放不下先省「当时想」，再把后来那笔缩短，还不行这条就不递：只剩前半句，取消了的约会看着还在。
     // 原话也缩短的，后来几笔得一笔不少：两头都省，中间那笔「取消了」就看不出来
-    const brief = text.length > 30 ? lead + clipText(text, 30) + '…' : head
+    const brief = lead + clipShown(text, 30)
     const line = [head + thought + long, head + long, head + later(60), head + later(24), brief + later(Infinity), head + later(24, true)].find((s) => joinLines([...lines, s]).length <= maxChars)
     if (line) shown.push([lines.push(line) - 1, r])
     else skipped = true

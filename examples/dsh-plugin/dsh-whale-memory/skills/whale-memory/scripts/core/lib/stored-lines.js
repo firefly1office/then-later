@@ -51,28 +51,46 @@ export const pointTo = (x, lang) => {
   return lang === 'en' ? day + ' ' + said + '"' + x.text + '"' : day + (said ? ' ' + said : '') + '「' + x.text + '」'
 }
 
+// 摆不下的截短，带上省略号：不说一声，看的人会当成就写了这么多
+export const clipShown = (text, max) => (text.length > max ? clipText(text, max) + '…' : text)
+
+// 两头留、中间省：「取消了」常写在末尾，只留开头又会漏掉。
+// 后半截从一小句的开头起，从半句里起，「没有取消」会剩下「取消」；那一小句太长、或者只剩几个字的，照字数切
+const CLAUSE_END = /[，。！？；：…—～]+["'”’」』）)]*\s*|[,.!?;:]["')]*\s+|(?<=\p{Script=Han})\s+(?=\p{Script=Han})/gu
+function shorten(text, max) {
+  if (text.length <= max) return text
+  const end = text.length, from = end - Math.floor(max * 0.4)
+  const starts = Array.from(text.matchAll(CLAUSE_END), (m) => m.index + m[0].length).filter((i) => i >= end - max * 0.6 && i <= end - max * 0.2)
+  const at = starts.findLast((i) => i <= from) ?? starts[0] ?? from
+  return clipText(text, max - (end - at)) + '……' + wholeRange(text, at, end).text
+}
+
 // 短的那几处（memory、醒来、回顾、自动递的）跟在原话后面的一句：约好的事后来取消了，不能只递出约好那半句。
 // thoughts 按写下的先后。从最近一笔往前摆，摆得下几笔摆几笔，没摆全就说清一共几次。没有后来的想法时是空的
 // 标了想象的不算后来：最近一笔是想象的，不能盖住前一笔「取消了」
-// 最近一笔太长时两头都留：「取消了」常写在末尾，只留开头又会漏掉
+// 最近一笔很长、前一笔很短的，给前一笔让个位子：一大段闲话不能把前面那句「取消了」挤没
 // lastOnly：连前几笔都挤不下的地方用，只递最近那一笔
-export function laterHint(thoughts, lang, maxChars = 120, lastOnly = false) {
+// order：说的是另一条的后来，比前面刚说完的那句晚（after）还是早（before）
+const WHEN = {
+  later: [['后来想', '后来想过'], ['thought later', ' later thoughts']],
+  after: [['更晚又想', '更晚又想过'], ['thought even later', ' thoughts even later']],
+  before: [['更早想过', '更早想过'], ['thought earlier', ' earlier thoughts']]
+}
+export function laterHint(thoughts, lang, maxChars = 120, lastOnly = false, order = 'later') {
   const all = Array.isArray(thoughts) ? thoughts.filter((s) => typeof s === 'string').map((s) => oneLine(beforeImaginedLabel(s)).trim()).filter(Boolean) : []
   if (!all.length) return ''
   const en = lang === 'en', gap = (before) => /[。！？!?.…]$/.test(before) ? (en ? ' ' : '') : en ? '; ' : '；'
-  let text = all[all.length - 1], shown = 1
-  if (text.length > maxChars) {
-    const head = Math.ceil(maxChars * 0.6)
-    text = clipText(text, head) + '……' + wholeRange(text, text.length - (maxChars - head), text.length).text
-  }
+  const last = all.at(-1), before = lastOnly ? undefined : all.at(-2)
+  const room = before ? maxChars - before.length - gap(before).length : 0
+  let text = shorten(last, room >= maxChars * 0.6 && last.length > room ? room - 2 : maxChars), shown = 1
   for (; !lastOnly && shown < all.length; shown++) {
     const before = all[all.length - 1 - shown], more = before + gap(before) + text
     if (more.length > maxChars) break
     text = more
   }
-  const whole = shown === all.length
-  if (en) return (whole ? ' (thought later: ' : ' (' + all.length + ' later thoughts, latest' + (shown > 1 ? ' ' + shown : '') + ': ') + text + ')'
-  return (whole ? '（后来想：' : '（后来想过 ' + all.length + ' 次，最近' + (shown > 1 ? ' ' + shown + ' 次' : '一次') + '：') + text + '）'
+  const whole = shown === all.length, [one, many] = WHEN[order][en ? 1 : 0]
+  if (en) return ' (' + (whole ? one : all.length + many + ', latest' + (shown > 1 ? ' ' + shown : '')) + ': ' + text + ')'
+  return '（' + (whole ? one : many + ' ' + all.length + ' 次，最近' + (shown > 1 ? ' ' + shown + ' 次' : '一次')) + '：' + text + '）'
 }
 
 // 想通、先放下时顺手写的备注，一笔一笔当成后来的话交出去，source 是它在 unfinishedState 里的位置。没写、或者又拾起来了，就是空的。

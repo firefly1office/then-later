@@ -12,7 +12,8 @@
 // memory_recall 查空那句后面接的半句（请它换 memory_search）也一样，先去掉再比。
 // selfMemory.recall 的条目上后加的 laterNotes（把后来的想法一条条分开放）、sameTextLater（同一句另一次记的后来）也先去掉，找到哪几条、先后和别的字段都要一样。
 // memory_detail 摘短了的原话后加的 truncated、证据是本机哪一天的 day 先去掉；卡片末句「那天留下的全部」改成了「这条写下的全部」，
-// 上面说了还有几次没列出时不再说「全部」，都换回去再比。
+// 上面说了还有几次没列出时不再说「全部」，都换回去再比。卡片上「想起过 0 次」那行后来不摆了，补回原处再比；
+// 省出来的十几个字让按字数摆的那一路（ctxbudget）245 问里有 12 问多摆下一段，t1、t2 这两项的基线因此重写过。
 // 这几项本身对不对，由 refs-updated.test.mjs、empty-recall-note.test.mjs、later-shown.test.mjs、detail-recall.test.mjs、same-story.test.mjs 管。
 //
 // 只有「有意改变中文召回」的提交才可以重写基线：
@@ -116,7 +117,9 @@ const NEW_END = '以上是这条写下的全部；没写下的，我不记得。
 const NEW_END_MORE = '没列出的那几次还留着；没写下的，我不记得。'
 const LATEST_CUE = '（下面这件是按几个词对上的，不一定是对方说的那件；拿不准就先问一句。）'
 const PREVIOUS_CUE = '（这件事我好像有点印象，但不一定对得上；你要是想听，我再往下想。）'
+// 卡片上「想起过 0 次」那行后来不摆了，核的时候照基线那会儿的样子补回原处
 const canonText = (v) => v.replace(/\n- 依据后来有更新：[^\n]*|（依据后来有更新）/g, '')
+  .replace(/(\n【(?:现在|那时[^】\n]*)】(?:\n- (?:现在时间：|这是截至 |这件事你(?:后来)?封存了)[^\n]*)*)(?=\n)(?!\n- 这条被你想起过)/g, '$1\n- 这条被你想起过 0 次')
 function canon(x) {
   return JSON.stringify(x, function (k, v) {
     if (k === 'laterSince' || k === 'refsUpdated' || k === 'laterNotes' || k === 'sameTextLater') return undefined
