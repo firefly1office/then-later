@@ -267,15 +267,18 @@ const charsOf = text => (text.match(HAN) || []).filter(char => !FUNCTION_CHARS.h
 // 停用的词（什么、时候、觉得……）先从问句里拿掉再拆：按词那份里它们不算，拆成单字也不算
 const STOP_WORDS = new RegExp([...GRAM_STOP].sort((a, b) => b.length - a.length).join('|'), 'g')
 const queryChars = query => new Set(charsOf(variantsOf(query).join(' ').replace(STOP_WORDS, ' ')))
+// 关键词写法里用空格隔开、单独写的一个字（「猫 喂食 猫粮」的「猫」）。整句里的字不算
+const loneChars = query => new Set(query.trim().split(/\s+/u).filter(word => [...word].length === 1).flatMap(word => [...queryChars(word)]))
 // 原来的词一个都没沾上的组，至少对上三个不同的字才放进来。
 const NEW_BY_CHARS = 3
 
+/** 只靠单字找的时候，返回用的是哪几个字，摘录照着它们落；别的时候返回 null。 */
 function addCharScores(groups, query, { keys, singleChar }) {
-  const chars = queryChars(query)
-  if (!chars.size) return
-  // 主动查完全切不出词时，一个有内容的汉字就够；其它查询仍要先有词命中。
-  const charsOnly = singleChar && keys.length === 0
-  if (!charsOnly && !groups.some(group => group.score > 0)) return
+  const worded = groups.some(group => group.score > 0)
+  // 主动查时，问句切不出词，一个有内容的汉字就够；切得出、可哪个词都没对上，只认单独写的那个字。其它查询仍要先有词命中。
+  const charsOnly = singleChar && !worded
+  const chars = charsOnly && keys.length ? loneChars(query) : queryChars(query)
+  if (!chars.size || (!charsOnly && !worded)) return null
   const df = new Map()
   let total = 0
   const docs = groups.map(group => {
@@ -314,6 +317,7 @@ function addCharScores(groups, query, { keys, singleChar }) {
     }
     group.score += scores[i]
   })
+  return charsOnly ? chars : null
 }
 
 // 一条记录拿去算向量的几段：当时写的合成一段，场景放最前；每条后记各一段。中间空一格。
@@ -461,7 +465,7 @@ export function rankAll(rows, query, meaning = null, { queryOnly = false, single
   })
   const scores = bm25Scores(index, keys, { legacy: legacyQuery })
   groups.forEach((group, i) => { group.score = scores[i] })
-  addCharScores(groups, query, { keys, singleChar })
+  const onlyChars = addCharScores(groups, query, { keys, singleChar })
   // 先全部算完再写回：邻句加的是对方自己的分，不能把加过的分再传一遍
   for (const [group, score] of dialogueScores(groups, query)) group.score = score
   const ranking = groups.map((group, i) => ({ score: group.score, i }))
@@ -470,7 +474,7 @@ export function rankAll(rows, query, meaning = null, { queryOnly = false, single
     .map(item => item.i)
   const rank = { keys, legacyQuery, groups, df: index.df, legacyDf: index.legacyDf, n: index.n, avgdl: index.avgdl, ranking }
   // records 是看得见的每一条，不参评的助手记录也在；groups 里没有纯助手的组
-  return Object.defineProperty(meaning ? { ...rank, ...byMeaning(groups, ranking, meaning) } : rank, 'records', { value: records })
+  return Object.defineProperties(meaning ? { ...rank, ...byMeaning(groups, ranking, meaning) } : rank, { records: { value: records }, onlyChars: { value: onlyChars } })
 }
 
 function logicalTurnNumber(turn) {
@@ -1233,7 +1237,7 @@ export function searchRows(rows, query, options = {}) {
       if (added || hasContent()) continue
       const record = group.records.find(value => value.matched)
       if (!record) continue
-      const chars = rank.keys.length ? null : queryChars(query)
+      const chars = rank.onlyChars
       const found = anchoredField(record, new Set(rank.keys), rank.legacyQuery) || anchoredCharField(record, chars) || openingOf(group, record)
       if (!found) continue
       const anchorKeys = chars || new Set(rank.keys)

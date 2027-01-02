@@ -6,7 +6,7 @@ import test from 'node:test'
 import { searchMemory } from '../packages/core/lib/memory-search.js'
 import { rankAll, searchRows } from '../packages/core/lib/search-core.js'
 import { FUNCTION_CHARS, GRAM_STOP, bm25Scores, buildIndex, legacyTokensOf, tokensOf, variantsOf } from '../packages/core/lib/search-tokens.js'
-import { addExperience } from '../packages/core/lib/self-experience.js'
+import { addExperience, recall } from '../packages/core/lib/self-experience.js'
 import { iso, rec, tmp, writeStore } from './_memory-search-helpers.mjs'
 import { budgetCases } from './fixtures/search-budget-corpus.mjs'
 
@@ -46,6 +46,28 @@ test('README 的例子走公开入口：库里只有它时说没找到，另有�
   assert.deepEqual(byRank.map(item => item.records[0].fields[0].text), [told, '小猫的新窝到了'])
   assert.equal(byRank[0].cover, 0, '只靠单字对上的')
   assert.ok(both.text.includes(told))
+})
+
+test('关键词里单独写的一个字，别的词都没对上时也算数，后来改口的那条跟着摆', (t) => {
+  const dir = library(t, [])
+  const add = (text) => addExperience(dir, { text }).id
+  const sick = add('家里的猫今天吐了两次。医生说先饿一顿（禁食一顿），观察一下。')
+  add('医生又打来电话：不用禁食了，改为喂流食。')
+  add('今天读了半本讲灯塔的书。')
+  const ask = (query, options) => searchMemory(dir, query, { allows: () => true, ...options })
+  const found = ask('猫 喂食 猫粮')
+  assert.deepEqual(found.items.flatMap(item => item.records.map(r => r.id)), [sick])
+  assert.match(found.text, /改为喂流食/, '两条都写着「禁食」，才连得上')
+  assert.equal(ask('猫　喂食').items.length, 1, '全角空格也算隔开')
+  for (const query of ['喂食 猫粮', '给猫买猫粮', '的 喂食', '猫粮']) assert.equal(ask(query).status, 'none', query)
+  // 有词对上时，单独写的字不另外放人进来
+  assert.ok(!ask('猫 灯塔').items.some(item => item.records.some(r => r.id === sick)))
+  // 自动想起那几档不看它
+  for (const ranker of ['literal', 'hybrid', 'related']) assert.equal(recall(dir, '猫 喂食 猫粮', { ranker }).length, 0, ranker)
+  // 整条放不下时，摘的是那个字附近
+  const cut = searchRows([row('长的', '前'.repeat(2500) + '鹤' + '后'.repeat(2500))], '鹤 水池', { maxChars: 2000 })
+  assert.deepEqual(shown(cut), ['长的'])
+  assert.match(cut.items[0].records[0].fields[0].text, /前鹤后/)
 })
 
 test('停用的词先从问句里拿掉再拆单字：只跟问句共用「觉得」「记得」「知道」的，不会排到真对得上的前面', (t) => {
@@ -210,7 +232,8 @@ test('主动查切不出词时，一个汉字就够；自动排名和原有词�
   assert.deepEqual(shown(searchRows(rows, '猫')), ['猫'])
   assert.deepEqual(shown(searchRows(rows, '猫 狗')), ['猫', '狗'])
   for (const query of ['的', '了', '呢', '他呢', '什么']) assert.equal(searchRows(rows, query).status, 'none', query)
-  assert.equal(searchRows(rows, '猫 狗熊').status, 'none', '能切出词的查询不启用单字兜底')
+  assert.equal(searchRows(rows, '养猫 狗熊').status, 'none', '能切出词的查询不启用单字兜底')
+  assert.deepEqual(shown(searchRows(rows, '猫 狗熊')), ['猫'], '隔开单独写的那个字除外')
   assert.deepEqual(rankAll(rows, '猫').ranking, [])
   assert.deepEqual(rankAll(rows, '猫', null, { queryOnly: true }).ranking, [])
   assert.equal(searchRows([row('英文', 'cat')], 'c').status, 'none')
