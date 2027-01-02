@@ -7,6 +7,7 @@ import { searchMemory } from '../packages/core/lib/memory-search.js'
 import { rankAll, searchRows } from '../packages/core/lib/search-core.js'
 import { FUNCTION_CHARS, GRAM_STOP, bm25Scores, buildIndex, legacyTokensOf, tokensOf, variantsOf } from '../packages/core/lib/search-tokens.js'
 import { addExperience, recall } from '../packages/core/lib/self-experience.js'
+import { nextMs } from './_backup.mjs'
 import { iso, rec, tmp, writeStore } from './_memory-search-helpers.mjs'
 import { budgetCases } from './fixtures/search-budget-corpus.mjs'
 
@@ -50,7 +51,7 @@ test('README 的例子走公开入口：库里只有它时说没找到，另有�
 
 test('关键词里单独写的一个字，别的词都没对上时也算数，后来改口的那条跟着摆', (t) => {
   const dir = library(t, [])
-  const add = (text) => addExperience(dir, { text }).id
+  const add = (text) => { nextMs(); return addExperience(dir, { text }).id } // 写在同一毫秒的分不出先后
   const sick = add('家里的猫今天吐了两次。医生说先饿一顿（禁食一顿），观察一下。')
   add('医生又打来电话：不用禁食了，改为喂流食。')
   add('今天读了半本讲灯塔的书。')
