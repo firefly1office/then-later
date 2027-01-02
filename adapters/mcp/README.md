@@ -57,7 +57,7 @@ claude mcp add then-later -- npx -y then-later-mcp
 
 只有 `full` 档的 `memory_write` 接受 `remindOn` 和 `remindWhen`。查找时碰到留下的词，`memory_recall` 或 `memory_search` 每次最多附一件提醒（`reminder`）。带 `asOf` 回看过去时不附。
 
-没弄完的事用 `refs` 写了依据，依据后来又添了后记的，醒来那段、提醒、回顾和 `memory_attention` 递出它时会加一句「依据后来有更新」。写了什么，按编号用 `memory_read` 看。
+没弄完的事用 `refs` 写了依据，依据后来又添了后记、或者结掉时写了一句话的，醒来那段、提醒、回顾和 `memory_attention` 递出它时会加一句「依据后来有更新」。写了什么，按编号用 `memory_read` 看。
 
 所有工具都有 `annotations`（`readOnlyHint` 等），结果里同时有文字和 `structuredContent`。`ok: false` 的结果会标 `isError: true`。
 

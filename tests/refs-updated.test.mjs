@@ -469,3 +469,67 @@ test('点细节：依据改过的，原话里的值不再当成定论，写着�
   assert.deepEqual([now.status, now.value], ['related', null])
   assert.deepEqual(now.candidates[0].refsUpdated, [{ id: 'exp_src', count: 1, latest: at(5) }])
 })
+
+// ── 依据是一件没弄完的事，结掉时写了一句 ──
+// 第 1 天约好周六看展；第 2 天据此留了买票的打算，又从买票想到顺路取包；第 4 天把看展那件结掉
+const DATE = [
+  rec('exp_date', '跟阿铃约好周六看展', at(1), { unfinished: '周六去看展' }),
+  rec('exp_buy', '想着提前把展览的票买了', at(2), { refs: ['exp_date'], unfinished: '周五买票' }),
+  rec('exp_bag', '买完票顺路去取包', at(2, 12), { refs: ['exp_buy'] }),
+  rec('exp_plain', '没留过什么没弄完的', at(1)),
+  rec('exp_after', '从那条又想到别的', at(2), { refs: ['exp_plain'] })
+]
+const settled = (when, choice, words, id = 'exp_date') => ({ id, at: when, day: when.slice(0, 10), choice, note: words })
+function dates(t, states, notes = []) {
+  const dir = store(t, { records: DATE, notes })
+  put(dir, 'unfinished-events.jsonl', states)
+  return dir
+}
+const sinceIn = (dir, opts) => exp.currentView(dir, 'exp_buy', opts).refsInfo[0].laterSince
+
+test('依据是没弄完的事，结掉时写了一句「取消了」，也算后来有更新：卡片、搜索、隔着一层的都看得出来', (t) => {
+  for (const choice of ['done', 'shelved']) {
+    const dir = dates(t, [settled(at(4), choice, '取消了，阿铃要加班')])
+    assert.deepEqual(sinceIn(dir), { count: 1, at: at(4), day: '2026-11-04' })
+    assert.match(exp.renderTwoPart(exp.currentView(dir, 'exp_buy')), /\n- 依据后来有更新：2026-11-01「跟阿铃约好周六看展」，在这条写下之后又添了 1 条后记（最近一条 2026-11-04）/)
+    assert.deepEqual(exp.currentView(dir, 'exp_bag').refsThrough.map((p) => [p.id, p.laterSince.count, p.through]), [['exp_date', 1, ['exp_buy']]])
+    const found = searchMemory(dir, '展览 票', { allows: () => true, basisChars: 2000 })
+    assert.deepEqual(recordOf(found, 'exp_buy').refsUpdated, [{ id: 'exp_date', count: 1, latest: at(4) }])
+    assert.equal(found.basis.edges.find((e) => e.from === 'exp_buy').newerNotes, 1, '直接依据里数的，跟摆出来的那几句对得上')
+  }
+})
+
+test('光选了想通、放下没写话的，又拾起来的，写打算以前就结掉的，那件本来没有没弄完的事的，都不算', (t) => {
+  for (const states of [
+    [settled(at(4), 'done', '')], [settled(at(4), 'shelved', '  ')],
+    [settled(at(4), 'done', '取消了'), settled(at(5), 'reopen', '又能去了')],
+    [settled(at(1, 12), 'done', '取消了')],
+    [settled(at(4), 'done', '取消了', 'exp_plain')]
+  ]) {
+    const dir = dates(t, states)
+    for (const id of ['exp_buy', 'exp_bag', 'exp_after']) assert.doesNotMatch(JSON.stringify(exp.currentView(dir, id)), /laterSince/, JSON.stringify(states))
+    assert.doesNotMatch(JSON.stringify(searchMemory(dir, '展览 票', { allows: () => true })), /refsUpdated|依据后来有更新/)
+  }
+})
+
+test('结掉时那句跟后记一起数，最近的是哪句按时间看；翻回那天不算后来的；封存了的不露', (t) => {
+  const dir = dates(t, [settled(at(4), 'done', '取消了')], [note('exp_date', at(3), '可能要改天'), note('exp_date', at(5), '下回再约')])
+  assert.deepEqual(sinceIn(dir), { count: 3, at: at(5), day: '2026-11-05' })
+  assert.deepEqual(sinceIn(dir, { asOf: at(4, 20) }), { count: 2, at: at(4), day: '2026-11-04' })
+  assert.deepEqual(sinceIn(dir, { asOf: at(3, 20) }), { count: 1, at: at(3), day: '2026-11-03' })
+  put(dir, 'seal-events.jsonl', [{ id: 'exp_date', at: at(6), day: '2026-11-06', action: 'seal', note: '' }])
+  assert.doesNotMatch(JSON.stringify(exp.loadAll(dir)) + JSON.stringify(exp.currentView(dir, 'exp_buy', FULL)), /laterSince/)
+})
+
+test('结掉时那句：三条读路径逐字段相同', async (t) => {
+  for (const states of [[settled(at(4), 'done', '取消了')], [settled(at(3), 'shelved', '先放放'), settled(at(4), 'reopen', '又想去了')], [settled(at(4), 'done', '取消了', 'exp_plain'), settled(at(5), 'done', '')]]) {
+    const dir = dates(t, states, [note('exp_date', at(3), '可能要改天')])
+    for (const view of [{}, FULL, { asOf: at(3, 20) }, { asOf: at(4, 20), ...FULL }]) {
+      const all = exp.loadAll(dir, view)
+      assert.deepEqual(await collect(exp.iterate(dir, view)), all)
+      const paged = []
+      for (let after = null; ;) { const p = await exp.page(dir, { limit: 2, after, ...view }); paged.push(...p.rows); if (!p.hasMore) break; after = p.next }
+      assert.deepEqual(paged, all)
+    }
+  }
+})

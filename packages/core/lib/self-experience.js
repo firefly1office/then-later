@@ -38,7 +38,7 @@ import { fileVersion } from './file-version.js'
 import { assertSealStorage } from './seal-storage.js'
 
 import { memoryVersions, versionsCompatible, memoryChanged, withConsistentRead, withConsistentReadAsync, assertVersionsUnchanged, internals as consistentInternals } from './consistent-read.js'
-import { joinLines, pointTo, saidByThem, theirWords, toldOn } from './stored-lines.js'
+import { laterWithClosing, joinLines, pointTo, saidByThem, theirWords, toldOn } from './stored-lines.js'
 import { notesSince, sourceGraph, updatedThrough } from './refs-updated.js'
 import { besides, happenedOn, newestFirst, ownNotes, peopleIn, withPeople } from './with-person.js'
 
@@ -530,7 +530,7 @@ function pointerOf(row, side, key = row.id) {
 }
 
 // 同一个 key 被多行指到时，以文件里靠后那一行为准（和以前 byId.set 覆盖的顺序一致）
-// notes：取那一条的后记（用到才取），判断「依据后来有没有更新」；refs：它自己的出处，往回多看几层时用
+// notes：取那一条的后记，连同结掉时写的那句（用到才取），判断「依据后来有没有更新」；refs：它自己的出处，往回多看几层时用
 function putPointer(map, key, seq, p, notes, refs) {
   const cur = map.get(key)
   if (!cur || cur.seq <= seq) map.set(key, { seq, p, notes, refs })
@@ -544,7 +544,9 @@ function buildCrossRef(pairs, representatives = null, side = null) {
     if (representatives && !representatives.has(row)) continue
     if (!representatives && row.duplicateOf) continue
     const identity = rowMeta(row)?.identity
-    for (const key of identity ? identity.S : [row.id, row.formerId].filter(Boolean)) putPointer(pointers, key, seq, pointerOf(row, side, key), () => row.later, row.then?.refs)
+    let notes = null
+    const notesOf = () => (notes ??= laterWithClosing(row))
+    for (const key of identity ? identity.S : [row.id, row.formerId].filter(Boolean)) putPointer(pointers, key, seq, pointerOf(row, side, key), notesOf, row.then?.refs)
   }
   const cited = new Map()
   for (const { seq, row } of pairs) {
@@ -801,6 +803,7 @@ async function buildIndex(dir, { until }) {
       dup: dup ? row.id : '',
       sealed: row.sealed,
       refs: (row.then && Array.isArray(row.then.refs) && row.then.refs.length) ? row.then.refs : null,
+      unfinished: Boolean(row.then?.unfinished),
       // 行内的后记不留正文：判断「依据后来有没有更新」要时间，也要知道这一笔默认给不给
       later: row.later.length ? row.later.map((l) => ({ at: l?.at, day: l?.day, id: l?.id, sealed: l?.sealed })) : null
     }
@@ -836,7 +839,7 @@ function indexCrossRef(index, side) {
   for (const e of index.entries) {
     if (side.representatives ? !side.representatives.has(e) : e.dup) continue
     let notes = null
-    const notesOf = () => (notes ??= laterNotes(e.later, e.id, true, side))
+    const notesOf = () => (notes ??= laterWithClosing({ later: laterNotes(e.later, e.id, true, side), unfinishedState: e.unfinished ? side.unfinishedMap.get(e.id)?.at(-1) : null }))
     for (const key of e.identity ? e.identity.S : [e.id, e.formerId].filter(Boolean)) putPointer(pointers, key, e.seq, pointer(e, key), notesOf, e.refs)
   }
   const cited = new Map()
