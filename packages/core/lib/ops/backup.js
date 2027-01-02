@@ -199,8 +199,8 @@ function eventCounts(dir, records, skip = () => false) {
     const side = fromFile ? inFile : inStore
     for (const [key, n] of notes) side.set(key, (side.get(key) || 0) + n)
   }
-  // 默认读的是 JSONL，那边的一笔丢了，库里还有也看不见，所以另外核一遍
-  byFile.seenLater = inFile
+  // 默认读的是 JSONL，那边的一笔丢了，库里还有也看不见，所以那一边另外核一遍
+  byFile.inFile = new Map([...byFile].map(([file, counts]) => [file, file === LATER ? inFile : new Map(counts)]))
   // covered 已经确认这份快照可以就地只读。
   if (present(path.join(dir, DB_FILE))) {
     const db = openDatabase(dir, { readOnly: true })
@@ -342,16 +342,19 @@ function packAndRotate(memDir, outDir, name, keep, previous) {
     if (!seals) sealWarning = true
     try {
       const erased = erasedSince(now, old)
+      now.inFile ??= new Set(now.records.filter(r => r.fromFile).map(r => r.cur))
       const same = [...old.ids].every(([id, hash]) => now.ids.get(id) === hash || erased(id))
+        && old.records.every(r => !r.fromFile || now.inFile.has(r.cur) || erased(r.cur))
       if (!same) {
         if ([...old.ids.keys()].some(id => now.withdrawn.has(id) && !erased(id))) uncertain = true
         else spared++
       }
       events ??= eventCounts(made.dir, now.records)
       const before = eventCounts(path.join(outDir, n), old.records, erased)
-      let coveredAll = coversMarks(now, old) && [...before.seenLater].every(([key, n]) => (events.seenLater.get(key) || 0) >= n)
+      let coveredAll = coversMarks(now, old)
+      const fewer = (mine, theirs) => [...theirs].some(([key, count]) => (mine.get(key) || 0) < count)
       for (const { file, drawer } of COUNTED) {
-        if (![...before.get(file)].some(([key, count]) => (events.get(file).get(key) || 0) < count)) continue
+        if (!fewer(events.get(file), before.get(file)) && !fewer(events.inFile.get(file), before.inFile.get(file))) continue
         coveredAll = false
         if (drawer) gaps.add(file) // 抽屉只点文件名，少了几条也不说
       }

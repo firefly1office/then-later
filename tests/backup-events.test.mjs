@@ -220,6 +220,44 @@ test('搬完后记、还没重新迁库时打的包：重新迁库以后照常�
   assert.deepEqual([now.removed.length, now.keptForEvents, now.warning], [1, undefined, undefined])
 })
 
+// 平常读的是 JSONL。那边丢了一笔，库里还有也读不到，旧包可能是最后一份好的
+for (const kind of ['recall', 'link', 'chapter', 'unfinished', 'record']) test('迁过库的：JSONL 丢了一笔、库里还有，也留着旧包 ' + kind, { skip: !sqliteAvailable() }, (t) => {
+  const { data, out, mem, id, to } = setup(t)
+  exp.markRecalled(mem, id)
+  exp.linkExperiences(mem, { from: id, to, reason: '靠岸' })
+  chapter.open(mem, { name: '靠岸', from: '2026-01-01' })
+  exp.setUnfinishedState(mem, { id, choice: 'done', note: '靠岸' })
+  tool('migrate-storage', mem, '--write')
+  const old = backup({ data, out })
+  const file = path.join(mem, kind === 'record' ? 'self-experience.jsonl' : kind + '-events.jsonl')
+  const whole = fs.readFileSync(file, 'utf8')
+  fs.writeFileSync(file, whole.trim().split('\n').slice(0, -1).map((l) => l + '\n').join(''))
+  const lost = backup({ data, out, keep: 1 })
+  assert.deepEqual([lost.removed, fs.existsSync(old.dir)], [[], true])
+  assert.ok(lost.warning)
+  assert.ok(!lost.warning.includes('靠岸') && !lost.warning.includes(id))
+  // 找回来了就照常轮换
+  fs.writeFileSync(file, whole)
+  const back = backup({ data, out, keep: 1 })
+  assert.deepEqual([back.removed.length, back.warning], [2, undefined])
+})
+
+test('迁过库、两边都好好的：接着记、撤回、解除，旧包照常轮换', { skip: !sqliteAvailable() }, (t) => {
+  const { data, out, mem, id, to } = setup(t)
+  exp.markRecalled(mem, id)
+  exp.linkExperiences(mem, { from: id, to, reason: '靠岸' })
+  exp.setUnfinishedState(mem, { id, choice: 'done', note: '靠岸' })
+  tool('migrate-storage', mem, '--write')
+  backup({ data, out })
+  exp.setUnfinishedState(mem, { id, choice: 'open' })
+  exp.addExperience(mem, { text: '又起雾了' })
+  let now = backup({ data, out, keep: 1 })
+  assert.deepEqual([now.removed.length, now.warning], [1, undefined])
+  eraseExperience(mem, { id, actor: 'self', reason: '不想留' })
+  now = backup({ data, out, keep: 1 })
+  assert.deepEqual([now.removed.length, now.warning], [1, undefined])
+})
+
 test('旧包里只写进 SQLite 的结案也要核对', { skip: !sqliteAvailable() }, (t) => {
   const { data, out, mem, moved, id } = setup(t)
   exp.setUnfinishedState(mem, { id, choice: 'done' })
