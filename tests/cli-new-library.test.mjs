@@ -45,7 +45,7 @@ test('英文只有英文；抽屉里的第一条也算新开', async (t) => {
 })
 
 // MCP 没写目录时，看见 data/plugin-data 就用这里，不管里面有没有记忆
-for (const args of [['waking'], ['prompt', 'get'], ['settings', 'set', '--json', '{"note":"x"}']]) {
+for (const args of [['waking'], ['prompt', 'set', '--text', '说话短一点'], ['settings', 'set', '--json', '{"note":"x"}']]) {
   test('没写记忆、只建出了文件夹也要说：' + args.join(' '), async (t) => {
     const { main } = place(t)
     const out = await invoke([...args, '--lang', 'zh'])
@@ -62,7 +62,7 @@ test('写明了目录的、主目录没有记忆的、没写成的、只是看�
   assert.equal((await invoke(['write', '--text', '环境里写明的'])).warning, undefined)
   delete process.env.THEN_LATER_DATA_DIR
   assert.equal((await invoke(['write', '--text', '  '], 1)).warning, undefined)
-  for (const look of [['read'], ['waking', '--peek', 'true']]) assert.doesNotMatch((await invoke([...look, '--lang', 'zh'])).warning, /新开/)
+  for (const look of [['read'], ['waking', '--peek', 'true'], ['prompt', 'get'], ['prompt', 'history']]) assert.doesNotMatch((await invoke([...look, '--lang', 'zh'])).warning, /新开/)
   assert.equal(fs.existsSync('data'), false)
   fs.rmSync(path.dirname(main), { recursive: true })
   assert.equal((await invoke(['write', '--text', '第一次用'])).warning, undefined)

@@ -14,11 +14,8 @@ const VERSIONS = 'versions'
 const MAX_CHARS = 2000
 const MAX_APPEND_TOTAL = 12000
 
-function base(dataDir) {
-  const d = path.join(dataDir, 'plugin-data', 'biomimetic-memory', DIR)
-  fs.mkdirSync(path.join(d, VERSIONS), { recursive: true })
-  return d
-}
+// 只算路径。目录等真要写了才建：只是看看就建出 plugin-data，MCP 下回会当这里有一份库
+const base = (dataDir) => path.join(dataDir, 'plugin-data', 'biomimetic-memory', DIR)
 
 const sha1 = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 16)
 
@@ -96,6 +93,7 @@ export function save(dataDir, text, reason = '', opts = {}) {
   if (body.length > MAX_CHARS) return { ok: false, error: 'Too long (' + body.length + '/' + MAX_CHARS + ' chars); shorten it and try again.（太长了（' + body.length + '/' + MAX_CHARS + ' 字），删一些再试。）' }
 
   const d = base(dataDir)
+  fs.mkdirSync(path.join(d, VERSIONS), { recursive: true })
   try {
     return withFileLock(path.join(d, '.lock'), () => {
       const pending = path.join(d, '.pending.json')

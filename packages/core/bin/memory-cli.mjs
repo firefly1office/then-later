@@ -228,7 +228,7 @@ function readLocation() {
 }
 
 // 没写存哪儿、这里还没有记忆，主目录的默认库里却有：先记下那边。真在这里新开了库，out 里说一声，不然下回只看得见刚写的，像是以前的全没了。
-// 光建出 plugin-data 也算：MCP 没写目录时看见它就用这里（waking、prompt get 会建）。平常不带，省得次次把本机路径送出去。
+// 光建出 plugin-data 也算：MCP 没写目录时看见它就用这里（waking、存设置会建）。平常不带，省得次次把本机路径送出去。
 function lookElsewhere() {
   if (memoryState(MEM_DIR) !== 'no') return
   const home = homeDataDir()
