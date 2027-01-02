@@ -4,17 +4,17 @@ import { hasReminders, sortByDay, stillOpen } from './remind.js'
 import { recallDual } from './dual-recall.js'
 import { isPrivateKey } from './waking.js'
 import { withConsistentReadAsync } from './consistent-read.js'
-import { basisHint, joinLines, laterHint } from './stored-lines.js'
+import { basisHint, joinLines, laterHint, theirWords } from './stored-lines.js'
 
 const DAY = 86400000
 // 递出来的那句前面的标签：zh（默认，原样不变）/ en
 const LABELS = {
   zh: {
-    working: '我先前记下的未完事项：', episodic: '相关经历的原文：', reflective: '我记录过的想法或感受：',
+    working: '我先前记下的未完事项：', episodic: '相关经历的原文：', theirs: '相关经历的原文，', reflective: '我记录过的想法或感受：',
     then: '我当时记下的想法或感受：', later: '我后来记下的想法或感受：'
   },
   en: {
-    working: 'Left unfinished earlier: ', episodic: 'Original text of a related experience: ', reflective: 'A thought or feeling on record: ',
+    working: 'Left unfinished earlier: ', episodic: 'Original text of a related experience: ', theirs: 'Original text of a related experience. ', reflective: 'A thought or feeling on record: ',
     then: 'A thought or feeling recorded at the time: ', later: 'A thought or feeling recorded later: '
   }
 }
@@ -67,8 +67,10 @@ export function createActiveMemory(dir, { chatKey, allows, port, embed, prefixes
       const later = row.fields.filter(f => /^(?:later\[\d+\]\.thought|unfinishedState\.(?:earlier\[\d+\]\.)?note)$/.test(f.source)), last = later.at(-1)
       const said = last && field.source === last.source && item.passage.text.includes(last.text)
       const hint = said ? '' : laterHint(later.map(f => f.text), lang)
-      const result = { block: joinLines([labels[item.layer] + item.passage.text + date + hint + basisHint(row.refsUpdated, lang)]), id: item.id, source: item.passage.source,
-        layer: item.layer, reason: item.layer === 'working' ? 'open-item' : 'related-passage' }
+      // 原话是对方说的就写明，不然里面的「我」会当成她自己；她自己的想法、待办照旧
+      const theirs = row.speaker === 'user' && field.source === 'then.text'
+      const result = { block: joinLines([(theirs ? labels.theirs + theirWords(true, lang) : labels[item.layer]) + item.passage.text + date + hint + basisHint(row.refsUpdated, lang)]), id: item.id, source: item.passage.source,
+        ...(theirs ? { speaker: 'user' } : {}), layer: item.layer, reason: item.layer === 'working' ? 'open-item' : 'related-passage' }
       return { result, item }
     }, { retry: trigger === 'wake' })
     // 另一个异步轮次先完成时，旧轮次不能倒着覆盖新状态。

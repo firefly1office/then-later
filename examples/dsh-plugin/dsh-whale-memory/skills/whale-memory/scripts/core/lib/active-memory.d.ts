@@ -5,5 +5,5 @@ export function createActiveMemory(dir: string, options: {
   chatKey: string; allows: (row: Experience) => boolean
   port: number; embed?: BatchEmbedder; prefixes?: { query?: string; text?: string }; now?: () => number; lang?: 'zh' | 'en'
 }): (event: { turn: number; trigger: 'wake' | 'message'; text?: string; context?: string }) => Promise<{
-  block: string; reason: string; id?: string; source?: string; layer?: Layer
+  block: string; reason: string; id?: string; source?: string; layer?: Layer; speaker?: 'user'
 }>

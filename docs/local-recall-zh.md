@@ -61,7 +61,7 @@ then-later recall-local --data ./demo --query "阿秋把叮当作响的小玩意
 | `--as-of YYYY-MM-DD` | 只看截至那一天写下的内容，封存按现在算 |
 | `--port` / `--model` | 覆盖环境变量。端口必须由参数或环境变量给出 |
 
-CLI 成功时有 `ok: true`。返回里 `status` 是 `related`（找到了相关经历）或 `unmatched`（没找到）。`items` 里每条有 `id`、`method`（`verified` 是规则命中，`local-model` 是模型补入）和 `passages`（`source` 字段路径和原文里逐字存在的片段 `text`）。
+CLI 成功时有 `ok: true`。返回里 `status` 是 `related`（找到了相关经历）或 `unmatched`（没找到）。`items` 里每条有 `id`、`method`（`verified` 是规则命中，`local-model` 是模型补入）和 `passages`（`source` 字段路径和原文里逐字存在的片段 `text`）。片段是对方说的那句（宿主写了 `state.speaker: 'user'`）时多一个 `speaker: 'user'`，里面的「我」是对方；给模型看的那句前头也写着「对方说的」。
 
 `related` 只说明「找到了相关的经历」，**不等于问题里的每个细节都被确认**。回答具体细节前，对着 `passages` 里的原文核对。查空只说明这次没找到，不要编。
 
@@ -110,7 +110,7 @@ const result = await recallLocal(memoryDir, '阿秋把小玩意留在了哪里�
   limit: 3
 })
 // result.status: 'related' | 'unmatched'
-// result.items[i]: { id, method, passages: [{ source, text }] }
+// result.items[i]: { id, method, speaker?, passages: [{ source, text }] }
 ```
 
 它是异步只读调用。`port` 必须显式给出；`query` 和 `context` 各不超过 500 个 UTF-16 代码单元。

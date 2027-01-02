@@ -45,7 +45,7 @@ then-later seal --data ./demo --id EVENT_ID
 - `--layer` 取 `all`、`working`、`episodic`、`reflective`、`then`、`later`。不给就是 `all`。
 - `recall-dual` 想用预训练的向量模型，用 `--embed-port` 与 `--embed-model` 成对配置，或设置 `THEN_LATER_EMBED_PORT` 与 `THEN_LATER_EMBED_MODEL`。向量服务要兼容 `/v1/embeddings`。e5 一类模型还要设 `--embed-query-prefix` 和 `--embed-text-prefix`（或 `THEN_LATER_EMBED_QUERY_PREFIX`、`THEN_LATER_EMBED_TEXT_PREFIX`），不设会差很多。请求目标是 `127.0.0.1`，拒绝重定向、残缺批次和维度变化。若启用了 Node 环境代理，把 `127.0.0.1` 加进 `NO_PROXY`。双通道每批最多八段，语料很大时重算向量会慢。0.48 起，这两个环境变量也会让 [`memory_search` 按意思找](../adapters/mcp/README.md#也按意思找)，补算时会把各会话未封存的原文、写了的线索（`recallCues`）和 200 句固定的闲话发给向量服务，结果缓存在记忆目录的 `meaning-vectors.v1.jsonl`。只读模式不补算、不写缓存。
 
-`memory-layers` 返回 `ok` 和 `items`，默认取最后 8 条（可用 `--limit` 调整），每条有 `id`、`sourceIds` 和 `fields`。`recall-dual` 返回 `status`（`related` 或 `unmatched`）和 `items`。命中时有 `route`（`event` 或 `fusion`），唯一一条结果带 `id`、`layer` 和 `passages`（`source`、逐字引文 `text`、记录时间 `at`）。查空时 `items` 为空，没有 `route`。
+`memory-layers` 返回 `ok` 和 `items`，默认取最后 8 条（可用 `--limit` 调整），每条有 `id`、`sourceIds` 和 `fields`。`recall-dual` 返回 `status`（`related` 或 `unmatched`）和 `items`。命中时有 `route`（`event` 或 `fusion`），唯一一条结果带 `id`、`layer` 和 `passages`（`source`、逐字引文 `text`、记录时间 `at`），引文是对方说的那句时多一个 `speaker: 'user'`。查空时 `items` 为空，没有 `route`。
 
 ## 它怎么判断问的是哪一层
 
@@ -85,7 +85,7 @@ const hint = await onEvent({ turn: turnNumber, trigger: 'message', text: incomin
 if (hint.block) contextBlocks.push(hint.block)
 ```
 
-`turn` 要用递增的非负安全整数；`trigger` 是 `'wake'` 或 `'message'`；可选 `context` 传上一轮话题。`hint.block` 为空表示这一轮保持安静，`hint.reason` 说明原因。
+`turn` 要用递增的非负安全整数；`trigger` 是 `'wake'` 或 `'message'`；可选 `context` 传上一轮话题。`hint.block` 为空表示这一轮保持安静，`hint.reason` 说明原因。递的原话是对方说的，`hint.block` 里写着「对方说的」，另有 `hint.speaker: 'user'`。
 
 用 MCP 时，主人服务器绑定一个独立数据目录，设置 `THEN_LATER_LOCAL_RECALL_PORT` 并以 `--owner true` 启动。宿主在唤醒或入站时调用 `memory_attention`，传入 `trigger` 和递增的 `turn`，消息内容放在 `text`，返回内容怎么投递由宿主决定。宿主需要把这两个事件接好，主动记忆才会自动运行。
 

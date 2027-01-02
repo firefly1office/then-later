@@ -18,5 +18,6 @@ export function localEmbedder(port: number, model?: string): ((texts: string[], 
 export function recallDual(dir: string, query: string, options: DualOptions): Promise<{
   status: 'related' | 'unmatched'
   route?: 'event' | 'fusion'
-  items: Array<{ id: string; layer: Layer; passages: Array<{ source: string; text: string; at: string }> }>
+  /** speaker：递的这段原文是对方说的，里面的「我」是对方。没有这个键就不是，或者没标过 */
+  items: Array<{ id: string; layer: Layer; speaker?: 'user'; passages: Array<{ source: string; text: string; at: string }> }>
 }>

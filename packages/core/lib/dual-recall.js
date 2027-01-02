@@ -2,7 +2,7 @@ import { bm25Scores, buildIndex, tokensOf, variantsOf } from './hybrid-recall.js
 import { readRecallLayers, resolveRecallLayer, visibleEvents } from './memory-layers.js'
 import { assertSealReadable } from './visibility.js'
 import { corpusEmbedder } from './context-vectors.js'
-import { modelSignal, judgeCandidates, judgeReflection, recallLocal, reviewCandidate } from './local-recall.js'
+import { modelSignal, judgeCandidates, judgeReflection, recallLocal, reviewCandidate, spokenBy } from './local-recall.js'
 import { malformed, reasonOf } from './embed-error.js'
 import { readEnv } from './env.js'
 import { checkPrefixes } from './embed-prefixes.js'
@@ -47,8 +47,9 @@ export function localEmbedder(port, model) {
 function passages(entries) {
   const out = []
   for (const event of entries) {
+    const { speaker } = event
     if (!event.fields.length) {
-      out.push({ id: event.id, background: event.background, searchText: event.background.map(f => f.text).join('\n') })
+      out.push({ id: event.id, speaker, background: event.background, searchText: event.background.map(f => f.text).join('\n') })
       continue
     }
     for (const field of event.fields) {
@@ -57,7 +58,7 @@ function passages(entries) {
         const text = chars.slice(start, start + CHUNK).join('')
         const background = event.background
         const searchText = background ? [...background.map(f => f.text), text].join('\n') : text
-        out.push({ id: event.id, source: field.source, layer: field.layer, at: field.at, fullText: field.text,
+        out.push({ id: event.id, speaker, source: field.source, layer: field.layer, at: field.at, fullText: field.text,
           text, searchText, background })
         if (start + CHUNK >= chars.length) break
       }
@@ -100,7 +101,7 @@ export async function recallDual(dir, query, options) {
       for (const hit of anchored.items) {
         const quote = hit.passages[0]
         const field = current.get(hit.id)?.find(f => f.source === quote.source && f.text.includes(quote.text))
-        if (field) return { status: 'related', route: 'event', items: [{ id: hit.id, layer: field.layer, passages: [{ ...quote, at: field.at }] }] }
+        if (field) return { status: 'related', route: 'event', items: [{ id: hit.id, layer: field.layer, ...(hit.speaker ? { speaker: hit.speaker } : {}), passages: [{ ...quote, at: field.at }] }] }
       }
     }
   }
@@ -150,7 +151,7 @@ export async function recallDual(dir, query, options) {
     const indices = new Set()
     for (let i = 0; i < 3; i++) for (const list of lists) if (list[i]) indices.add(list[i].i)
     const matched = [...indices].slice(0, 3).map(i => docs[i])
-    return { id, fields: matched.filter(p => p.source), background: matched[0].background }
+    return { id, speaker: matched[0].speaker, fields: matched.filter(p => p.source), background: matched[0].background }
   })
   const live = cand => {
     const latest = snapshot()
@@ -169,5 +170,5 @@ export async function recallDual(dir, query, options) {
   if (!witness || !live(selected)) return empty
   const field = selected.fields.find(f => f.source === witness.source && f.text.includes(witness.text))
   if (!field) return empty
-  return { status: 'related', route: 'fusion', items: [{ id: selected.id, layer: field.layer, passages: [{ ...witness, at: field.at }] }] }
+  return { status: 'related', route: 'fusion', items: [{ id: selected.id, layer: field.layer, ...spokenBy(selected, witness), passages: [{ ...witness, at: field.at }] }] }
 }
