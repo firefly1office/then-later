@@ -68,8 +68,12 @@ function copyBookAcl(source, dest) {
     '}'
   ].join('\n')
   const result = spawnSync(shell, ['-NoProfile', '-NonInteractive', '-Command', script], {
-    windowsHide: true, timeout: 10000, env: { ...env, PSModulePath: path.join(home, 'Modules'), BOOK_SOURCE: source, BOOK_DEST: dest }
+    windowsHide: true, timeout: 60000, env: { ...env, PSModulePath: path.join(home, 'Modules'), BOOK_SOURCE: source, BOOK_DEST: dest }
   })
+  // 机器忙时光起 PowerShell 就要十几秒。等不到不是文件名的毛病，别叫人去换
+  if (result.error?.code === 'ETIMEDOUT') {
+    throw inputError('抄原文件的权限超时了，旧稿没动，再导一次就好。Timed out copying file permissions. The old file is unchanged. Export it again.', 'ETIMEDOUT')
+  }
   if (result.status !== 0) throw inputError('无法保留原文件权限，请另选文件名。Cannot preserve permissions. Choose another filename.')
 }
 
