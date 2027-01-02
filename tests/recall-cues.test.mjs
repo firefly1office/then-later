@@ -273,8 +273,11 @@ test('取消以后又约回来的，给最新那条；别的事也取消了、�
   for (const again of ['小林脚好了，周六照常去西山爬山', '又跟小林说好周六去西山爬山', '又约好了和小林去西山爬山', '爬山照旧']) assert.equal(give('周末有什么安排', plan, off, again), again)
   assert.equal(give('any plans for the weekend', 'Agreed to hike Blue Ridge with Lin on Saturday', 'The Blue Ridge hike with Lin on Saturday is cancelled', 'Lin feels better, the Blue Ridge hike on Saturday is back on'), 'Lin feels better, the Blue Ridge hike on Saturday is back on')
   for (const short of [off, '爬山取消了']) assert.equal(give('周末有什么安排', plan, short, '小林周六看牙取消了'), short)
-  // 取消以后只是又提起过，还是给取消那条
-  assert.equal(give('周末有什么安排', plan, off, '跟小林聊起周六去西山爬山那回，挺可惜'), off)
+  // 取消以后只是又提起过，还是给取消那条；只对上哪天、跟谁、在哪儿的闲话，说得再像也不挤掉它
+  for (const aside of ['跟小林聊起周六去西山爬山那回，挺可惜', '小林不在，门锁着', '小林说不用，自己带了饭', '周六没去，在家睡了一天', '西山没去过，听说很好看', '小林改去北京上学了', '小林恢复了，能上班了',
+    '周六照常，店里不休息', '小林去不了，要值班', '小林不去了，健身卡转给我了', '小林又约好了，这回是理发']) assert.equal(give('周末有什么安排', plan, off, aside), off, aside)
+  const hike = ['Agreed to hike Blue Ridge with Lin on Saturday', 'Lin sprained an ankle, so the Blue Ridge hike on Saturday is cancelled']
+  for (const aside of ['Lin moved to Boston', 'Lin said no, she brought her own lunch', 'Saturday is back on, the gym is open', 'Lin cancelled, the gym card that is']) assert.equal(give('any plans for the weekend', ...hike, aside), hike[1], aside)
 })
 
 test('跟着给的那条，共用的词不够就不认：只共用一个词的、话里大半说别的', (t) => {

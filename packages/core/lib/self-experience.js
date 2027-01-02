@@ -17,6 +17,7 @@ import * as chapterEvents from './chapter-events.js'
 import { evidenceWindows } from './evidence-windows.js'
 import { relabelWindows } from './event-evidence.js'
 import { queryTerms, requiredOverlap, matchedTerms, normalizeText, contentUnits, coverage, MIN_COVER } from './query-match.js'
+import { sameMatterAs, saysChanged } from './same-matter.js'
 import { rankAll } from './search-core.js'
 import { skipEnglishRankingToken } from './search-tokens.js'
 import { hybridRank } from './hybrid-recall.js'
@@ -1657,46 +1658,6 @@ function sharesAsked(anchors, keys) {
   const parts = new Set(shared.flatMap(key => /^[a-z]+$/.test(key) ? [key] : [...key]))
   const count = [...parts].reduce((n, part) => n + (part.length > 1 ? 1 : 0.5), 0)
   return count >= 3 || (count >= 2 && shared.length === Math.min(anchors.size, keys.size))
-}
-// 写着变了的说法：取消、改期、又约回来。只拿来认是不是同一件事、排先后，不拿来断定真取消了
-const CHANGED = new RegExp([
-  '取消|作废|推迟|延期|泡汤|黄了|算了|提前到|改[期天到在成去]|换[到成]|退[了掉]|不[去来办约要]了|[去来赶办]不[了成]|没[去来办约]成',
-  '照[常旧样]|还是要?去|又.{0,8}(?:说好|约[好了上在])|重新约|恢复',
-  "cancel\\w*|postpon\\w*|reschedul\\w*|call(?:ed|ing)? (?:it )?off|(?:got )?(?:moved|pushed) (?:back )?to|fell through|can['’]?t make it|not going|instead",
-  '(?:back on|still on|after all)(?=\\s*(?:for\\b|again\\b|[,.!?;]|$))'
-].join('|'), 'iu')
-// 「不爬山了」「爬不了山」。这些字太常见，只在那半句别的话全对得上时才算
-const NEGATED = "[去来赶办]?不[了成]|(?:先?不|(?<!还)没)(?:用|必|想|能|再)?[去来办约要]?|\\b(?:no|not|won['’]t)\\b"
-const CHANGE_WORDS = new RegExp(CHANGED.source + '|' + NEGATED, 'giu')
-// 改到哪天、换成什么是新的，不算在「说的是哪件」里
-const MOVED = /^(?:推迟|延期|提前|改|换|postpon|reschedul|(?:got )?(?:moved|pushed))/iu
-const WHEN = /^(?:[周期拜][一二三四五六日天末]|星期|礼拜|[今明后昨][天晚早]|[早晚]上|[上下中]午|[零一二三四五六七八九十两\d][点月号日]|(?:mon|tues|wednes|thurs|fri|satur|sun)day|weekend|today|tonight|tomorrow)$/u
-const saysChanged = row => CHANGED.test(row.then.text)
-// 说的是不是同一件事，拿两件自己的话比。0 不是；1 是，没说变了；2 写着变了，可除了哪天只对上一个词；3 写着变了，也对得准。
-// 至少共用两个词（哪天几点不算），话短的那件有一半说的是它。写着取消、改期的常常还搭上个缘故（「青岛不去了，小雨要加班」），够三分之一就算；
-// 短短半句的（「爬山取消了」「小林说不爬山了」），除了「说」和「取消了」这几个字，讲的全是对方那件也算
-function sameMatterAs(row) {
-  const unitsOf = text => contentUnits(text).filter(x => !x.word || !skipEnglishRankingToken(x.u))
-  const wordsOf = units => new Set(units.flatMap(x => x.word ? [x.u] : x.pairs))
-  const sizeOf = units => new Set(units.map(x => x.u)).size
-  const own = unitsOf(row.then.text), known = [...wordsOf(own)], ownUnits = new Set(own.map(x => x.u))
-  const wholly = part => {
-    const left = part.replace(CHANGE_WORDS, word => MOVED.test(word) ? '\n' : '').split('\n', 1)[0]
-    if (left === part) return false
-    const units = unitsOf(left), words = wordsOf(units)
-    return units.every(x => ownUnits.has(x.u) || /^(?:说|said|says)$/.test(x.u)) && known.some(word => words.has(word))
-  }
-  return ({ then: { text } }) => {
-    // 一库里绝大多数跟它不相干，先看有没有一样的词，省得条条切词
-    const lower = String(text || '').toLowerCase()
-    if (!known.some(word => lower.includes(word))) return 0
-    if (lower.split(/[，。！？；,.!?;\n]+/u).some(wholly)) return 3
-    const changed = CHANGED.test(lower), units = unitsOf(text), words = wordsOf(units), shared = known.filter(word => words.has(word))
-    const said = new Set(shared.flatMap(word => /^[a-z]+$/.test(word) ? [word] : [...word]))
-    if (shared.length < 2 || said.size * (changed ? 3 : 2) < Math.min(sizeOf(own), sizeOf(units))) return 0
-    const sure = shared.filter(word => !WHEN.test(word)).length > 1
-    return changed ? (sure ? 3 : 2) : sure ? 1 : 0
-  }
 }
 // 后来另记的跟它是不是同一件事：先比两件的原话，比不出来的再看问句里对上的词
 function nearTo(hit, ...asked) {
