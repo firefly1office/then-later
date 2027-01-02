@@ -259,7 +259,7 @@ test('没写 subject、只有 personId：两个人的事实互不顶掉，同一
   say('B', '我最爱吃火锅', 5000)
   const likes = loadFacts(dir).filter((f) => f.kind === 'like')
   assert.deepEqual(likes.map((f) => [f.personId, f.count]), [['A', 1], ['B', 1]])
-  assert.equal(renderFactsLine(relevantFacts(likes, '吃火锅吗')), '（你还记得：你喜欢火锅。）')
+  assert.equal(renderFactsLine(relevantFacts(likes, '吃火锅吗')), '（你还记得：他喜欢火锅。）')
 })
 
 test('没有 personId 的旧事实：照旧被更新的同类事实顶掉，不会和新的并排当现在', () => {

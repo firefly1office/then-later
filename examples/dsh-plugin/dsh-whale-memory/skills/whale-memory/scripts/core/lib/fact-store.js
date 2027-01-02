@@ -261,9 +261,10 @@ const KIND_LABEL = {
 
 const SELF_NAMES = new Set(['我', '鲸', 'self', '小鲸鱼', '鲸鲸']);
 
-/** 事实关于谁：关于她自己的用「你」，关于别人的用名字。 */
+/** 事实关于谁：关于她自己的用「你」，关于别人的用名字。没写主语、带着 personId 的是那个人说自己，跟 fact-card 一样念「他」。 */
 function subjectOf(fact) {
   const raw = String(fact?.subject || '').trim();
+  if (!raw && fact?.personId) return '他';
   if (!raw || SELF_NAMES.has(raw)) return '你';
   return clipText(raw, 12);
 }
@@ -351,7 +352,7 @@ export function renderFactsLine(facts, { lang = 'zh' } = {}) {
   const en = lang === 'en';
   const parts = list.slice(0, 3).map(fact => {
     const who = subjectOf(fact);
-    const text = en ? (who === '你' ? 'you' : who) + ' — ' + fact.kind + ': ' + cleanValue(fact) : renderText(fact);
+    const text = en ? ({ 你: 'you', 他: 'they' }[who] || who) + ' — ' + fact.kind + ': ' + cleanValue(fact) : renderText(fact);
     if (fact.provenance === 'bot-inference') return text + (en ? ' (inferred, unconfirmed)' : '（推测，没确认）');
     if (fact.provenance === 'reported') return text + (en ? ' (reported by someone else)' : '（听别人说的）');
     return text;
