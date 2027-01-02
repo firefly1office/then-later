@@ -58,7 +58,7 @@ then-later recall-local --data ./demo --query "Where did June leave the jingling
 | `--as-of YYYY-MM-DD` | Only what had been written by the end of that day. Seals apply as they stand now |
 | `--port` / `--model` | Override the environment. Supply the port here or in the environment |
 
-On success the CLI includes `ok: true`. The `status` is `related` or `unmatched`. Each entry in `items` has an `id`, a `method` and `passages`. A `verified` hit came from the rules. The model supplied a `local-model` hit. Each passage gives the field path in `source` and a verbatim excerpt in `text`.
+On success the CLI includes `ok: true`. The `status` is `related` or `unmatched`. Each entry in `items` has an `id`, a `method` and `passages`. A `verified` hit came from the rules. The model supplied a `local-model` hit. Each passage gives the field path in `source` and a verbatim excerpt in `text`. An item also has `speaker: 'user'` when the excerpt is something the user said (the host wrote `state.speaker: 'user'`): the "I" in it is the user, not the character. The text sent to the model carries the same label.
 
 Here is one CLI result. The local test service declined to select a candidate. The rules still found the record. Your id will differ.
 
@@ -126,7 +126,7 @@ const result = await recallLocal(memoryDir, 'Where did June leave the trinket?',
   limit: 3
 })
 // result.status: 'related' | 'unmatched'
-// result.items[i]: { id, method, passages: [{ source, text }] }
+// result.items[i]: { id, method, speaker?, passages: [{ source, text }] }
 ```
 
 This is an asynchronous, read-only call. Pass `port` explicitly. Both `query` and `context` have a limit of 500 UTF-16 code units each.

@@ -17,7 +17,7 @@ const confirm = '你审查一条待采纳的回忆。A=拒绝，B=采纳。先�
 const candidateOf = (row, fields) => ({ id: row.id, ...(saidByThem(row) || row.speaker === 'user' ? { speaker: 'user' } : {}), fields })
 const theirs = (candidate, source) => candidate.speaker === 'user' && source === 'then.text'
 const shown = (candidate, passage) => theirWords(theirs(candidate, passage.source), 'zh') + passage.text
-const THEIRS_NOTE = '标着“对方说的”的那句是对方的话，里面的“我”是对方，不是你。'
+const THEIRS_NOTE = '标着“对方说的”的那句是对方的话，里面的“我”是对方，不是问句里的“你”。'
 const guided = (candidates, system) => candidates.some(c => [...c.fields, ...(c.background || [])].some(f => theirs(c, f.source))) ? THEIRS_NOTE + system : system
 /** 交回去的那段正是对方说的才标；递的是她自己的想法、待办，不标。 */
 export const spokenBy = (candidate, passage) => theirs(candidate, passage.source) ? { speaker: 'user' } : {}

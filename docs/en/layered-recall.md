@@ -69,7 +69,7 @@ then-later seal --data ./demo --id EVENT_ID
 }
 ```
 
-`recall-dual` returns `status` (`related` or `unmatched`) and `items`. A match includes `route` (`event` or `fusion`) and one item with `id`, `layer` and `passages`. The passage contains the field path (`source`), a verbatim quote (`text`) and the time it was recorded (`at`). A miss has an empty `items` array and no `route`.
+`recall-dual` returns `status` (`related` or `unmatched`) and `items`. A match includes `route` (`event` or `fusion`) and one item with `id`, `layer` and `passages`. The passage contains the field path (`source`), a verbatim quote (`text`) and the time it was recorded (`at`). The item also has `speaker: 'user'` when the quote is something the user said. A miss has an empty `items` array and no `route`.
 
 ## How a question selects a layer
 
@@ -114,7 +114,7 @@ const hint = await onEvent({ turn: turnNumber, trigger: 'message', text: incomin
 if (hint.block) contextBlocks.push(hint.block)
 ```
 
-Use `hint.block` only in the current turn's context. An empty block means stay quiet. `hint.reason` tells you why. Use increasing nonnegative safe integers for `turn`. Set `trigger` to `'wake'` or `'message'`. You can supply the previous topic in `context`.
+Use `hint.block` only in the current turn's context. An empty block means stay quiet. `hint.reason` tells you why. Use increasing nonnegative safe integers for `turn`. Set `trigger` to `'wake'` or `'message'`. You can supply the previous topic in `context`. When the quote is something the user said, the block says so and the result includes `hint.speaker: 'user'`.
 
 For MCP, bind the owner server to a separate data directory, set `THEN_LATER_LOCAL_RECALL_PORT` and start with `--owner true`. The host must call `memory_attention` on wake and on incoming messages. Supply `trigger` and an increasing `turn`. Put the message in `text`. The host decides how to deliver the result. Both events need to be connected for this to run automatically.
 

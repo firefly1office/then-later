@@ -10,7 +10,7 @@ import { addExperience } from '../packages/core/lib/self-experience.js'
 import { tmpDir } from './_safety.mjs'
 
 const TEXT = '我把铜铃放在窗台上了', THOUGHT = '铜铃响起来像下雨', SAID = '对方说的：'
-const NOTE = '标着“对方说的”的那句是对方的话，里面的“我”是对方，不是你。'
+const NOTE = '标着“对方说的”的那句是对方的话，里面的“我”是对方，不是问句里的“你”。'
 
 // 假的本机模型：照请求的格式答，选第一条；opts 能改引文和选哪一段
 async function model(t, { quote = '铜铃放在窗台上', passage = 1, pick = '1' } = {}) {
@@ -76,6 +76,17 @@ for (const [name, ask] of Object.entries(ways)) test('对方说的那句，给�
   // 自己说的（assistant）不是对方说的
   assert.equal('speaker' in (await ask(assistant.dir, c.port)).items[0], false)
   assert.deepEqual(c.requests, b.requests)
+})
+
+test('照规则直接对上的（verified），也标 speaker', async (t) => {
+  const theirs = library('user'), hers = library(), { port } = await model(t)
+  const ask = (dir) => recallLocal(dir, PLAIN, { port, review: 'grounded' })
+  const [got] = (await ask(theirs.dir)).items, [plain] = (await ask(hers.dir)).items
+  assert.deepEqual([got.method, got.speaker], ['verified', 'user'])
+  assert.deepEqual([plain.method, 'speaker' in plain], ['verified', false])
+  // 对上的是她自己的想法，不标
+  const [thought] = (await recallLocal(theirs.dir, '铜铃响起来像什么', { port, review: 'grounded' })).items
+  assert.deepEqual([thought.passages[0].source, 'speaker' in thought], ['then.thought', false])
 })
 
 test('模型把「对方说的：」也抄进引文：照样对得上原文，交回来的引文里没有这几个字', async (t) => {
