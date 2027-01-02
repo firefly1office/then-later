@@ -560,7 +560,7 @@ export function buildTools(cfg) {
     {
       name: 'memory_unfinished', title: say('想通了 / 先放下 / 再接着想', 'Figured out / set aside / pick up again'), annotations: SET_STATE,
       description: 'For something you wrote down as "not finished yet": done = figured it out, shelved = set it aside for now, reopen = want to think about it again. Once done or shelved, waking no longer reminds you.（之前写下"还没弄完"的那件事：done=想通了，shelved=先放一放，reopen=又想接着想。想通或放下后，醒来时不再提醒。）',
-      inputSchema: S({ id: str(say('那条经历的 id', 'The id of that experience')), state: { type: 'string', enum: ['done', 'shelved', 'reopen'] }, note: str(say('可选', 'Optional')) }, ['id', 'state']),
+      inputSchema: S({ id: str(say('那条经历的 id', 'The id of that experience')), state: { type: 'string', enum: ['done', 'shelved', 'reopen'] }, note: str(say('可选。写一句怎么定的，比如「取消了」「改到周日」，以后想起这件事会跟着给。漏了可以再记一次补上', 'Optional. One line on how it was settled, such as "cancelled" or "moved to Sunday"; it comes back with the entry later. To add it afterwards, call again with the same state')) }, ['id', 'state']),
       run: (a) => exp.setUnfinishedState(M, { id: need(a.id, 'id'), choice: need(a.state, 'state'), note: a.note || '' })
     },
     {

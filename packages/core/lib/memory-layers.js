@@ -4,7 +4,7 @@ import { byTime, localDay } from './as-of.js'
 import { beforeImaginedLabel } from './event-evidence.js'
 import { withConsistentRead } from './consistent-read.js'
 import { happenedOn } from './with-person.js'
-import { closingNote, saidByThem } from './stored-lines.js'
+import { closingNotes, saidByThem } from './stored-lines.js'
 import { refsUpdatedOf } from './refs-updated.js'
 
 export const layers = ['working', 'episodic', 'reflective', 'then', 'later']
@@ -158,7 +158,7 @@ function projectLayers(dir, options, includeBackground) {
     add(then, 'then.thought', t.thought)
     for (const [i, word] of (t.feeling || []).entries()) add(then, 'then.feeling[' + i + ']', word)
     // 结掉时写的那句备注按日子插进去，出处写它自己的位置；后记的编号不挪
-    const notes = [...row.later.map((note, i) => ({ note, source: 'later[' + i + '].thought', i })), ...closingNote(row).map(note => ({ note, source: 'unfinishedState.note' }))]
+    const notes = [...row.later.map((note, i) => ({ note, source: 'later[' + i + '].thought', i })), ...closingNotes(row).map(note => ({ note, source: note.source }))]
     for (const { note, source, i } of byTime(notes, one => one.note)) {
       add(later, source, note.thought, note)
       for (const [j, word] of (note.feeling || []).entries()) add(later, 'later[' + i + '].feeling[' + j + ']', word, note)

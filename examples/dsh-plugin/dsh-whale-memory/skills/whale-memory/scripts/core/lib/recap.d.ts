@@ -18,7 +18,8 @@ export interface Recap {
   written: Array<RecapItem & { kind: string; feeling: string[]; refs: string[] }>
   revised: Array<RecapItem & { thought: string; feeling: string[]; at: string; laterDay: string }>
   feelingShifts: Array<RecapItem & { then: string[]; now: string[]; laterDay: string }>
-  settled: Array<RecapItem & { unfinished: string; choice: 'done' | 'shelved'; stateDay: string }>
+  /** laterNotes：后来写过的几句，连同结掉时的备注，不限这几天，没有就没有这一项 */
+  settled: Array<RecapItem & { unfinished: string; choice: 'done' | 'shelved'; stateDay: string; laterNotes?: string[] }>
   reopened: Array<RecapItem & { unfinished: string; choice: 'reopen'; stateDay: string }>
   /** 最新的五件 */
   /** laterNotes：这件事后来的想法，不限这几天，没有就没有这一项 */

@@ -367,6 +367,53 @@ test('结掉以后又补了想法的，照日子排；原来那几笔的编号�
   assert.deepEqual(evidenceOf(umbrella, '雨伞是什么颜色？').map(e => e.text), ['雨伞是绿色的'])
 })
 
+// 先放下时写了改期，过几天随手一句「好了」，或者什么都没写，就结掉了
+const MOVED = '老周住院了，改到三月'
+function twice(t, states) {
+  const made = vault(t, [])
+  fs.writeFileSync(path.join(made.dir, 'unfinished-events.jsonl'), states.map(([choice, day, note]) => JSON.stringify({ id: ID, at: '2026-03-' + day + 'T12:00:00+08:00', day: '2026-03-' + day, choice, note })).join('\n') + '\n')
+  return made
+}
+
+test('先放下时写过一句，结掉时只写「好了」、或者没写：前一句照样跟着，各是哪天的写清楚', async t => {
+  for (const last of ['好了', '']) {
+    const { data, dir } = twice(t, [['shelved', '04', MOVED], ['done', '05', last]])
+    const want = [['unfinishedState.earlier[0].note', MOVED, '2026-03-04'], ...(last ? [['unfinishedState.note', last, '2026-03-05']] : [])]
+    assert.deepEqual(layersOf(dir, 'later').map(f => [f.source, f.text, f.day]), want)
+    assert.deepEqual(evidenceOf(dir, '周六去看灯会').slice(1).map(e => [e.text, e.day]), want.map(([, text, day]) => [text, day]))
+    assert.match(look(dir, '灯会').text, /后来（2026-03-04 12:00(?: \+08:00)?）想的：老周住院了，改到三月/)
+    assert.match(look(dir, '住院').text, /说好周六去看灯会/)
+    const hint = '（后来想：' + [MOVED, last].filter(Boolean).join('；') + '）'
+    for (const block of [memory.renderBlock(memory.recall(dir, '')), waking.buildWakingBlock(data, 'private_1', { now: NOW })]) assert.ok(block.includes(PLAN + hint), block)
+    const [row] = exp.loadAll(dir), tail = (last ? '，写了一句「好了」' : '') + '；之前还写过「' + MOVED + '」（2026-03-04）'
+    assert.ok(exp.renderTwoPart(row).includes('放下过，后来想通了（2026-03-05）' + tail), exp.renderTwoPart(row))
+    assert.ok(book.renderBook(dir).includes('想通了（2026-03-05）' + tail), book.renderBook(dir))
+    for (const text of [exp.renderTwoPart(row, { lang: 'en' }), book.renderBook(dir, { lang: 'en' })]) assert.ok(text.includes('; written before that: "' + MOVED + '" (2026-03-04)'), text)
+    assert.deepEqual(row.unfinishedState.earlier, [{ at: '2026-03-04T12:00:00+08:00', day: '2026-03-04', choice: 'shelved', note: MOVED }])
+  }
+})
+
+test('又拾起来以前写的不带；那时候还没写的不带；前面没写过的，跟以前一个字不差', t => {
+  const again = twice(t, [['shelved', '02', MOVED], ['reopen', '03', '又想去了'], ['done', '05', '去过了']]).dir
+  assert.deepEqual(layersOf(again, 'later').map(f => f.text), ['去过了'])
+  const { dir } = twice(t, [['shelved', '04', MOVED], ['done', '06', '好了']])
+  assert.deepEqual(memoryLayers.readLayers(dir, { layer: 'later', asOf: '2026-03-05' })[0].fields.map(f => [f.source, f.text]), [['unfinishedState.note', MOVED]])
+  for (const states of [[['shelved', '04', ''], ['done', '05', '好了']], [['done', '05', '好了']]]) {
+    const made = twice(t, states).dir, [{ unfinishedState }] = exp.loadAll(made)
+    assert.deepEqual(Object.keys(unfinishedState), ['id', 'at', 'day', 'choice', 'note', 'history'])
+    assert.match(book.renderBook(made), /想通了（2026-03-05），写了一句「好了」\n/)
+  }
+})
+
+test('回顾：有了决定的那件，写过的那句「取消了」跟着说；没写过的不多一栏', t => {
+  const settled = (dir, lang) => { const rc = recap.recap(dir, { days: 3, now: new Date(2026, 2, 6, 9) }); return [rc.settled[0], recap.renderRecap(rc, { lang })] }
+  const [item, text] = settled(twice(t, [['shelved', '04', MOVED], ['done', '05', '取消了']]).dir)
+  assert.deepEqual(item.laterNotes, [MOVED, '取消了'])
+  assert.ok(text.includes('「' + OPEN + '」想通了（2026-03-05，' + ID + '）（2026-03-04 写的）（后来想：' + MOVED + '；取消了）'), text)
+  assert.match(settled(twice(t, [['done', '05', '取消了']]).dir, 'en')[1], /figured out \(2026-03-05, exp_later_a1\).*\(thought later: 取消了\)/)
+  assert.equal('laterNotes' in settled(twice(t, [['done', '05', '']]).dir)[0], false)
+})
+
 test('点细节：结掉时写过一句的，原话里的值不再当成定论', t => {
   const ask = dir => core.recallDetail(dir, '雨伞是什么颜色？')
   const umbrella = { text: '雨伞是蓝色的', unfinished: '去店里取雨伞' }
@@ -389,12 +436,15 @@ test('自动递的，来消息那一路也带结掉时那句；递的就是那�
     return Response.json({ choices: [{ message: { content }, logprobs: { content: [{ logprob: 0 }] } }] })
   }
   const { dir } = closed(t, { notes: ['再等等'] })
-  for (const [text, needle, source] of [['小林灯会', '说好周六去看灯会', 'then.text'], ['后来怎么想', CLOSED, 'unfinishedState.note']]) {
+  const earlier = twice(t, [['shelved', '04', MOVED], ['done', '05', CLOSED]]).dir
+  for (const [dir0, text, needle, source] of [[dir, '小林灯会', '说好周六去看灯会', 'then.text'], [dir, '后来怎么想', CLOSED, 'unfinishedState.note'],
+    [earlier, '小林灯会', '说好周六去看灯会', 'then.text'], [earlier, '后来怎么想', CLOSED, 'unfinishedState.note'], [earlier, '住院', MOVED, 'unfinishedState.earlier[0].note']]) {
     target = needle
-    const ask = activeMemory.createActiveMemory(dir, { chatKey: 'private_1', allows: () => true, port: 1, now: () => NOW.getTime(),
+    const ask = activeMemory.createActiveMemory(dir0, { chatKey: 'private_1', allows: () => true, port: 1, now: () => NOW.getTime(),
       embed: async texts => texts.map(x => x === text || x.includes(needle) ? [1, 0] : [0, 1]) })
     const got = await ask({ turn: 1, trigger: 'message', text })
     assert.equal(got.source, source)
-    assert.equal(got.block.split(CLOSED).length, 2, got.block)
+    if (needle !== MOVED) assert.equal(got.block.split(CLOSED).length, 2, got.block)
+    if (dir0 === earlier && needle !== CLOSED) assert.ok(got.block.includes(MOVED) && got.block.includes(CLOSED), got.block)
   }
 })

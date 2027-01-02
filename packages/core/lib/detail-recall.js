@@ -5,7 +5,7 @@ import { queryTerms, matchedTerms } from './query-match.js'
 import { beforeImaginedLabel } from './event-evidence.js'
 import { withConsistentRead } from './consistent-read.js'
 import { byTime, localDay, timeOf } from './as-of.js'
-import { closingNote, laterWithClosing, saidByThem } from './stored-lines.js'
+import { closingNotes, laterWithClosing, saidByThem } from './stored-lines.js'
 import { refsUpdatedOf } from './refs-updated.js'
 import { happenedOn } from './with-person.js'
 
@@ -142,7 +142,7 @@ function candidate(row, topic, attribute, terms, clues) {
   if (field === 'then.quote' && row.then.quote.source) evidence[0].source = row.then.quote.source
   // 最近一笔可能只写了感受，前一笔「取消了」不能因此不附。结掉时写的那句另附：随手一句「好了」，不能挤掉前一笔「改到周日」
   const latest = row.later.findLast(note => typeof note?.thought === 'string' && note.thought.trim())
-  for (const note of byTime([latest, ...closingNote(row)].filter(Boolean))) {
+  for (const note of byTime([latest, ...closingNotes(row)].filter(Boolean))) {
     const thought = beforeImaginedLabel(note.thought)
     if (!thought.trim() || (field === 'later.thought' && at === note.at && text === thought)) continue
     evidence.push({ field: 'later.thought', at: note.at, ...on(note.at), ...excerpt(thought, topic) })

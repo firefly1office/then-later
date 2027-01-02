@@ -7,6 +7,11 @@ import { afterwards, basisHint, joinLines, laterHint, pointTo, quoteHint, saidBy
 import { refsUpdatedOf } from './refs-updated.js'
 import { happenedOn } from './with-person.js'
 
+// 后来写过的几句，连同结掉时的备注：早先就写过「取消了」的，得跟着那件事一起递
+const laterNotes = (row) => {
+  const later = afterwards(row).map((l) => l.thought)
+  return later.length ? { laterNotes: later } : {}
+}
 const snippet = (s, n = 40) => { const c = [...String(s || '')]; return c.length > n ? c.slice(0, n).join('') + '…' : c.join('') }
 
 // days：往回看几天（1–366）；asOf：以那一刻为"今天"往回看（只看那时的她）
@@ -42,14 +47,13 @@ export function recap(dir, { days = 7, asOf = null, now = new Date() } = {}) {
     if (!st || !within(st.at)) continue
     const item = { ...head(r), unfinished: r.then.unfinished, choice: st.choice, stateDay: st.day }
     if (st.choice === 'reopen') reopened.push(item)
-    else settled.push(item)
+    else settled.push({ ...item, ...laterNotes(r) })
   }
   const open = rows.filter((r) => r.then.unfinished && !(r.unfinishedState && (r.unfinishedState.choice === 'done' || r.unfinishedState.choice === 'shelved')))
-  // 没弄完的不管多早都列，后来的想法只列这几天的。早先就写过「取消了」的，得跟着它一起递
+  // 没弄完的不管多早都列，后来的想法只列这几天的
   const stillOpen = open.slice(-5).map((r) => {
-    const later = afterwards(r).map((l) => l.thought)
     const updated = refsUpdatedOf(r)
-    return { ...head(r), unfinished: r.then.unfinished, ...(later.length ? { laterNotes: later } : {}), ...(updated.length ? { refsUpdated: updated } : {}) }
+    return { ...head(r), unfinished: r.then.unfinished, ...laterNotes(r), ...(updated.length ? { refsUpdated: updated } : {}) }
   })
   const more = open.length - stillOpen.length
 
@@ -102,7 +106,7 @@ export function renderRecap(rc, { lang = 'zh' } = {}) {
   }
   if (rc.settled.length) {
     lines.push(L.settled)
-    for (const x of rc.settled) lines.push('- ' + L.state(x.unfinished, x.choice === 'done' ? L.done : L.shelved, x.stateDay, x.id) + writtenOn(x.day, lang))
+    for (const x of rc.settled) lines.push('- ' + L.state(x.unfinished, x.choice === 'done' ? L.done : L.shelved, x.stateDay, x.id) + writtenOn(x.day, lang) + laterHint(x.laterNotes, lang))
   }
   if (rc.reopened.length) {
     lines.push(L.reopened)

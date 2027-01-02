@@ -114,7 +114,7 @@ test('②-2.1 公开 decide / link 与业务 noop 不吐旧行、旧 id、旧 at
   const dir = NEW(t)
   assert.deepEqual(unfinished.decide(dir, { id: 'exp_a', choice: 'reopen' }), { ok: true, noop: true, choice: 'reopen' })
   const u1 = unfinished.decide(dir, { id: 'exp_a', choice: 'done', note: '第一次' })
-  const u2 = unfinished.decide(dir, { id: 'exp_a', choice: 'done', note: '第二次' })
+  const u2 = unfinished.decide(dir, { id: 'exp_a', choice: 'done', note: '第一次' })
   assert.deepEqual(u2, { ok: true, noop: true, choice: 'done' })
   assert.ok(u1.id && u1.at)
   assert.equal(u1.note, '第一次')

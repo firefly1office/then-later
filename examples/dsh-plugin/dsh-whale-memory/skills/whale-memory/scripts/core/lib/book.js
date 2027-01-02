@@ -6,7 +6,7 @@ import { wantsFullView } from './visibility.js'
 import { withConsistentRead } from './consistent-read.js'
 import * as chapterEvents from './chapter-events.js'
 import { parseAsOf, dayOf, localDay } from './as-of.js'
-import { joinLines, oneLine, pointTo, saidByThem, splitLines, theirWords, toldOn } from './stored-lines.js'
+import { joinLines, oneLine, pointTo, saidByThem, splitLines, theirWords, toldOn, writtenBefore } from './stored-lines.js'
 import { happenedOn } from './with-person.js'
 
 const laterDay = (l) => l.day || localDay(l.at)
@@ -83,7 +83,7 @@ function entry(r, L, lang) {
   if (updated.length || through.length) out.push(L.updated + [...updated.map((p) => L.updatedRef(ptr(p), p.laterSince)), ...through].join(L.sep), '')
   const st = r.unfinishedState
   if (st && t.unfinished) {
-    out.push(L.state(t.unfinished, L.choice[st.choice] || st.choice, st.day, String(st.note || '').trim()), '')
+    out.push(L.state(t.unfinished, L.choice[st.choice] || st.choice, st.day, String(st.note || '').trim()) + writtenBefore(st, L === TEXT.en ? 'en' : 'zh'), '')
   }
   if (Array.isArray(r.links) && r.links.length) out.push(L.links + r.links.map((l) => l.sealed ? ptr(l) : ptr(l) + (l.reason ? L.reason(l.reason) : '')).join(L.sep), '')
   if (r.sealed) out.push(L.sealed(r.sealed), '')

@@ -38,7 +38,7 @@ import { fileVersion } from './file-version.js'
 import { assertSealStorage } from './seal-storage.js'
 
 import { memoryVersions, versionsCompatible, memoryChanged, withConsistentRead, withConsistentReadAsync, assertVersionsUnchanged, internals as consistentInternals } from './consistent-read.js'
-import { laterWithClosing, joinLines, pointTo, saidByThem, theirWords, toldOn } from './stored-lines.js'
+import { laterWithClosing, joinLines, pointTo, saidByThem, theirWords, toldOn, writtenBefore } from './stored-lines.js'
 import { notesSince, sourceGraph, updatedThrough } from './refs-updated.js'
 import { besides, happenedAt, happenedOn, newestFirst, ownNotes, peopleIn, withPeople } from './with-person.js'
 
@@ -495,9 +495,8 @@ function mergeRow(r, side) {
   }
   let state = null
   if (representative) {
-    const events = side.unfinishedMap.get(r.id) || []
-    const lastEvent = events[events.length - 1]
-    if (lastEvent) state = { id: identity.cur, at: lastEvent.at, day: lastEvent.day, choice: lastEvent.choice, note: lastEvent.note || '', history: events.map((event) => event.choice) }
+    const latest = unfinishedEvents.internals.stateOf(side.unfinishedMap.get(r.id) || [])
+    if (latest) state = { id: identity.cur, ...latest }
   }
   if (state && next.then && next.then.unfinished) next.unfinishedState = state
   const sealed = sealedOf(r, side)
@@ -839,7 +838,7 @@ function indexCrossRef(index, side) {
   for (const e of index.entries) {
     if (side.representatives ? !side.representatives.has(e) : e.dup) continue
     let notes = null
-    const notesOf = () => (notes ??= laterWithClosing({ later: laterNotes(e.later, e.id, true, side), unfinishedState: e.unfinished ? side.unfinishedMap.get(e.id)?.at(-1) : null }))
+    const notesOf = () => (notes ??= laterWithClosing({ later: laterNotes(e.later, e.id, true, side), unfinishedState: e.unfinished ? unfinishedEvents.internals.stateOf(side.unfinishedMap.get(e.id) || []) : null }))
     for (const key of e.identity ? e.identity.S : [e.id, e.formerId].filter(Boolean)) putPointer(pointers, key, e.seq, pointer(e, key), notesOf, e.refs)
   }
   const cited = new Map()
@@ -1849,7 +1848,7 @@ const TEXT = {
     done: (prev) => (prev === 'shelved' ? '放下过，后来想通了' : '后来想通了'),
     shelved: (prev) => (prev === 'done' ? '想通过一次，后来又决定先放下' : '先放下了，还没想通'),
     reopen: (prev) => (prev === 'done' ? '想通过一次，后来又决定接着想' : '放下过，后来又决定接着想'),
-    unfinishedState: (u, p, d, note) => '- 当时没弄完的「' + u + '」：' + p + '（' + d + '）' + (note ? '，写了一句「' + note + '」' : ''),
+    unfinishedState: (u, p, d, note, before) => '- 当时没弄完的「' + u + '」：' + p + '（' + d + '）' + (note ? '，写了一句「' + note + '」' : '') + before,
     end: '以上是这条写下的全部；没写下的，这里没有。', endMore: '没列出的那几次还留着；没写下的，这里没有。'
   },
   en: {
@@ -1872,7 +1871,7 @@ const TEXT = {
     done: (prev) => (prev === 'shelved' ? 'set aside once, then resolved' : 'resolved later'),
     shelved: (prev) => (prev === 'done' ? 'resolved once, then set aside again' : 'set aside, not resolved yet'),
     reopen: (prev) => (prev === 'done' ? 'resolved once, then picked up again' : 'set aside once, then picked up again'),
-    unfinishedState: (u, p, d, note) => '- The unfinished "' + u + '": ' + p + ' (' + d + ')' + (note ? ', with a note: "' + note + '"' : ''),
+    unfinishedState: (u, p, d, note, before) => '- The unfinished "' + u + '": ' + p + ' (' + d + ')' + (note ? ', with a note: "' + note + '"' : '') + before,
     end: 'That is everything in this entry; what was not written down is not here.', endMore: 'The ones not listed are still kept; what was not written down is not here.'
   }
 }
@@ -1988,7 +1987,7 @@ export function renderTwoPart(entry, { now = new Date(), lang = 'zh', excerpt, i
     // 只看最近一次决定之前的那一次，不用 includes 猜
     const prev = history.length >= 2 ? history[history.length - 2] : ''
     const phrase = L[st.choice] ? L[st.choice](prev) : ''
-    if (phrase) lines.push(L.unfinishedState(t.unfinished, phrase, when2, String(st.note || '').trim()))
+    if (phrase) lines.push(L.unfinishedState(t.unfinished, phrase, when2, String(st.note || '').trim(), writtenBefore(st, lang)))
   }
   const end = lang === 'en' ? 'This is an excerpt. Read the full text by id for the rest.' : '这是节选；没列出的部分可以按 id 翻全文。'
   // 上面刚说还有几次没列出，末句就别再说「全部」

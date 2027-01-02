@@ -129,7 +129,7 @@ test('相近同分且时间倒序时返回时间更新的一条', t => {
   })
 })
 
-test('未完事项的 noop 不替换备注，重开后保留上次决定和完整历史', t => {
+test('未完事项：选择和备注都没变的是 noop，不冲掉原来那句；重开后保留上次决定和完整历史', t => {
   const id = 'oar'
   const original = row(id, '夜渡', undefined, { unfinished: '补船桨' })
   const dir = memory(t, [original])
@@ -139,7 +139,7 @@ test('未完事项的 noop 不替换备注，重开后保留上次决定和完�
   for (const choice of ['done', 'shelved', 'reopen']) {
     const result = decide(choice, '云杉')
     assert.deepEqual(result, { ok: true, id, choice, noop: false, at: result.at })
-    assert.deepEqual(decide(choice, '松木'), { ok: true, noop: true, choice })
+    for (const note of ['云杉', '', undefined]) assert.deepEqual(decide(choice, note), { ok: true, noop: true, choice })
     assert.equal(exp.currentView(dir, id).unfinishedState.note, '云杉')
   }
   const view = exp.currentView(dir, id)

@@ -4,6 +4,7 @@ export const CHOICES: Set<UnfinishedChoice>
 export const internals: {
   FILE: string
   decide(dir: string, input: Parameters<typeof decide>[1] & { keys?: Iterable<string> }, opts?: Record<string, unknown>): { row: UnfinishedEvent | null; noop: boolean }
+  stateOf(events: ReadUnfinishedEvent[]): Omit<ReadUnfinishedLatest, 'id'> | null
 }
 
 export interface UnfinishedEvent {
@@ -20,12 +21,15 @@ export interface UnfinishedLatest {
   day: string
   choice: UnfinishedChoice | ''
   note: string
+  /** 选过哪些，按先后。选择没变、只补了一句备注的不另算 */
   history: UnfinishedChoice[]
+  /** 最近一次又拾起来以后、最后一笔以前，写过备注的几笔。没有就没有这一项 */
+  earlier?: Array<{ at: string; day: string; choice: UnfinishedChoice; note: string }>
 }
 
 export function eventsFile(memDir: string): string
 export function append(memDir: string, opts: { id: string; choice: UnfinishedChoice; note?: string }, lockOpts?: Record<string, unknown>): UnfinishedEvent
-/** 记一次选择（重复同一个选择是 noop；没关过的事 reopen 也是 noop） */
+/** 记一次选择。同一个选择再记一次，备注没写或者没变的是 noop，写了新的照常追加；没关过的事 reopen 也是 noop */
 export function decide(memDir: string, opts: { id: string; choice: UnfinishedChoice; note?: string }, lockOpts?: Record<string, unknown>):
   | { ok: true; noop: false; id: string; at: string; choice: UnfinishedChoice; note: string }
   | { ok: true; noop: true; choice: UnfinishedChoice }

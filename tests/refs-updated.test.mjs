@@ -512,6 +512,15 @@ test('光选了想通、放下没写话的，又拾起来的，写打算以前�
   }
 })
 
+test('先放下时写了「改到三月」、结掉时没写话的，也算后来有更新；三条读路径一样', async (t) => {
+  const dir = dates(t, [settled(at(3), 'shelved', '改到三月'), settled(at(4), 'done', '')])
+  assert.deepEqual(sinceIn(dir), { count: 1, at: at(3), day: '2026-11-03' })
+  const all = exp.loadAll(dir)
+  assert.deepEqual(await collect(exp.iterate(dir)), all)
+  assert.deepEqual((await exp.page(dir, { limit: 9 })).rows, all)
+  assert.deepEqual(recordOf(searchMemory(dir, '展览 票', { allows: () => true }), 'exp_buy').refsUpdated, [{ id: 'exp_date', count: 1, latest: at(3) }])
+})
+
 test('结掉时那句跟后记一起数，最近的是哪句按时间看；翻回那天不算后来的；封存了的不露', (t) => {
   const dir = dates(t, [settled(at(4), 'done', '取消了')], [note('exp_date', at(3), '可能要改天'), note('exp_date', at(5), '下回再约')])
   assert.deepEqual(sinceIn(dir), { count: 3, at: at(5), day: '2026-11-05' })

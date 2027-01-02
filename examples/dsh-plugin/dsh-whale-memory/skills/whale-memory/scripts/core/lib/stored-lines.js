@@ -75,14 +75,19 @@ export function laterHint(thoughts, lang, maxChars = 120, lastOnly = false) {
   return (whole ? '（后来想：' : '（后来想过 ' + all.length + ' 次，最近' + (shown > 1 ? ' ' + shown + ' 次' : '一次') + '：') + text + '）'
 }
 
-// 想通、先放下时顺手写的那句备注，当成一笔后来的话交出去。没写、或者又拾起来了，就是空的。
-// 「取消了」常写在这儿：只看 later 的地方会只剩约好那半句
-export function closingNote(row) {
-  const { choice, at, day, note } = row?.unfinishedState || {}
-  return ['done', 'shelved'].includes(choice) && typeof note === 'string' && note.trim() ? [{ at, day, thought: note }] : []
+// 想通、先放下时顺手写的备注，一笔一笔当成后来的话交出去，source 是它在 unfinishedState 里的位置。没写、或者又拾起来了，就是空的。
+// 「取消了」「改到三月」常写在这儿：只看 later 的地方会只剩约好那半句
+export function closingNotes(row) {
+  const { choice, at, day, note, earlier } = row?.unfinishedState || {}
+  if (!['done', 'shelved'].includes(choice)) return []
+  return [...(Array.isArray(earlier) ? earlier : []).map((one, i) => ({ ...one, source: 'unfinishedState.earlier[' + i + '].note' })), { at, day, note, source: 'unfinishedState.note' }]
+    .filter((one) => typeof one.note === 'string' && one.note.trim()).map(({ at, day, note, source }) => ({ at, day, thought: note, source }))
 }
-// 一条经历后来添的几笔，连同那句备注，按先后
-export const laterWithClosing = (row) => byTime([...(Array.isArray(row?.later) ? row.later : []), ...closingNote(row)])
+// 卡片和书里，跟在「写了一句」后面：前几笔写过的
+export const writtenBefore = (state, lang) => !state.earlier?.length ? '' : (lang === 'en' ? '; written before that: ' : '；之前还写过') +
+  state.earlier.map(({ note, day }) => lang === 'en' ? '"' + note + '"' + (day ? ' (' + day + ')' : '') : '「' + note + '」' + (day ? '（' + day + '）' : '')).join(lang === 'en' ? ', ' : '、')
+// 一条经历后来添的几笔，连同那几句备注，按先后
+export const laterWithClosing = (row) => byTime([...(Array.isArray(row?.later) ? row.later : []), ...closingNotes(row).map(({ source, ...note }) => note)])
 // 其中写了字的
 export const afterwards = (row) => laterWithClosing(row).filter((l) => typeof l?.thought === 'string' && l.thought.trim())
 

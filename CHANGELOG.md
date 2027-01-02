@@ -27,10 +27,12 @@
 
 ### Fixed — 约好的事，结掉时写了一句「取消了」，有几处还只说约好
 
-- 想通、先放下时写的那句备注，`memory_detail`、`memory_search`、`memory-layers` 和来消息时自动递的那一路（`memory_attention`）也带上了，写着是哪天的。又拾起来的不带。只在这句里写过的词，`memory_search` 也找得到。
-- `memory_detail` 除了最近一笔想法，另附这一句：随手写的「好了」不会挤掉前一笔「改到周日」。
+- 想通、先放下时写的那句备注，`memory_detail`、`memory_search`、`memory-layers` 也带上了，写着是哪天的；来消息时自动递的那一路（`memory_attention`）和回顾里「有了决定的」也跟着说。又拾起来的不带。只在这句里写过的词，`memory_search` 也找得到。
+- 先放下时写了「改到三月」、后来结掉时随手写「好了」或者没写的，前一句以前从各处消失，现在一起给。`memory_detail` 除了这几句，还附最近一笔想法，谁也不挤掉谁。
+- 同一个选择再记一次、带了新备注的，以前当成重复：回执说写好了，那句没存。现在照常存下，先结了案、过后再补一句「取消了」也行。备注没写、没变的照旧不写第二条。
+- 结掉时写过一句的，`memory_detail` 不再给直接的值（`supported`），只给原文，跟后来又添了想法的一样。
 - 接了算向量的服务，这句也会发给它；升级后会补算一次。
-- 直接调库的：`memoryLayers.visibleEvents` 里办完、搁置的多一栏 `unfinishedState`，`readLayers` 里这句的出处写 `unfinishedState.note`，`searchMemory` 里按一条后记给。
+- 直接调库的：`memoryLayers.visibleEvents` 里办完、搁置的多一栏 `unfinishedState`，`readLayers` 里这句的出处写 `unfinishedState.note`，`searchMemory` 里按一条后记给。前几笔写过的在 `unfinishedState.earlier`，出处写 `unfinishedState.earlier[0].note`；`recap().settled` 的条目多一栏 `laterNotes`；没写过就没有这两个键。
 
 ### Fixed — 打算的依据后来改过了，自己递出来的几处不说
 

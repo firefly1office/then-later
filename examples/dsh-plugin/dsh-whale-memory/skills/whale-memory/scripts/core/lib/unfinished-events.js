@@ -44,7 +44,8 @@ export function append(memDir, { id, choice, note = '' } = {}, opts = {}) {
 }
 
 // 在同一个锁里「重读最近状态 → 判断 → 追加」：
-// 两个进程同时提交同一选择，第二个会看到第一个的结果并返回 noop，不会写出第二条
+// 两个进程同时提交同一选择，第二个会看到第一个的结果并返回 noop，不会写出第二条。
+// 选择没变、备注是新的，照常追加：先结了案、过后才补一句「取消了」，回执说写好了就得真写下
 function decideWithKeys(memDir, { id, keys = [id], choice, note = '' } = {}, opts = {}) {
   if (!isExperienceKey(id)) throw Object.assign(new Error('id must be a valid experience key'), { code: 'INVALID_EXPERIENCE_KEY' })
   if (!CHOICES.has(choice)) throw inputError('choice must be done / shelved / reopen（choice 只能是 done / shelved / reopen）')
@@ -53,12 +54,13 @@ function decideWithKeys(memDir, { id, keys = [id], choice, note = '' } = {}, opt
   return withWriteLock(memDir, () => withFileLock(eventsFile(memDir) + '.lock', () => {
     const rows = readRaw(memDir).rows.filter((r) => own.has(r.id))
     const last = rows[rows.length - 1] || null
-    if (last && last.choice === choice) {
+    const row = makeRow({ id, choice, note })
+    if (last && last.choice === choice && (!row.note.trim() || row.note === last.note)) {
       syncLog(eventsFile(memDir))
       return { row: last, noop: true }
     }
     if (choice === 'reopen' && !last) return { row: null, noop: true }
-    return { row: appendUnlocked(memDir, makeRow({ id, choice, note })), noop: false }
+    return { row: appendUnlocked(memDir, row), noop: false }
   }, opts), { ...opts, create: true })
 }
 
@@ -104,6 +106,17 @@ export function isValid(r) {
   return Boolean(r && isExperienceKey(r.id) && CHOICES.has(r.choice))
 }
 
+// 一件事的几笔选择（按先后）合成它现在的样子。选择没变、只补了一句备注的，history 里不另算一次。
+// earlier：最近一次又拾起来以后、最后一笔以前，写过备注的几笔。随手一句「好了」，不能让前一笔「改到三月」不见；没有就没有这一栏
+function stateOf(events) {
+  const last = events.at(-1)
+  if (!last) return null
+  const earlier = events.slice(events.findLastIndex((e) => e.choice === 'reopen') + 1, -1)
+    .filter((e) => typeof e.note === 'string' && e.note.trim()).map(({ at, day, choice, note }) => ({ at, day, choice, note }))
+  const history = events.map((e) => e.choice).filter((choice, i, all) => choice !== all[i - 1])
+  return { at: last.at, day: last.day, choice: last.choice, note: last.note || '', history, ...(earlier.length ? { earlier } : {}) }
+}
+
 // 每个经历 id 的最新状态，附带完整的选择历史（渲染"中间放下过"要用）
 // until：按这一刻之前（含）的选择重放，「翻回那天的自己」用
 // 默认视图同 readAll：封存着的经历不在表里
@@ -118,15 +131,11 @@ export function latestRows(rows, { until = null, includeSealed } = {}) {
   const map = new Map()
   for (const r of (keepSealed ? rows : dropMarked(rows))) {
     if (!before(r, until)) continue
-    const cur = map.get(r.id) || { id: r.id, at: '', day: '', choice: '', note: '', history: [] }
-    cur.at = r.at
-    cur.day = r.day
-    cur.choice = r.choice
-    cur.note = r.note || ''
-    cur.history.push(r.choice)
-    map.set(r.id, cur)
+    const events = map.get(r.id)
+    if (events) events.push(r)
+    else map.set(r.id, [r])
   }
-  return map
+  return new Map([...map].map(([id, events]) => [id, { id, ...stateOf(events) }]))
 }
 
 export function countByExp(memDir, opts = {}) {
@@ -135,4 +144,4 @@ export function countByExp(memDir, opts = {}) {
   for (const r of rows) map.set(r.id, (map.get(r.id) || 0) + 1)
   return map
 }
-export const internals = { FILE, decide: decideWithKeys }
+export const internals = { FILE, decide: decideWithKeys, stateOf }

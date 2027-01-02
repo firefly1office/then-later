@@ -97,8 +97,10 @@ export interface Experience {
     day: string
     choice: 'done' | 'shelved' | 'reopen'
     note: string
-    /** 完整的选择历史，按追加顺序 */
+    /** 选过哪些，按追加顺序。选择没变、只补了一句备注的不另算 */
     history: Array<'done' | 'shelved' | 'reopen'>
+    /** 最近一次又拾起来以后、最后一笔以前，写过备注的几笔。没有就没有这一项 */
+    earlier?: Array<{ at: string; day: string; choice: 'done' | 'shelved' | 'reopen'; note: string }>
   }
   /** recall 返回：是哪几条后记让这条被想起 */
   matchedLater?: LaterEntry[]

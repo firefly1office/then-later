@@ -47,7 +47,7 @@ claude mcp add then-later -- npx -y then-later-mcp
 | `memory_waking` | 读* | 今天第一次醒来时看的那一段。写了 `remindOn` 的到期事项排在前头，最多列 3 件。每天只出一次，`peek` 只看不占用 |
 | `memory_write` | 写 | 用 `text` 记下一段经历，最多 2000 字。写下后原文永远不改。`recallCues` 可留 3–5 句将来可能听见的话，只用于找这条，不会显示成事实；`memory_search` 和 `memory_recall` 的 `ranker: "related"` 会看。`who` 写跟谁：一列名字，同一个人每次写成一样的，几个人都在场就都写上，每个最多 100 字。留着没弄完的事（`unfinished`）时，可以写 `remindOn`（哪天想起，YYYY-MM-DD，不能是过去的日子）和 `remindWhen`（碰到哪几个词想起，最多 3 个）。默认查最近几条，有相近的先不写，请它确认（`confirm`） |
 | `memory_revise` | 写 | 改主意了：传 `id`、`thought` 追加今天的想法和现在的感觉 |
-| `memory_unfinished` | 写 | 传 `id`、`state` 更新没弄完的事：`done` 想通 / `shelved` 先放下 / `reopen` 再接着想 |
+| `memory_unfinished` | 写 | 传 `id`、`state` 更新没弄完的事：`done` 想通 / `shelved` 先放下 / `reopen` 再接着想。`note` 可以写一句怎么定的，比如「取消了」「改到周日」，以后想起这件事会跟着给；漏了可以再记一次补上 |
 | `memory_seal` | 写 | 传 `id`、`sealed` 封存 / 解封。不删除，只是不再被主动提起 |
 | `memory_link` | 写 | 两段经历有关，亲手连起来（必填 `from`、`to`、`reason`） |
 | `memory_chapter` | 写 | 传 `action` 管理章节。`open` 要 `name`，`rename` 要 `id` 和 `name`，`close` 要 `id` |

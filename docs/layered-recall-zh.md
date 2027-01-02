@@ -20,7 +20,7 @@
 | 经历 `episodic` | 当时写的经过、场景、引文和出处 | 按经历的时间和权限读取 |
 | 反思 `reflective` | 当时的想法和感受，以及后来追加的想法和感受 | 每个字段保留自己的来源路径和记录时间 |
 | 当时的想法和感受 `then` | 写下经历时的 `then.thought` 与 `then.feeling[i]` | 同该经历的时间、权限和封存状态 |
-| 后来的想法和感受 `later` | 后记中的 `later[i].thought` 与 `later[i].feeling[j]`，还有办完、搁置时写的那句备注 `unfinishedState.note` | 后记已经写下且整条来源链可见；又拾起来的，那句备注不再给 |
+| 后来的想法和感受 `later` | 后记中的 `later[i].thought` 与 `later[i].feeling[j]`，还有办完、搁置时写的备注 `unfinishedState.note`，前几笔写过的在 `unfinishedState.earlier[i].note` | 后记已经写下且整条来源链可见；又拾起来的，以前的备注不再给 |
 
 例如，阿秋一月写下「当时喜欢灰色」，次月又写「现在喜欢靛蓝」。检索结果可以分别指向 `then.thought` 与 `later[0].thought`。按一月的时间切片查询，只能看见当时已经写下的部分。
 

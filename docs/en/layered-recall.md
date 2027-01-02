@@ -20,7 +20,7 @@ Use these features when you need them.
 | Episodic memory (`episodic`) | The original account, scene, quotation and its source | Subject to the experience's time and read permissions |
 | Reflections (`reflective`) | Thoughts and feelings recorded at the time and added later | Each field keeps its own source path and timestamp |
 | At the time (`then`) | `then.thought` and `then.feeling[i]` | Follows the experience's time, permissions and seal |
-| Later (`later`) | `later[i].thought` and `later[i].feeling[j]`, plus the note written when an unfinished item was closed or set aside, `unfinishedState.note` | The later note must already exist and its entire chain of sources must be visible. Once an item is reopened, its closing note is no longer returned |
+| Later (`later`) | `later[i].thought` and `later[i].feeling[j]`, plus the notes written when an unfinished item was closed or set aside: the latest is `unfinishedState.note`, earlier ones are `unfinishedState.earlier[i].note` | The later note must already exist and its entire chain of sources must be visible. Once an item is reopened, its earlier closing notes are no longer returned |
 
 In a January entry, June writes "I liked gray at the time." In February, she adds "Now I like indigo." The two passages can be found at `then.thought` and `later[0].thought`. Looking back as of January shows only what she had written by then.
 

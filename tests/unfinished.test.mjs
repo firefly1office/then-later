@@ -192,6 +192,21 @@ test('两个进程同时提交同一选择，只记一次', async (t) => {
   assert.deepEqual(view.unfinishedState.history, ['done'])
   assert.equal(unfinishedEvents.readAll(mem).rows.length, 1)
 })
+test('同一个选择再记一次：补了一句新的，写得下；没写、写的跟上回一样，照旧不写第二条', (t) => {
+  const mem = memOf(tmp(t)), { id } = exp.addExperience(mem, { text: '约好周日跟老周去看灯塔', unfinished: '看灯塔' })
+  const set = (choice, note) => exp.setUnfinishedState(mem, { id, choice, note })
+  assert.equal(set('shelved', '等他回话').noop, false)
+  assert.equal(set('shelved', '他说改到三月').noop, false)
+  assert.equal(set('done').noop, false)
+  assert.equal(set('done', '取消了，诊所关门').noop, false)
+  for (const note of ['取消了，诊所关门', '', undefined, ' \n']) assert.deepEqual(set('done', note), { ok: true, choice: 'done', noop: true })
+  assert.equal(unfinishedEvents.readAll(mem).rows.length, 4)
+  const view = exp.currentView(mem, id)
+  assert.deepEqual([view.unfinishedState.note, view.unfinishedState.history], ['取消了，诊所关门', ['shelved', 'done']], '补一句不算又选了一次')
+  assert.match(exp.renderTwoPart(view), /：放下过，后来想通了（\d{4}-\d\d-\d\d），写了一句「取消了，诊所关门」/)
+  assert.deepEqual(unfinishedEvents.latestByExp(mem).get(id), view.unfinishedState)
+})
+
 test('CLI：unfinished 命令落盘，read 能读回状态', (t) => {
   const dataDir = tmp(t)
   const cli = path.join(root, 'adapters/cli/memory-cli.mjs')
