@@ -75,12 +75,16 @@ export function laterHint(thoughts, lang, maxChars = 120, lastOnly = false) {
   return (whole ? '（后来想：' : '（后来想过 ' + all.length + ' 次，最近' + (shown > 1 ? ' ' + shown + ' 次' : '一次') + '：') + text + '）'
 }
 
-// 一条经历后来的话：后来的想法，加上想通、先放下时顺手写的那句备注，按先后
-export function afterwards(row) {
-  const st = row?.unfinishedState
-  const note = st && ['done', 'shelved'].includes(st.choice) && row.then?.unfinished ? [{ at: st.at, thought: st.note }] : []
-  return byTime([...(Array.isArray(row?.later) ? row.later : []), ...note].filter((l) => typeof l?.thought === 'string' && l.thought.trim()))
+// 想通、先放下时顺手写的那句备注，当成一笔后来的话交出去。没写、或者又拾起来了，就是空的。
+// 「取消了」常写在这儿：只看 later 的地方会只剩约好那半句
+export function closingNote(row) {
+  const { choice, at, day, note } = row?.unfinishedState || {}
+  return ['done', 'shelved'].includes(choice) && typeof note === 'string' && note.trim() ? [{ at, day, thought: note }] : []
 }
+// 一条经历后来添的几笔，连同那句备注，按先后
+export const laterWithClosing = (row) => byTime([...(Array.isArray(row?.later) ? row.later : []), ...closingNote(row)])
+// 其中写了字的
+export const afterwards = (row) => laterWithClosing(row).filter((l) => typeof l?.thought === 'string' && l.thought.trim())
 
 // 正文写着「他说了下面这句」，原话在 quote 里：摘要里提一声，按 id 另读
 export const quoteHint = (hasQuote, lang) => !hasQuote ? '' : lang === 'en' ? ' [has a quote]' : '（另有引文）'

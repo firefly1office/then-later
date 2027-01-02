@@ -15,6 +15,7 @@ import { BASIS_LIMITS, directBasis } from './direct-basis.js'
 import { currentEvidence, currentProblem } from './current-evidence.js'
 import { parseTime } from './instant.js'
 import { allNamed, besides, withPeople } from './with-person.js'
+import { laterWithClosing } from './stored-lines.js'
 
 // 报错只用这几种。message 固定：不带路径、条数、原文，也不带 cause 和宿主的错误原文
 export const SEARCH_ERROR_MESSAGES = Object.freeze({
@@ -162,7 +163,7 @@ function refsUpdated(row, byId) {
 }
 
 // 白名单投影：别的经历的字段（反向引用、联想、章节、摘要）、refs、unfinished 一律不交进去。
-// 后记先筛再交：没有可交付字段的整条去掉，laterIndex 只数留下来的后记。
+// 后记先筛再交：没有可交付字段的整条去掉，laterIndex 只数留下来的后记。想通、先放下时写的那句备注也算一条后记。
 function projectRow(row, lang, byId, withRefs = false) {
   const updated = refsUpdated(row, byId)
   const then = row.then || {}
@@ -175,7 +176,7 @@ function projectRow(row, lang, byId, withRefs = false) {
       quote: quote && { text: quote.text, source: quote.source }, state: then.state,
       ...(refs.length ? { refs } : {}) },
     ...(updated.length ? { refsUpdated: updated } : {}),
-    later: (Array.isArray(row.later) ? row.later : [])
+    later: laterWithClosing(row)
       .filter((note) => plainObject(note) && laterNoteHasContent(note))
       .map(({ at, thought, feeling }) => ({ at, thought, feeling }))
   }

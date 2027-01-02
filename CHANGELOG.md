@@ -24,6 +24,13 @@
 - 学习包 `ask()` 返回 `not-visible` 时，只交回仍可见的条目，顺序不变。
 - 稿本 `whale-drafts` 追加中断时，只撤掉能核对的本次写入，撤不了就说从哪儿起可能有残片。
 
+### Fixed — 约好的事，结掉时写了一句「取消了」，有几处还只说约好
+
+- 想通、先放下时写的那句备注，`memory_detail`、`memory_search`、`memory-layers` 和来消息时自动递的那一路（`memory_attention`）也带上了，写着是哪天的。又拾起来的不带。只在这句里写过的词，`memory_search` 也找得到。
+- `memory_detail` 除了最近一笔想法，另附这一句：随手写的「好了」不会挤掉前一笔「改到周日」。
+- 接了算向量的服务，这句也会发给它；升级后会补算一次。
+- 直接调库的：`memoryLayers.visibleEvents` 里办完、搁置的多一栏 `unfinishedState`，`readLayers` 里这句的出处写 `unfinishedState.note`，`searchMemory` 里按一条后记给。
+
 ### Fixed — 模板、单字查询、抽屉撤回和群聊醒来
 
 - 库写的卡片句尾、线索提示和设置改动记录不再替记忆主人说「我」。卡片句尾改成「没写下的，这里没有」，英文也改成不带第一人称的说法。

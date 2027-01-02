@@ -1,10 +1,10 @@
 import { internals as expInternals } from './self-experience.js'
 import { readAll as readTombstones } from './tombstones.js'
-import { localDay } from './as-of.js'
+import { byTime, localDay } from './as-of.js'
 import { beforeImaginedLabel } from './event-evidence.js'
 import { withConsistentRead } from './consistent-read.js'
 import { happenedOn } from './with-person.js'
-import { saidByThem } from './stored-lines.js'
+import { closingNote, saidByThem } from './stored-lines.js'
 
 export const layers = ['working', 'episodic', 'reflective', 'then', 'later']
 
@@ -125,7 +125,8 @@ export function visibleEvents(dir, { asOf = null, backend = 'file', allows = () 
     return { id: row.id, at: row.at, day: row.day, ...(happened ? { happened } : {}), ...(saidByThem(row) ? { speaker: 'user' } : {}), kind: row.kind, weight: row.weight,
       then: { text, scene, thought, quote: quote && { text: quote.text, source: quote.source }, feeling, refs,
         unfinished: closed ? '' : row.then.unfinished },
-      later: row.later.map(({ at, day, thought, feeling }) => ({ at, day, thought, feeling })) }
+      later: row.later.map(({ at, day, thought, feeling }) => ({ at, day, thought, feeling })),
+      ...(closed ? { unfinishedState: { ...row.unfinishedState } } : {}) }
   })
 }
 
@@ -153,8 +154,10 @@ function projectLayers(dir, options, includeBackground) {
     const later = layer === 'later' ? 'later' : 'reflective'
     add(then, 'then.thought', t.thought)
     for (const [i, word] of (t.feeling || []).entries()) add(then, 'then.feeling[' + i + ']', word)
-    for (const [i, note] of row.later.entries()) {
-      add(later, 'later[' + i + '].thought', note.thought, note)
+    // 结掉时写的那句备注按日子插进去，出处写它自己的位置；后记的编号不挪
+    const notes = [...row.later.map((note, i) => ({ note, source: 'later[' + i + '].thought', i })), ...closingNote(row).map(note => ({ note, source: 'unfinishedState.note' }))]
+    for (const { note, source, i } of byTime(notes, one => one.note)) {
+      add(later, source, note.thought, note)
       for (const [j, word] of (note.feeling || []).entries()) add(later, 'later[' + i + '].feeling[' + j + ']', word, note)
     }
     const contextual = includeBackground && (layer === 'then' || layer === 'later')

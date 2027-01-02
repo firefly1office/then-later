@@ -5,8 +5,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import * as core from '../packages/core/index.js'
+import { searchMemory, searchablePassages } from '../packages/core/lib/memory-search.js'
 
-const { selfExperience: exp, selfMemory: memory, waking, activeMemory, recap, factStore, book } = core
+const { selfExperience: exp, selfMemory: memory, waking, activeMemory, memoryLayers, recap, factStore, book } = core
 const NOW = new Date(2026, 2, 5, 9)
 const ID = 'exp_later_a1'
 const PLAN = '跟小林说好周六去看灯会。'
@@ -295,4 +296,105 @@ test('字数很紧时，放得下最近那句「取消」就不能只剩省略�
   const { dir } = vault(t, ['中间说过一些别的话，长长的，跟结果没什么关系，再多写几个字凑长一点', '取消'], { unfinished: undefined })
   const hits = memory.recall(dir, '')
   for (let maxChars = 320; maxChars >= 74; maxChars--) assert.match(memory.renderBlock(hits, { maxChars }), /取消）/, String(maxChars))
+})
+
+// 点细节、主动搜、分层读以前只看后来的想法。「取消了」写在想通、先放下的那句备注里，这几处就只剩约好
+const CLOSED = '取消了，不用去'
+function closed(t, { choice = 'done', note = CLOSED, notes = [], extra } = {}) {
+  const made = vault(t, notes, extra)
+  assert.equal(exp.setUnfinishedState(made.dir, { id: ID, choice, note }).ok, true)
+  return made
+}
+const look = (dir, query, options) => searchMemory(dir, query, { allows: () => true, ...options })
+const evidenceOf = (dir, query, options) => core.recallDetail(dir, query, options).candidates[0].evidence
+const layersOf = (dir, layer = 'all') => memoryLayers.readLayers(dir, { layer, includeDay: true })[0]?.fields ?? []
+
+test('点细节、主动搜、分层读：结掉时写的那句「取消了」都带上，写着是哪天的', t => {
+  for (const choice of ['done', 'shelved']) {
+    const { dir } = closed(t, { choice })
+    const { at, day } = exp.loadAll(dir)[0].unfinishedState
+    assert.deepEqual(evidenceOf(dir, '周六去看灯会').slice(1), [{ field: 'later.thought', at, day, text: CLOSED }])
+    const found = look(dir, '灯会')
+    assert.match(found.text, new RegExp('后来（' + day + ' \\d\\d:\\d\\d）想的：' + CLOSED))
+    assert.deepEqual(found.items[0].records[0].fields.at(-1), { kind: 'laterThought', text: CLOSED, laterIndex: 0, laterAt: at })
+    assert.match(look(dir, '灯会', { lang: 'en' }).text, /Later \(.*\) thought: 取消了，不用去/)
+    for (const layer of ['later', 'reflective', 'all']) {
+      assert.deepEqual(layersOf(dir, layer).at(-1), { layer: layer === 'later' ? 'later' : 'reflective', source: 'unfinishedState.note', text: CLOSED, at, day })
+    }
+    assert.deepEqual([layersOf(dir, 'then'), layersOf(dir, 'working')], [[], []])
+    const [event] = memoryLayers.visibleEvents(dir)
+    assert.deepEqual([event.then.unfinished, event.later, event.unfinishedState.choice, event.unfinishedState.note], ['', [], choice, CLOSED])
+  }
+})
+
+test('只在结掉时那句备注里写过的词，主动搜也找得到', t => {
+  const { dir } = closed(t, { note: '作罢了，船停航' })
+  assert.match(look(dir, '船停航').text, /周六去看灯会[^]*作罢了，船停航/)
+  assert.deepEqual(searchablePassages(dir).map(p => p.text), [PLAN, '作罢了，船停航'])
+})
+
+test('备注没写、又拾起来了、那时候还没结、标了想象的，这几处都跟以前一样', t => {
+  const plain = vault(t, []).dir
+  const same = (dir, options) => {
+    assert.deepEqual(evidenceOf(dir, '周六去看灯会', options), evidenceOf(plain, '周六去看灯会'))
+    assert.deepEqual(look(dir, '灯会', options), look(plain, '灯会'))
+    assert.deepEqual(memoryLayers.readLayers(dir, { layer: 'later', ...options }), [])
+  }
+  same(closed(t, { note: '' }).dir)
+  same(closed(t, { note: '（想象）灯会挪到了月亮上' }).dir)
+  const again = closed(t).dir
+  same(again, { asOf: '2026-03-04' })
+  exp.setUnfinishedState(again, { id: ID, choice: 'reopen', note: '又想去了' })
+  same(again)
+  assert.equal('unfinishedState' in memoryLayers.visibleEvents(again)[0], false)
+})
+
+test('结掉以后又补了想法的，照日子排；原来那几笔的编号不挪', t => {
+  const { dir } = closed(t, { notes: ['小林说可能要改天。'] })
+  const file = path.join(dir, 'self-experience.jsonl'), row = JSON.parse(fs.readFileSync(file, 'utf8'))
+  row.later.push({ at: '2099-01-01T09:00:00+08:00', day: '2099-01-01', thought: '照片存进相册了。' })
+  fs.writeFileSync(file, JSON.stringify(row) + '\n')
+  const order = ['小林说可能要改天。', CLOSED, '照片存进相册了。']
+  assert.deepEqual(look(dir, '灯会').items[0].records[0].fields.filter(f => f.kind === 'laterThought').map(f => [f.laterIndex, f.text]), order.map((text, i) => [i, text]))
+  assert.deepEqual(layersOf(dir, 'later').map(f => [f.source, f.text]),
+    [['later[0].thought', order[0]], ['unfinishedState.note', order[1]], ['later[1].thought', order[2]]])
+  // 点细节：最近一笔想法和结掉时那句都附，谁也不挤掉谁
+  assert.deepEqual(evidenceOf(dir, '周六去看灯会').slice(1).map(e => e.text), order.slice(1))
+  const moved = closed(t, { notes: ['改到周日了。'], note: '去过了' }).dir
+  assert.deepEqual(evidenceOf(moved, '周六去看灯会').slice(1).map(e => e.text), ['改到周日了。', '去过了'])
+  // 就是在那句里找到的，不再附一遍
+  const umbrella = closed(t, { extra: { text: '去店里取东西。' }, note: '雨伞是绿色的' }).dir
+  assert.deepEqual(evidenceOf(umbrella, '雨伞是什么颜色？').map(e => e.text), ['雨伞是绿色的'])
+})
+
+test('点细节：结掉时写过一句的，原话里的值不再当成定论', t => {
+  const ask = dir => core.recallDetail(dir, '雨伞是什么颜色？')
+  const umbrella = { text: '雨伞是蓝色的', unfinished: '去店里取雨伞' }
+  assert.deepEqual([ask(vault(t, [], umbrella).dir)].map(r => [r.status, r.value]), [['supported', '蓝色']])
+  const answer = ask(closed(t, { extra: umbrella, note: '取回来一看是绿的' }).dir)
+  assert.deepEqual([answer.status, answer.value, answer.candidates[0].evidence.at(-1).text], ['related', null, '取回来一看是绿的'])
+})
+
+test('自动递的，来消息那一路也带结掉时那句；递的就是那句时不重复', async t => {
+  const original = globalThis.fetch
+  t.after(() => { globalThis.fetch = original })
+  let target = ''
+  globalThis.fetch = async (_url, { body }) => {
+    const b = JSON.parse(body), q = JSON.parse(b.messages[1].content)
+    let content = b.grammar?.includes('AB') ? 'B' : '1'
+    if (!b.grammar) {
+      const hit = (q.可引用字段 || q.记录).find(x => x.at(-1).includes(target))
+      content = JSON.stringify({ answer: target, slot: '计划', claim: '去看灯会', actual: target, verdict: '成立', passage: hit[0] })
+    }
+    return Response.json({ choices: [{ message: { content }, logprobs: { content: [{ logprob: 0 }] } }] })
+  }
+  const { dir } = closed(t, { notes: ['再等等'] })
+  for (const [text, needle, source] of [['小林灯会', '说好周六去看灯会', 'then.text'], ['后来怎么想', CLOSED, 'unfinishedState.note']]) {
+    target = needle
+    const ask = activeMemory.createActiveMemory(dir, { chatKey: 'private_1', allows: () => true, port: 1, now: () => NOW.getTime(),
+      embed: async texts => texts.map(x => x === text || x.includes(needle) ? [1, 0] : [0, 1]) })
+    const got = await ask({ turn: 1, trigger: 'message', text })
+    assert.equal(got.source, source)
+    assert.equal(got.block.split(CLOSED).length, 2, got.block)
+  }
 })

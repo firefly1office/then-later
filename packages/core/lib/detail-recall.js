@@ -4,8 +4,8 @@ import { assertSealReadable } from './visibility.js'
 import { queryTerms, matchedTerms } from './query-match.js'
 import { beforeImaginedLabel } from './event-evidence.js'
 import { withConsistentRead } from './consistent-read.js'
-import { localDay, timeOf } from './as-of.js'
-import { saidByThem } from './stored-lines.js'
+import { byTime, localDay, timeOf } from './as-of.js'
+import { closingNote, laterWithClosing, saidByThem } from './stored-lines.js'
 import { happenedOn } from './with-person.js'
 
 // Strip only the requested attribute and conversational wrappers. The remaining
@@ -50,7 +50,7 @@ function directValue(row, topic, attribute, prefix) {
     if (prefix && prefix !== statedPrefix) return null
     text = text.slice(statedPrefix.length)
   }
-  if (row.later.length || row.then.thought || row.then.scene || row.then.quote || !text.startsWith(topic)) return null
+  if (laterWithClosing(row).length || row.then.thought || row.then.scene || row.then.quote || !text.startsWith(topic)) return null
   const value = statements[attribute]?.exec(text.slice(topic.length))?.[1]
   if (!value || (attribute === 'brand' && uncertainBrand.test(value))) return null
   return value
@@ -92,12 +92,13 @@ function eventClues(topic) {
 }
 
 function candidate(row, topic, attribute, terms, clues) {
+  const later = laterWithClosing(row)
   const fields = [
     ['then.text', row.then.text, row.at], ['then.scene', row.then.scene, row.at],
     ['then.thought', row.then.thought, row.at], ['then.quote', row.then.quote?.text, row.at],
     ['then.quote.source', row.then.quote?.source, row.at],
     ...(Array.isArray(row.then.feeling) ? row.then.feeling : []).map(feeling => ['then.feeling', feeling, row.at]),
-    ...row.later.flatMap(note => [
+    ...later.flatMap(note => [
       ['later.thought', note.thought, note.at],
       ...(Array.isArray(note.feeling) ? note.feeling : []).map(feeling => ['later.feeling', feeling, note.at])
     ])
@@ -133,16 +134,17 @@ function candidate(row, topic, attribute, terms, clues) {
   const [field, text, at] = hit
   // at 照原样是世界时，夜里写的会差一天：哪天看 day，跟别的口说的是同一天
   const on = at => {
-    const day = at === row.at ? row.day : row.later.find(note => note.at === at)?.day || (timeOf(at) === null ? '' : localDay(at))
+    const day = at === row.at ? row.day : later.find(note => note.at === at)?.day || (timeOf(at) === null ? '' : localDay(at))
     return day ? { day } : {}
   }
   const evidence = [{ field, at, ...on(at), ...excerpt(text, anchor) }]
   if (field === 'then.quote' && row.then.quote.source) evidence[0].source = row.then.quote.source
-  // 最近一笔可能只写了感受，前一笔「取消了」不能因此不附
+  // 最近一笔可能只写了感受，前一笔「取消了」不能因此不附。结掉时写的那句另附：随手一句「好了」，不能挤掉前一笔「改到周日」
   const latest = row.later.findLast(note => typeof note?.thought === 'string' && note.thought.trim())
-  const thought = beforeImaginedLabel(latest?.thought)
-  if (thought.trim() && (field !== 'later.thought' || at !== latest.at || text !== thought)) {
-    evidence.push({ field: 'later.thought', at: latest.at, ...on(latest.at), ...excerpt(thought, topic) })
+  for (const note of byTime([latest, ...closingNote(row)].filter(Boolean))) {
+    const thought = beforeImaginedLabel(note.thought)
+    if (!thought.trim() || (field === 'later.thought' && at === note.at && text === thought)) continue
+    evidence.push({ field: 'later.thought', at: note.at, ...on(note.at), ...excerpt(thought, topic) })
   }
   const happened = happenedOn(row)
   return { id: row.id, day: row.day, ...(happened ? { happened } : {}), ...(saidByThem(row) ? { speaker: 'user' } : {}), match, evidence }
