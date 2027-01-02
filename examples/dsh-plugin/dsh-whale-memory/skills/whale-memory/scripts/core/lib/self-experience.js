@@ -1658,23 +1658,50 @@ function sharesAsked(anchors, keys) {
   const count = [...parts].reduce((n, part) => n + (part.length > 1 ? 1 : 0.5), 0)
   return count >= 3 || (count >= 2 && shared.length === Math.min(anchors.size, keys.size))
 }
-// 取消、改期这类的说法。只拿来认是不是同一件事、排先后，不拿来断定真取消了
-const CHANGED = /取消|作废|推迟|延期|泡汤|黄了|算了|提前到|改[期天到在成去]|换[到成]|退[了掉]|不[去来办约要]了|[去来赶办]不[了成]|没[去来办约]成|cancel|postpon|reschedul|call(?:ed|ing)? (?:it )?off|(?:moved|pushed) (?:back )?to|fell through|can['’]?t make it|not going|instead/iu
+// 写着变了的说法：取消、改期、又约回来。只拿来认是不是同一件事、排先后，不拿来断定真取消了
+const CHANGED = new RegExp([
+  '取消|作废|推迟|延期|泡汤|黄了|算了|提前到|改[期天到在成去]|换[到成]|退[了掉]|不[去来办约要]了|[去来赶办]不[了成]|没[去来办约]成',
+  '照[常旧样]|还是要?去|又.{0,8}(?:说好|约[好了上在])|重新约|恢复',
+  "cancel\\w*|postpon\\w*|reschedul\\w*|call(?:ed|ing)? (?:it )?off|(?:got )?(?:moved|pushed) (?:back )?to|fell through|can['’]?t make it|not going|instead",
+  '(?:back on|still on|after all)(?=\\s*(?:for\\b|again\\b|[,.!?;]|$))'
+].join('|'), 'iu')
+// 「不爬山了」「爬不了山」。这些字太常见，只在那半句别的话全对得上时才算
+const NEGATED = "[去来赶办]?不[了成]|(?:先?不|(?<!还)没)(?:用|必|想|能|再)?[去来办约要]?|\\b(?:no|not|won['’]t)\\b"
+const CHANGE_WORDS = new RegExp(CHANGED.source + '|' + NEGATED, 'giu')
+// 改到哪天、换成什么是新的，不算在「说的是哪件」里
+const MOVED = /^(?:推迟|延期|提前|改|换|postpon|reschedul|(?:got )?(?:moved|pushed))/iu
+const WHEN = /^(?:[周期拜][一二三四五六日天末]|星期|礼拜|[今明后昨][天晚早]|[早晚]上|[上下中]午|[零一二三四五六七八九十两\d][点月号日]|(?:mon|tues|wednes|thurs|fri|satur|sun)day|weekend|today|tonight|tomorrow)$/u
 const saysChanged = row => CHANGED.test(row.then.text)
-// 说的是不是同一件事，拿两件自己的话比：至少共用两个词，话短的那件有一半说的是它。
-// 写着取消、改期的常常还搭上个缘故（「青岛不去了，小雨要加班」），够三分之一就算
+// 说的是不是同一件事，拿两件自己的话比。0 不是；1 是，没说变了；2 写着变了，可除了哪天只对上一个词；3 写着变了，也对得准。
+// 至少共用两个词（哪天几点不算），话短的那件有一半说的是它。写着取消、改期的常常还搭上个缘故（「青岛不去了，小雨要加班」），够三分之一就算；
+// 短短半句的（「爬山取消了」「小林说不爬山了」），除了「说」和「取消了」这几个字，讲的全是对方那件也算
 function sameMatterAs(row) {
   const unitsOf = text => contentUnits(text).filter(x => !x.word || !skipEnglishRankingToken(x.u))
   const wordsOf = units => new Set(units.flatMap(x => x.word ? [x.u] : x.pairs))
-  const own = unitsOf(row.then.text), known = [...wordsOf(own)]
-  return ({ then: { text } }) => {
-    // 一库里绝大多数跟它不相干，先看有没有两个一样的词，省得条条切词
-    const lower = String(text || '').toLowerCase()
-    if (known.filter(word => lower.includes(word)).length < 2) return false
-    const units = unitsOf(text), words = wordsOf(units), shared = known.filter(word => words.has(word))
-    const said = new Set(shared.flatMap(word => /^[a-z]+$/.test(word) ? [word] : [...word]))
-    return shared.length > 1 && said.size * (CHANGED.test(lower) ? 3 : 2) >= Math.min(...[own, units].map(list => new Set(list.map(x => x.u)).size))
+  const sizeOf = units => new Set(units.map(x => x.u)).size
+  const own = unitsOf(row.then.text), known = [...wordsOf(own)], ownUnits = new Set(own.map(x => x.u))
+  const wholly = part => {
+    const left = part.replace(CHANGE_WORDS, word => MOVED.test(word) ? '\n' : '').split('\n', 1)[0]
+    if (left === part) return false
+    const units = unitsOf(left), words = wordsOf(units)
+    return units.every(x => ownUnits.has(x.u) || /^(?:说|said|says)$/.test(x.u)) && known.some(word => words.has(word))
   }
+  return ({ then: { text } }) => {
+    // 一库里绝大多数跟它不相干，先看有没有一样的词，省得条条切词
+    const lower = String(text || '').toLowerCase()
+    if (!known.some(word => lower.includes(word))) return 0
+    if (lower.split(/[，。！？；,.!?;\n]+/u).some(wholly)) return 3
+    const changed = CHANGED.test(lower), units = unitsOf(text), words = wordsOf(units), shared = known.filter(word => words.has(word))
+    const said = new Set(shared.flatMap(word => /^[a-z]+$/.test(word) ? [word] : [...word]))
+    if (shared.length < 2 || said.size * (changed ? 3 : 2) < Math.min(sizeOf(own), sizeOf(units))) return 0
+    const sure = shared.filter(word => !WHEN.test(word)).length > 1
+    return changed ? (sure ? 3 : 2) : sure ? 1 : 0
+  }
+}
+// 后来另记的跟它是不是同一件事：先比两件的原话，比不出来的再看问句里对上的词
+function nearTo(hit, ...asked) {
+  const alike = sameMatterAs(hit)
+  return other => alike(other.hit) || (!asked.some(anchors => sharesAsked(anchors, other.anchors)) ? 0 : saysChanged(other.hit) ? 2 : 1)
 }
 // 两件该不该一起给。near：不是靠问句里的词想起来的那件自带（听见线索的、按意思的），光看问句不够
 const goesWith = (first, other) => isLater(first.hit, other.hit) && (sharesAsked(first.anchors, other.anchors) || Boolean(first.near?.(other)))
@@ -1721,12 +1748,13 @@ function relatedRank(rows, query, fallback, meaning = null) {
     const shown = new Set() // 递出去的
     const rest = [] // 每件后来另记的，紧跟着给过一件以后剩下的
     // 后来另记的那件（「取消了」）过不了关：问句里没有它的词，或者让别的话冲淡了。不带上就只剩约好那半句。
-    // 不止一件的，先给写着取消、改期的，再给最近的
-    const followUps = one => groups.flatMap(group => group.records
-      .filter(record => record.scoreable && !shown.has(record) && isLater(one.hit, record.row))
-      .map(record => ({ record, group, hit: record.row, anchors: record.ownHit ? evidence(units, record.fieldTokens).anchors : new Set() }))
-      .filter(other => goesWith(one, other)))
-      .sort((a, b) => saysChanged(b.hit) - saysChanged(a.hit) || happenedAt(b.hit) - happenedAt(a.hit))
+    // 不止一件的，先给写着变了的（取消、改期、又约回来），都一样的给最近的
+    const followUps = one => groups.flatMap(group => group.records.flatMap(record => {
+      if (!record.scoreable || shown.has(record)) return []
+      const other = { record, group, hit: record.row, anchors: record.ownHit ? evidence(units, record.fieldTokens).anchors : new Set() }
+      const near = one.near(other)
+      return near && isLater(one.hit, other.hit) ? [{ ...other, near }] : []
+    })).sort((a, b) => b.near - a.near || happenedAt(b.hit) - happenedAt(a.hit))
     const take = ({ record, group, anchors }, score) => {
       shown.add(record)
       return { hit: weigh(group, record)?.hit ?? { ...record.row, matchedIn: [], matchedLater: [] }, anchors, score }
@@ -1749,9 +1777,9 @@ function relatedRank(rows, query, fallback, meaning = null) {
         const later = via === 'meaning' ? own.field.laterIndex : undefined
         const hit = { ...record.row, matchedIn: [via === 'cue' ? 'cue' : later === undefined ? 'then' : 'later'],
           matchedLater: later === undefined ? [] : [record.row.later[later]], foundBy: via }
-        const alike = sameMatterAs(hit)
-        // 配对仍看字面：问句里对上的词，或者两件自己的原话。像不像不能替后来的记录放宽证据
-        yield* giveWithNext({ hit, anchors: evidence(units, record.fieldTokens).anchors, score: group.score, near: other => alike(other.hit) })
+        const { anchors } = evidence(units, record.fieldTokens)
+        // 配对仍看字面：两件自己的原话，或者问句里对上的词。像不像不能替后来的记录放宽证据
+        yield* giveWithNext({ hit, anchors, score: group.score, near: nearTo(hit, anchors) })
       } else {
         // 不够像就不给，也不退回字面那道关。「拿不准也递」的照旧要沾一个词，头名这组里谁沾了就是谁
         if (fallback) fallback.hit = group.records.filter(one => one.matched).map(one => weigh(group, one)?.hit).find(Boolean)
@@ -1773,10 +1801,8 @@ function relatedRank(rows, query, fallback, meaning = null) {
           accepted = true
           shown.add(record)
           const one = { hit: found.hit, anchors: found.anchors, score: group.score }
-          if (heard) {
-            const { anchors } = evidence(units, record.fieldTokens), alike = sameMatterAs(one.hit)
-            yield* giveWithNext({ ...one, near: other => sharesAsked(anchors, other.anchors) || alike(other.hit) })
-          } else yield one
+          if (heard) yield* giveWithNext({ ...one, near: nearTo(one.hit, one.anchors, evidence(units, record.fieldTokens).anchors) })
+          else yield one
           continue
         }
         // 同组里可能还有过关的记录，先留一件，不混进召回结果。

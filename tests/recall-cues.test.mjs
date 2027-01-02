@@ -246,6 +246,37 @@ test('后来说起它的不止一件：先给写着取消、改期的，再给�
   assert.deepEqual(order('photo'), ['photo'])
 })
 
+test('取消的那条只有短短一句：除了「取消了」这几个字，说的全是约好的那件，共用一个词也认', (t) => {
+  const plans = [
+    ['约好周六和小林去西山爬山', '周末有什么安排',
+      ['爬山取消了', '取消了爬山', '西山不去了', '不去西山了', '下雨，爬山推迟到下周', '爬山改天再约', '不去西山改去香山了', '爬山照旧', '下雨，不爬山了', '小林脚崴了，爬不了山了', '小林说不爬山了', '爬山先不去了', '没去爬山'],
+      ['小林周六请我吃饭', '小林不吃辣', '还没去过西山的寺庙', '小林取消了订单', '周六的聚餐取消了', '小林的生日会取消了', '今天的会取消了', '周日的课改到周六了', '小林不来上班了']],
+    ['明天早上九点去医院复查', '明天几点出门', ['复查改到下周三了', '不用去复查了'], ['医院的停车费退了', '早上九点开了个会']],
+    ['Dinner with Tom on Friday at the new ramen place', 'any plans this week',
+      ['Dinner is cancelled', 'Called off the dinner', 'Dinner got pushed to next week', 'Not going to the ramen place after all'], ['Tom cancelled his gym membership', 'The Friday meeting was cancelled', 'Tom came back on Friday']]
+  ]
+  for (const [text, cue, same, others2] of plans) for (const [list, also] of [[same, ['next']], [others2, undefined]]) for (const next of list) {
+    const dir = writeStore(tmp(t), { exp: [on(row('plan', text, [cue]), 1), on(row('next', next), 3), ...others] })
+    const answer = surface(dir, { chatKey: 'local:owner', text: cue, ranker: 'related' })
+    assert.deepEqual([answer.id, answer.also], ['plan', also], next)
+  }
+})
+
+test('取消以后又约回来的，给最新那条；别的事也取消了、记得更晚，不挤掉它自己那条', (t) => {
+  const give = (cue, ...texts) => {
+    const dir = writeStore(tmp(t), { exp: [...texts.map((text, i) => on(row('r' + i, text, i ? undefined : [cue]), 1 + 2 * i)), ...others] })
+    const answer = surface(dir, { chatKey: 'local:owner', text: cue, ranker: 'related' })
+    assert.equal(answer.id, 'r0')
+    return texts[Number(answer.also[0].slice(1))]
+  }
+  const plan = '约好周六和小林去西山爬山', off = '小林扭伤了脚，周六去西山爬山取消了'
+  for (const again of ['小林脚好了，周六照常去西山爬山', '又跟小林说好周六去西山爬山', '又约好了和小林去西山爬山', '爬山照旧']) assert.equal(give('周末有什么安排', plan, off, again), again)
+  assert.equal(give('any plans for the weekend', 'Agreed to hike Blue Ridge with Lin on Saturday', 'The Blue Ridge hike with Lin on Saturday is cancelled', 'Lin feels better, the Blue Ridge hike on Saturday is back on'), 'Lin feels better, the Blue Ridge hike on Saturday is back on')
+  for (const short of [off, '爬山取消了']) assert.equal(give('周末有什么安排', plan, short, '小林周六看牙取消了'), short)
+  // 取消以后只是又提起过，还是给取消那条
+  assert.equal(give('周末有什么安排', plan, off, '跟小林聊起周六去西山爬山那回，挺可惜'), off)
+})
+
 test('跟着给的那条，共用的词不够就不认：只共用一个词的、话里大半说别的', (t) => {
   for (const text of ['西山那家面馆取消了外卖', '小林说他表弟的婚礼在海南办，来回机票、酒店、礼金一共花了两万多，累得下飞机就睡了', '下午去把自行车的刹车线换成了新的']) {
     const dir = writeStore(tmp(t), { exp: [on(row('plan', '约好周六和小林去西山爬山', ['周末有什么安排']), 1), on(row('far', text), 3), ...others] })

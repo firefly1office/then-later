@@ -312,6 +312,11 @@ test('约好了又取消，问句里一个原话的词都没有：按意思想�
     const found = ask3(dir, '礼拜天干点什么')
     assert.deepEqual([found.id, found.also, found.via], [ids[1], [ids[3]], via])
     assert.match(found.block, /取消了/)
+    // 只写短短一句的也认；取消以后又约回来的，给最新那条
+    const short = await build(t, [first, { text: '爬山取消了', like: -0.5 }, aside])
+    assert.deepEqual(ask3(short.dir, '礼拜天干点什么').also, [short.ids[1]])
+    const again = await build(t, [first, off, { text: '小林脚好了，周六照常去西山爬山', like: -0.5 }, aside])
+    assert.deepEqual(ask3(again.dir, '礼拜天干点什么').also, [again.ids[2]])
   }
   // 后来没再说起它的，照旧只递一件
   const { dir, ids } = await build(t, [{ text: plan, like: 0.9 }, aside, { text: '在西山脚下吃了碗面', like: 0.4 }])
