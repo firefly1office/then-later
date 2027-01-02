@@ -97,7 +97,8 @@ export function plan({ dataDir }) {
       const event = {
         id,
         at: String(l.at || r.at || new Date().toISOString()),
-        day: String(l.day || r.day || ''),
+        // 没写日子就空着，读的时候照 at 算。填成经历那天，搬完说的就不是写下这句的那天了
+        day: String(l.day || ''),
         thought: String(l.thought),
         reason: String(l.reason || '')
       }
@@ -215,6 +216,12 @@ function reconcile({ dataDir, rows, file, events, kept }) {
   const keyOf = (id, hash) => JSON.stringify([ownerKey(id), hash])
   const noteKey = (e) => keyOf(e.id, sha256(sigOf(e)))
   const inFile = tally(existingEvents.map(noteKey))
+  // 以前的工具把没写的日子填成经历那天。事件文件里已经有那样一份的，照那份的样子认，不然断在半路的重跑，一笔成两笔
+  const dayOfRow = new Map(rows.map((r) => [String(r.id), String(r.day || '')]))
+  for (const e of [...events, ...kept]) if (!e.day) {
+    const was = { ...e, day: dayOfRow.get(e.id) }
+    if (inFile.has(noteKey(was))) e.day = was.day
+  }
   const claimed = new Map()
   for (const e of claimsOf(receiptBefore, { sourceHash: sha256(fs.readFileSync(file)), eventsHash: eventsExisted ? sha256(fs.readFileSync(ev)) : '' })) {
     const k = keyOf(e.id, e.hash)

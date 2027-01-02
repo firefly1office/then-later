@@ -46,6 +46,7 @@ function present(file) {
 }
 
 // 按 migrate-later-events 写出的字段核对，搬去事件文件也算还在。非标准后记只认原样。
+// 日子不算在内：行内没写日子的，以前的工具搬过去会填成经历那天，现在空着，说的是同一笔。
 function inlineLater(id, row) {
   if (!Array.isArray(row.later) || !row.later.length) return
   const counts = new Map()
@@ -53,7 +54,7 @@ function inlineLater(id, row) {
     let event = [id, note]
     if (note?.thought && note.at) {
       const { at, day, thought, reason, feeling, ...extra } = note
-      event = { id, at, day: day || row.day || '', thought, reason: reason || '' }
+      event = { id, at, thought, reason: reason || '' }
       if (feeling && (!Array.isArray(feeling) || feeling.length)) event.feeling = feeling
       if (Object.keys(extra).length) event = [id, note]
     }
@@ -174,13 +175,14 @@ function coversMarks(now, old) {
 function eventCounts(dir, records, skip = () => false) {
   const byFile = new Map()
   const decoder = new TextDecoder('utf-8', { fatal: true })
-  const add = (map, { valid, owners }, text) => {
+  const add = (map, { kind, valid, owners }, text) => {
     // 损坏的行不是有效事件，修好新库后仍要能轮换掉坏包。
     let row
     try { row = JSON.parse(text) } catch { return }
     if (!valid(row)) return
     if (ownersOf(row, owners).some(skip)) return
-    const key = archive.sha256(JSON.stringify(row))
+    const { day, ...note } = row
+    const key = archive.sha256(JSON.stringify(kind === 'later' && row.at ? note : row))
     map.set(key, (map.get(key) || 0) + 1)
   }
   for (const spec of COUNTED) {
