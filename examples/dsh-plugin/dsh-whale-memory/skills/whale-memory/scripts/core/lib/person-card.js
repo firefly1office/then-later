@@ -114,7 +114,9 @@ export function renderPersonCard(card, { now = Date.now(), minEvidence = 3 } = {
   if (since != null && since >= 0) parts.push(since <= 0 ? '刚认识' : `认识 ${since} 天`);
   const count = Number(card.消息条数) || 0;
   if (count > 0) parts.push(familiarityWord(count));
-  const last = humanTime(card.最后说话, { now });
+  // 跟「认识 N 天」摆在一句里，两周以上也按天数说：「N 周前」「N 个月前」会进位，说得比认识的日子还长
+  const away = dayDiff(card.最后说话, now);
+  const last = away >= 14 ? `${away} 天前` : humanTime(card.最后说话, { now });
   if (last) parts.push(`最近 ${last}`);
 
   const stage = String(card.关系阶段 || '').trim().replace(BIDI, '').replace(NAME_BREAKERS, '');
