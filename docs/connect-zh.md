@@ -80,6 +80,8 @@ D:\apps\then-later\packages\core\bin\mcp.mjs
 
 退回 0.51.0 或更早的版本前，先看看有没有写了 `remindOn` 的事。旧版不认这个日期，没到那天也可能提起来。
 
+退回 0.52.0，数据不会丢：0.53.0 写下的线索（`recallCues`）和备注都留在文件里，升回来照样用。只是退回去那阵子，线索不起作用，结掉一件事时写的「取消了」有几处又只说约好。接了算向量的服务的，0.52.0 补算时会把线索、备注和 200 句闲话的向量清掉，升回来要重算一次；设了前缀的，原文的向量也作废，退回去和升回来各要整份重算一遍。
+
 直接调库、又把返回值存下来的宿主，升级后请重新查一次。`selfMemory.recall` 和 `loadExperiences` 旧字段都在，有后记时会多出 `laterNotes`、`sameTextLater`，所以按字段读，别拿整份 JSON 比是否相等。取消、封存、撤回，或者换了听的人以后，也要重新查：`sameTextLater` 说的是另一条记录，只按主编号清旧缓存会漏掉它。
 
 ## 用 HTTP 地址连接
@@ -119,8 +121,8 @@ npx -y then-later-mcp --http 7777
 | `THEN_LATER_EMBED_PORT` | 服务监听的端口，Ollama 默认是 `11434` |
 | `THEN_LATER_EMBED_MODEL` | 模型的名字，比如 `bge-m3` |
 
-启用后，`memory_search` 也会用这两个设置，即使以前只给 `memory_recall_dual` 配过。问句、各会话需要补算的可检索原文和写了的线索会发往本机服务，另有 200 句固定的闲话，定门槛用。封存记录和助手发言不补算。开启环境代理时，把 `127.0.0.1` 加入 `NO_PROXY`。
+启用后，`memory_search` 也会用这两个设置，即使以前只给 `memory_recall_dual` 配过。问句、各会话需要补算的可检索原文、后来补的想法、写了的线索、结掉或先放下一件事时写的备注，都会发往本机服务，另有 200 句固定的闲话，定门槛用。封存记录和助手发言不补算。开启环境代理时，把 `127.0.0.1` 加入 `NO_PROXY`。
 
 查询前优先补本次可见的最多 27 段，通常等约 2 秒，剩下的在后台补。参与排名的段落都有向量就可以用，不必等全库算完。`--readonly true` 不补算，但仍会发问句、用已有向量。文件 `meaning-vectors.v1.jsonl` 不含原文。按 1024 维估算，一万条无后记的短记录约占 15 MB。详见 [MCP 说明](../adapters/mcp/README.md#也按意思找)。
 
-e5 一类模型再设 `THEN_LATER_EMBED_QUERY_PREFIX=query: ` 和 `THEN_LATER_EMBED_TEXT_PREFIX=passage: `，不设会差很多。一个词都没对上的，够像才交，最前面写明是按意思找的。
+e5 一类模型再设 `THEN_LATER_EMBED_QUERY_PREFIX=query: ` 和 `THEN_LATER_EMBED_TEXT_PREFIX=passage: `，不设会差很多。几个程序接同一个目录的，模型名和前缀都要设成一样，不然会来回重算。一个词都没对上的，够像才交，最前面写明是按意思找的。

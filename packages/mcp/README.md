@@ -51,6 +51,7 @@ Windows 客户端启动不了 `npx` 时，把启动命令改为 `cmd`，参数�
 ## 更多
 
 - 接入说明（数据目录、HTTP、模型名）：[中文](https://github.com/firefly1office/then-later/blob/main/docs/connect-zh.md) · [English](https://github.com/firefly1office/then-later/blob/main/docs/en/connect.md)
+- 换个说法也想得起来：记的时候留几句线索（`recallCues`），接上本机算向量的服务还能按意思找：[中文](https://github.com/firefly1office/then-later/blob/main/adapters/mcp/README.md#也按意思找) · [English](https://github.com/firefly1office/then-later/blob/main/docs/en/connect.md#searching-by-meaning)
 - 源码与完整文档：[github.com/firefly1office/then-later](https://github.com/firefly1office/then-later)
 
 MIT License

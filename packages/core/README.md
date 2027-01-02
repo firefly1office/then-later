@@ -77,6 +77,16 @@ npx -y then-later mcp --data /path/to/data
 
 没说出口的抽屉默认不开（`--owner true` 才开）；想象的抽屉（0.40 起，测试功能）还要再加 `--imagined true`；没加时工具表里列的是关着的一版，调用只返回打开方法。`--readonly true` 只给读的工具。工具表与配置写法见仓库里的 [adapters/mcp/README.md](https://github.com/firefly1office/then-later/blob/main/adapters/mcp/README.md)。
 
+## 查以前的对话，换个说法也想得起来（0.53.0 起）
+
+```sh
+npx -y then-later search --data /path/to/data --query "那把折伞是什么颜色？"   # 实验
+```
+
+记的时候可以用 `recallCues` 留几句以后可能听到的话：记的是「对头孢过敏」，留一句「嗓子疼去打针」，以后听见就想得起来。`memory_search`、`search` 和 `related` 档会看，默认的召回不看。接上本机算向量的服务，`memory_search` 和自动想起（`surface` 的 `related` 档）还能按意思找，命令行 `search` 只按字面。写法见[命令行说明](https://github.com/firefly1office/then-later/blob/main/docs/command-line-zh.md)和[接入说明](https://github.com/firefly1office/then-later/blob/main/docs/connect-zh.md)。
+
+`then-later search` looks up past conversations by wording (experimental). Leave a few cues (`recallCues`) when you write something down, and it can be found later in other words: `memory_search`, `search` and the `related` ranker look at cues; the default recall does not. With a local embedding service, `memory_search` and automatic recall (`surface` with `related`) can also go by meaning. See [the command line](https://github.com/firefly1office/then-later/blob/main/docs/en/command-line.md) and [searching by meaning](https://github.com/firefly1office/then-later/blob/main/docs/en/connect.md#searching-by-meaning).
+
 ## 体检、备份和本机服务（0.33.0 起）
 
 统一入口 `then-later` 把记忆命令和运维工具收在一起，装了包不用克隆仓库。`resign-storage` 从 0.47.0 起随包提供，需要能用 `node:sqlite` 的 Node。重签前先停掉所有读写这个目录的程序。
