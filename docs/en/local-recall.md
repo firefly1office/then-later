@@ -105,7 +105,7 @@ then-later write --data ./demo --text "I picked up the lamp at the exhibition ha
 then-later recall-dual --data ./demo --query "What still needs doing with the base of the lamp at the exhibition hall?" --layer working
 ```
 
-Both commands for recall take `--port`, `--model`, `--query`, `--context` and `--as-of`. `recall-dual` rejects `--review` and `--limit`. It accepts `--layer` (`all`, `working`, `episodic`, `reflective`, `then` or `later`). Set `--embed-port` and `--embed-model` together for your own `/v1/embeddings` service. Without one, vectors come from word co-occurrence in the library. Checking candidates still uses the local model.
+Both commands for recall take `--port`, `--model`, `--query`, `--context` and `--as-of`. `recall-dual` rejects `--review` and `--limit`. It accepts `--layer` (`all`, `working`, `episodic`, `reflective`, `then` or `later`). Set `--embed-port` and `--embed-model` together for your own `/v1/embeddings` service. For e5-style models, add `--embed-query-prefix "query: "` and `--embed-text-prefix "passage: "`. Without one, vectors come from word co-occurrence in the library. Checking candidates still uses the local model.
 
 ## MCP
 

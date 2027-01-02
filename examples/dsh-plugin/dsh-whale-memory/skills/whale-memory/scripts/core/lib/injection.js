@@ -55,7 +55,7 @@ function alreadyInHistory(original, history) {
  * @param {Record<string, number>} [options.seen] 宿主保存递过的时间戳，拿不准时用「unsure:」加 id，免得挡住真问。
  * @param {number} [options.now=Date.now()]
  * @param {'strict'|'loose'} [options.mode='strict']
- * @param {'literal'|'hybrid'|'related'} [options.ranker='literal']
+ * @param {'literal'|'hybrid'|'related'} [options.ranker='literal'] 只有 related 看写下时留的线索（recallCues）
  * @param {boolean} [options.unsure=false] 只在 related 下，头名只沾边时也递一件，标明拿不准，确认不记想起。
  * @param {(ctx:{chatKey:string,text:string})=>boolean} [options.guard] 守卫，返回 false 时一律不递
  * @param {object} [options.cueTable] 线索表（buildCueTable 的结果）。**默认不传 = 老路径**：

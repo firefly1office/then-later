@@ -89,7 +89,7 @@ then-later write --data ./demo --text "我在展馆收了那盏灯。" --unfinis
 then-later recall-dual --data ./demo --query "展馆那盏灯的底座还要做什么？" --layer working
 ```
 
-与 `recall-local` 共用 `--port`、`--model`、`--query`、`--context` 和 `--as-of`，不接受 `--review`、`--limit`。另有 `--layer`（`all`、`working`、`episodic`、`reflective`、`then`、`later`）、`--embed-port` 和 `--embed-model`。后两个要成对设置，指向你自己的 `/v1/embeddings` 服务；不配向量服务就用记忆库自己的词共现统计生成向量。核对候选仍会请求本机模型。
+与 `recall-local` 共用 `--port`、`--model`、`--query`、`--context` 和 `--as-of`，不接受 `--review`、`--limit`。另有 `--layer`（`all`、`working`、`episodic`、`reflective`、`then`、`later`）、`--embed-port` 和 `--embed-model`。后两个要成对设置，指向你自己的 `/v1/embeddings` 服务，e5 一类模型再加 `--embed-query-prefix "query: "` 和 `--embed-text-prefix "passage: "`；不配向量服务就用记忆库自己的词共现统计生成向量。核对候选仍会请求本机模型。
 
 ## 在 MCP 里用
 

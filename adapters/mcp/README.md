@@ -35,7 +35,7 @@ claude mcp add then-later -- npx -y then-later-mcp
 
 | 工具 | 读 / 写 | 做什么 |
 | --- | --- | --- |
-| `memory_recall` | 读 | 按字面回想经历，聊天时顺着想起用的：门槛高，常常什么都不给，库里有也可能不给。要回答以前的事，用 `memory_search`。提供同一会话的上轮话题 `context` 时默认用 hybrid。可显式选择实验模式 `ranker: "verified"`，有核对证据时在 `items[].evidence` 中查看匹配原文。`ranker: "related"` 按 `memory_search` 的顺序找，头一件不够像就不算命中。带 `who` 只在这个人在场的里头找，各档都可能补上最近几件（`latest`），见[按人翻](#按人翻who)。只查未封存的经历 |
+| `memory_recall` | 读 | 按字面回想经历，聊天时顺着想起用的：门槛高，常常什么都不给，库里有也可能不给。要回答以前的事，用 `memory_search`。提供同一会话的上轮话题 `context` 时默认用 hybrid。可显式选择实验模式 `ranker: "verified"`，有核对证据时在 `items[].evidence` 中查看匹配原文。`ranker: "related"` 按字面和写下时留的线索（`recallCues`）排先后，头一件不够像就不算命中；线索别的档都不看，接了算向量的服务，这里也不按意思找。带 `who` 只在这个人在场的里头找，各档都可能补上最近几件（`latest`），见[按人翻](#按人翻who)。只查未封存的经历 |
 | `memory_detail` | 读 | 传 `query` 核对具体细节。supported 提供有依据的值，related 给出相关经历原文，ambiguous 列出多条候选，unmatched 表示本次未查到。追问“后来怎么样了？”时，可用 `context` 传入同一会话的上轮话题 |
 | `memory_recall_local` | 读 | 实验工具。完整档下宿主设置 `THEN_LATER_LOCAL_RECALL_PORT` 后才会列出。传 `query`，默认将最多五条可见候选发送给本机推理进程，`review: "event"` 最多八条。返回相关记录与原文片段 |
 | `memory_recall_dual` | 读 | 主人模式且设置本机模型端口时可用。传 `query` 按层查原文，一般事件优先用已有核对路径，查空后用词面和向量补查。 |
@@ -45,7 +45,7 @@ claude mcp add then-later -- npx -y then-later-mcp
 | `memory_chapters` | 读 | 人生章节，以及每章有几条经历 |
 | `memory_book` | 读 | 按章节排成的书（Markdown），封存的不收 |
 | `memory_waking` | 读* | 今天第一次醒来时看的那一段。写了 `remindOn` 的到期事项排在前头，最多列 3 件。每天只出一次，`peek` 只看不占用 |
-| `memory_write` | 写 | 用 `text` 记下一段经历，最多 2000 字。写下后原文永远不改。`recallCues` 可留 3–5 句将来可能听见的话，只用于找这条，不会显示成事实。`who` 写跟谁：一列名字，同一个人每次写成一样的，几个人都在场就都写上，每个最多 100 字。留着没弄完的事（`unfinished`）时，可以写 `remindOn`（哪天想起，YYYY-MM-DD，不能是过去的日子）和 `remindWhen`（碰到哪几个词想起，最多 3 个）。默认查最近几条，有相近的先不写，请它确认（`confirm`） |
+| `memory_write` | 写 | 用 `text` 记下一段经历，最多 2000 字。写下后原文永远不改。`recallCues` 可留 3–5 句将来可能听见的话，只用于找这条，不会显示成事实；`memory_search` 和 `memory_recall` 的 `ranker: "related"` 会看。`who` 写跟谁：一列名字，同一个人每次写成一样的，几个人都在场就都写上，每个最多 100 字。留着没弄完的事（`unfinished`）时，可以写 `remindOn`（哪天想起，YYYY-MM-DD，不能是过去的日子）和 `remindWhen`（碰到哪几个词想起，最多 3 个）。默认查最近几条，有相近的先不写，请它确认（`confirm`） |
 | `memory_revise` | 写 | 改主意了：传 `id`、`thought` 追加今天的想法和现在的感觉 |
 | `memory_unfinished` | 写 | 传 `id`、`state` 更新没弄完的事：`done` 想通 / `shelved` 先放下 / `reopen` 再接着想 |
 | `memory_seal` | 写 | 传 `id`、`sealed` 封存 / 解封。不删除，只是不再被主动提起 |
@@ -171,7 +171,7 @@ claude mcp add then-later -- npx -y then-later-mcp
 
 查之前先把这次看得见的补上，最多 27 段，通常等约 2 秒；剩下的，连同别的会话的，在后台接着补。本次参与排名的段落都有向量就能用，不必等全库算完。中途关掉的，下次从存好的批次接着补。一段太长、服务收不下的，减半再试，最短到 200 字，只拿开头去算；后续补算会用一段较长的样本试探，成功后尝试重算。服务没开、2 秒里没答上来，或者给回来的向量不能用，这一次照字面找，一般过一分钟再试，迟到的响应也能提前结束等待。Ollama 默认闲五分钟就把模型卸掉，重新载入可能不止 2 秒；隔很久才问一次的，把 `OLLAMA_KEEP_ALIVE` 设长一点。`--readonly true` 时不补也不写，已经算好的照用，问句仍会发给服务。问句里没有一个词对得上时，只带出过了门槛的项，并注明按意思找的。
 
-e5 一类模型还要设 `THEN_LATER_EMBED_QUERY_PREFIX=query: `、`THEN_LATER_EMBED_TEXT_PREFIX=passage: `，不设会差很多。一个词都没对上的，够像才交，最前面写明是按意思找的；多像才算够，见[README](../../README.md#查过去的对话)。
+e5 一类模型还要设 `THEN_LATER_EMBED_QUERY_PREFIX=query: `、`THEN_LATER_EMBED_TEXT_PREFIX=passage: `，不设会差很多。几个程序接同一个目录的，前缀也要设成一样，不然会来回重算。一个词都没对上的，够像才交，最前面写明是按意思找的；多像才算够，见[README](../../README.md#查过去的对话)。
 
 在 bge-m3 上考过，推荐用它。multilingual-e5-small：一条记一件事的，中英都找得更全；一场对话逐句存的，接了没好处。只懂英文的模型别接中文的记忆。头一回用一个模型，会先拿中文、英文各十对意思一样的短句考它，哪种话它不认得，那种话的问句就照字面排。只拦得住完全不认得的；用 bge-m3、multilingual-e5-small、all-MiniLM 试过。
 

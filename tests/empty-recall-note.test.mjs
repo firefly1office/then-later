@@ -7,7 +7,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { buildTools } from '../packages/core/bin/mcp.mjs'
-import { addExperience } from '../packages/core/lib/self-experience.js'
+import { addExperience, setSealed } from '../packages/core/lib/self-experience.js'
 import { tmpDir, safeRemove } from './_safety.mjs'
 
 const tool = (dir, lang, name) => buildTools({ mem: dir, data: dir, lang }).find(x => x.name === name)
@@ -45,6 +45,23 @@ test('memory_recall 查空：note 按 lang 给，没给 lang 时走中文', t =>
     assert.equal(res.note, FULL[lang])
   }
   assert.equal(tool(dir, undefined, 'memory_recall').run({ query: UNRELATED.zh }).note, FULL.zh)
+})
+
+test('精简档查空：看得见的里头有留过线索的，才提一句换 related；已经用了 related 的不提', t => {
+  const dir = store(t)
+  const CUES = {
+    zh: EMPTY.zh + '有几件写下时留过线索，用 ranker: "related" 再找一遍才会看它们。',
+    en: EMPTY.en + ' Some entries were written with cues; only ranker: "related" looks at them, so try again with it.'
+  }
+  const ask = (lang, query, more) => buildTools({ mem: dir, data: dir, lang, profile: 'compact' }).find(x => x.name === 'memory_recall').run({ query, ...more })
+  for (const lang of ['zh', 'en']) assert.equal(ask(lang, UNRELATED[lang]).note, EMPTY[lang])
+  const { id } = addExperience(dir, { text: '对头孢过敏', recallCues: ['嗓子疼去打针'] })
+  for (const lang of ['zh', 'en']) assert.equal(ask(lang, '嗓子疼去打针').note, CUES[lang])
+  assert.deepEqual(ask('zh', '嗓子疼去打针', { ranker: 'related' }).items.map(x => x.id), [id])
+  assert.equal(ask('zh', UNRELATED.zh, { ranker: 'related' }).note, EMPTY.zh)
+  assert.equal(tool(dir, 'zh', 'memory_recall').run({ query: '嗓子疼去打针' }).note, FULL.zh, '完整档照旧请它用 memory_search')
+  setSealed(dir, { id })
+  assert.equal(ask('zh', '嗓子疼去打针').note, EMPTY.zh, '封存了的不算，也不让人看出来')
 })
 
 test('memory_recall 有结果时不带 note；limit: 0 时也不说没找到', t => {

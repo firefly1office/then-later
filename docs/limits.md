@@ -155,10 +155,11 @@ node adapters/cli/memory-cli.mjs purge --data <数据根目录> --yes true  # �
 
 图扩展的 `via.seeds` 按排名列出全部指向该条的基础命中 id，`seedCount` 等于数组长度。混合检索的 `hybridMatch` 可能是 `passage`、`verified` 或 `semantic`。自动递回的 `cuePrefilter` 默认为 `false`，可选 `short` 或 `any`。
 
-有两栏里的字，不是每个入口都搜得到，这是有意定的：
+有三栏里的字，不是每个入口都搜得到，这是有意定的：
 
 - 写在「场景」里的字，默认的 `recall` 和自动递回（`surface`）搜不到。换成 `--ranker hybrid` 或 `--ranker related`，或者用 `memory_search`，也会搜场景；宿主调 `surface`、`recall` 时选 `ranker: 'related'` 也会搜。
 - 写在「还没弄完」里的字，`recall`（换成 `hybrid` 也一样）、`memory_search` 和自动递回都搜不到。醒来那一段和回顾会列出几件；想多看几件，用 `memory-layers --layer working --limit 50`，或者用 `read`、`memory_read` 按时间翻。以后想搜得到，正文里也写一句。
+- 写下时留的线索（`recallCues`），`memory_search` 和命令行 `search` 会看；`recall`、`memory_recall` 和自动递回（`surface`）要选 `related` 档才看，别的档和 `memory_detail` 都不看。原样听见了某一句，`related` 档直接算想起来，标点、空格、大小写不同不要紧。不到三个字的（英文一个词算两个字）、全是虚词的、三四个字又夹在一长句里的，照平常那道关来。
 
 ## 召回语言
 

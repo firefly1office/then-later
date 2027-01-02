@@ -145,10 +145,11 @@ Import adds a seal if merging the logs would reveal a currently sealed experienc
 
 Graph expansion lists all contributing hit ids in rank order in `via.seeds`. The array length equals `seedCount`. Hybrid retrieval can return `passage`, `verified` or `semantic` in `hybridMatch`. For automatic recall, `cuePrefilter` defaults to `false` and also accepts `short` or `any`.
 
-Not every entry point searches these two fields. This is on purpose:
+Not every entry point searches these three fields. This is on purpose:
 
 - Words written in `scene` are not found by the default `recall` or by automatic recall (`surface`). Use `--ranker hybrid`, `--ranker related` or `memory_search` to search that field too. So do `surface` and `recall` when the host passes `ranker: 'related'`.
 - Words written in `unfinished` are not found by `recall` (`hybrid` included), `memory_search` or automatic recall. The waking passage and the recap list a few of these items; to see more, run `memory-layers --layer working --limit 50`, or browse by time with `read` or `memory_read`. If you want to be able to search for one later, put a sentence about it in the text as well.
+- Cues left when writing (`recallCues`) are searched by `memory_search` and the `search` command. `recall`, `memory_recall` and automatic recall (`surface`) look at them only with the `related` ranker; the other rankers and `memory_detail` ignore them. With `related`, hearing a cue word for word is a match by itself, whatever the punctuation, spacing or case. Cues shorter than three characters (an English word counts as two), cues made only of function words, and cues of three or four characters inside a longer clause go through the usual check instead.
 
 ## Recall language
 

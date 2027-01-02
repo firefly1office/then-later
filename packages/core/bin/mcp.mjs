@@ -34,6 +34,7 @@ import { layers, sourcedVisibleRows } from '../lib/memory-layers.js'
 import { recordInScope } from '../lib/scope-key.js'
 import * as waking from '../lib/waking.js'
 import { hasReminders, remindDay, remindedBy, remindLine, remindWords } from '../lib/remind.js'
+import { cuesOf } from '../lib/recall-cues.js'
 import * as chapterEvents from '../lib/chapter-events.js'
 import * as recapLib from '../lib/recap.js'
 import * as book from '../lib/book.js'
@@ -198,6 +199,11 @@ export const EMPTY_RECALL_NOTE = Object.freeze({
   en: "This search found no matching experiences. You can say you're unsure or ask for more context. Don't invent details.",
   zh: '这次没有找到相关的经历。可以说不确定，或者请对方补充，但不要编造。'
 })
+// 精简档没有 memory_search。看得见的里头有写过线索的，才说一声 related 会看它们
+export const TRY_RELATED_NOTE = Object.freeze({
+  en: ' Some entries were written with cues; only ranker: "related" looks at them, so try again with it.',
+  zh: '有几件写下时留过线索，用 ranker: "related" 再找一遍才会看它们。'
+})
 // 接在查空那句后面的半句：memory_recall 门槛高，查空不等于库里没有。memory_search 用得上时才接。
 // 改它要同时改测试（tests/empty-recall-note.test.mjs）
 export const TRY_SEARCH_NOTE = Object.freeze({
@@ -340,13 +346,13 @@ export function buildTools(cfg) {
     },
     {
       name: 'memory_recall', title: say('想起', 'Recall'), annotations: READ,
-      description: recallIs.en + ' For paraphrases choose hybrid. For follow-ups supply the previous topic as context. An empty result means this search found nothing: you can say you are unsure or ask for more context, but do not invent details. Sealed experiences are never recalled. Without who, only literal lists recent entries for an empty query. Optional candidates are unconfirmed textual matches; read their sources before using them.（' + recallIs.zh + '换说法可用 hybrid，追问可带上一轮的话题。查空只说明这次没找到：可以说不确定或请对方补充，但不要编。封存的经历不召回。不带 who 时，只有字面检索会在空查询时列出最近几条。可选候选只表示字面相关，使用前请翻原文核实。）',
+      description: recallIs.en + ' For paraphrases choose hybrid. To use the cues left in memory_write choose related. For follow-ups supply the previous topic as context. An empty result means this search found nothing: you can say you are unsure or ask for more context, but do not invent details. Sealed experiences are never recalled. Without who, only literal lists recent entries for an empty query. Optional candidates are unconfirmed textual matches; read their sources before using them.（' + recallIs.zh + '换说法可用 hybrid，要看写下时留的线索用 related，追问可带上一轮的话题。查空只说明这次没找到：可以说不确定或请对方补充，但不要编。封存的经历不召回。不带 who 时，只有字面检索会在空查询时列出最近几条。可选候选只表示字面相关，使用前请翻原文核实。）',
       inputSchema: S({
         query: str(say('写两三个词，别写整句问话，比如：小周 搬家', 'Two or three keywords, not a full question. For example: Zhou moving')),
         who: strs(say('可选：只在这个人在场的里头找，名字跟写下时一样；写几个就要他们都在场。在场的不一定是说话的人。对得上的不够数，拿最近的几件补上，标着 latest。开了 candidates 又有候选时不补。带 who 就按事情的先后排，最新的在最后', 'Optional: look only within your times with this person, spelled as when written; with several names, all of them were there. Being there does not mean they are the one speaking. If too few match, recent entries marked latest fill the gaps unless you requested candidates and got some. Results then run from old to new')),
         candidates: { type: 'boolean', description: say('附上字面相关、尚待查证的记录', 'Also return records that only share wording and still need checking') }, excerptChars: { type: 'integer', minimum: 80, maximum: Number.MAX_SAFE_INTEGER, description: say('每段原文的节选字数', 'Characters to excerpt from each original') }, limit: atMost(say('最多几条，默认 3，超过 50 按 50 算', 'At most how many, default 3. Anything over 50 counts as 50')),
         mode: { type: 'string', enum: ['strict', 'loose'], description: say('字面检索的门槛，默认 strict', 'Threshold for literal search, default strict') },
-        ranker: { type: 'string', enum: ['literal', 'hybrid', 'verified', 'related'], description: say('related 按主动搜索的顺序找，头一件不够像就不算命中。verified 是实验选项，用原文核对额外候选。带 who 时各档都可能补上最近几件（latest）。', 'related uses search ranking and requires a strong first match. verified (experimental) checks extra candidates against the originals. With who, any ranker may add recent entries marked latest.') },
+        ranker: { type: 'string', enum: ['literal', 'hybrid', 'verified', 'related'], description: say('related 按字面和写下时留的线索（recallCues）排先后，头一件不够像就不算命中，别的档不看线索。verified 是实验选项，用原文核对额外候选。带 who 时各档都可能补上最近几件（latest）。', 'related ranks by wording and by the cues left when writing (recallCues) and requires a strong first match; the other rankers ignore cues. verified (experimental) checks extra candidates against the originals. With who, any ranker may add recent entries marked latest.') },
         context: str(say('可选，同一会话上一轮的话题。只配合 hybrid（默认）、verified 或 related。', 'Optional: the previous topic. Use with hybrid (default), verified or related.')), asOf: ASOF
       }),
       run: (a) => {
@@ -383,10 +389,11 @@ export function buildTools(cfg) {
         // 卡上平常只有最后补的那句。最后提到的是前面补的，摆到那件时也带上，不然就被盖住了
         const withMention = (r) => (r.id === mention?.id && mention.matchedLater ? { ...r, matchedLater: r.later.filter((note) =>
           [...(r.matchedLater ?? []), ...mention.matchedLater].some((one) => one.at === note.at && one.thought === note.thought)) } : r)
+        const cuesLeft = () => !canSearch() && ranker !== 'related' && exp.loadAll(M, { asOf: options.asOf }).some((r) => cuesOf(r).length)
         const notes = [latest.size ? LATEST_NOTE[lang] : n === 0 || found.length ? null : candidates.length ? CANDIDATES_ONLY_NOTE[lang]
           // 重号的后几行不拿来补最近几件，按人翻却能翻到。
           : everyone?.some(withPeople(who)) ? EMPTY_RECALL_NOTE[lang]
-          : everyone ? nobodyNote(everyone, who, lang, findTool()) : EMPTY_RECALL_NOTE[lang] + (canSearch() ? TRY_SEARCH_NOTE[lang] : ''),
+          : everyone ? nobodyNote(everyone, who, lang, findTool()) : EMPTY_RECALL_NOTE[lang] + (canSearch() ? TRY_SEARCH_NOTE[lang] : cuesLeft() ? TRY_RELATED_NOTE[lang] : ''),
         lastMention && MENTION_NOTE[lang]].filter(Boolean)
         const card = (r) => ({
           id: r.id, day: r.day, ...(happenedOn(r) ? { happened: happenedOn(r) } : {}), weight: r.weight, ...(latest.has(r) ? { latest: true } : {}), ...(r.hybridEvidence ? { evidence: r.hybridEvidence } : {}),
@@ -485,7 +492,7 @@ export function buildTools(cfg) {
         episode: str(say('可选，搜索时同一段对话里的几条用同一个名字分组。去掉首尾空白后 1–200 字', 'Optional: use the same name to group entries from one conversation in search. Use 1–200 characters after trimming spaces')),
         who: strs(say('跟谁，每个名字最多 100 字，同一个人每次写成一样的；几个人都在场就都写上。以后再碰见，才翻得出跟对方的上几回。没有别人就不填', 'Optional: who it was with, up to 100 characters per name. Use the same name for the same person every time, and list everyone who was there. This is how you find your last times with them when you meet again')), scene: str(say('当时的场景，可不填', 'Optional: the scene at the time')), thought: str(say('当时的想法，可不填', 'Optional: the thought at the time')),
         feeling: strs(say('当时的感觉词，建议 1–3 个，最多 8 个', 'Feelings at the time, ideally 1–3 words, up to 8')), unfinished: str(say('还没弄完的事，可不填', 'Optional: something not finished yet')),
-        recallCues: strs(say('给以后留 3 到 5 句线索：到时候会听见的那句话，或者正要做的那件事。每句 4 到 16 个字（最多 120），先写不想起来就会出事、会做错的场合，少重复原文的词，不编新的事实，没有就不填。只拿来找这件事，不会当成发生过的事显示', 'Leave 3 to 5 cues for later: words someone may say, or something they may be about to do. One short line each, 3 to 10 words (up to 120 characters). Start with cases where forgetting would cause harm or mistakes, avoid repeating the original wording, invent no facts, and leave it empty if none fit. Cues only help find this entry and are never shown as things that happened')),
+        recallCues: strs(say('给以后留 3 到 5 句线索：到时候会听见的那句话，或者正要做的那件事。每句 4 到 16 个字（最多 120），先写不想起来就会出事、会做错的场合，少重复原文的词，不编新的事实，没有就不填。只拿来找这件事，' + (canSearch() ? 'memory_search 和 ' : '') + 'memory_recall 的 related 档会看，不会当成发生过的事显示', 'Leave 3 to 5 cues for later: words someone may say, or something they may be about to do. One short line each, 3 to 10 words (up to 120 characters). Start with cases where forgetting would cause harm or mistakes, avoid repeating the original wording, invent no facts, and leave it empty if none fit. Cues only help find this entry, through ' + (canSearch() ? 'memory_search or ' : '') + 'memory_recall with ranker related, and are never shown as things that happened')),
         ...(canSetReminders ? {
           remindOn: str(say('和 unfinished 一起写，填今天或以后的日期（YYYY-MM-DD）。醒来时列出的到期事项最多 3 件。改期先用 memory_unfinished 结案，再带 confirm: true 另写一件', 'Use with unfinished. Give today or a future date (YYYY-MM-DD). Waking shows up to 3 due items. To reschedule, mark this one done with memory_unfinished and write another with confirm: true')),
           remindWhen: strs(say('和 unfinished 一起写，最多填 3 个具体的词。memory_recall 或 memory_search 查到这些词时，每次最多附一件提醒', 'Use with unfinished. Give up to 3 specific words. A matching memory_recall or memory_search query includes at most one reminder'))
