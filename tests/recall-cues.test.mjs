@@ -73,6 +73,36 @@ test('原文一个词、线索一个词不能凑成两个证据', (t) => {
   assert.equal(surface(dir, { chatKey: 'local:owner', text: 'marble otter cedar', ranker: 'related' }).reason, 'no-hit')
 })
 
+// 二十几件跟线索不沾边的
+const others = ['陶罐', '口琴', '雨靴', '台历', '铜铃', '毛毡'].flatMap((thing, i) => [0, 1, 2, 3].map(n => row('other' + i + n, '把第' + n + '个' + thing + '搬到了阁楼，擦了好几遍。')))
+
+test('线索整句听见了就想得起来，哪怕只对上一个词；标点、空格、大小写、全半角不同都算', (t) => {
+  const dir = writeStore(tmp(t), { exp: [
+    row('key', '花盆底下还有一把。', ['钥匙呢', '进不了门', 'locked out']),
+    row('allergy', '对头孢过敏。', ['嗓子疼，去打个针', '发烧了怎么办']), ...others] })
+  const heard = { 钥匙呢: 'key', '我的钥匙呢？？': 'key', '完了，进不了门。': 'key', 'Ｌocked  OUT!': 'key',
+    '嗓子疼 去打个针': 'allergy', '发烧了怎么办…': 'allergy', '医生刚才问我要不要紧，我说嗓子疼去打个针就行': 'allergy' }
+  for (const [text, id] of Object.entries(heard)) {
+    assert.deepEqual(recall(dir, text, { ranker: 'related' }).map(hit => [hit.id, hit.foundBy]), [[id, 'cue']], text)
+    const answer = surface(dir, { chatKey: 'local:owner', text, ranker: 'related', unsure: true })
+    assert.deepEqual([answer.id, answer.via, answer.unsure], [id, 'cue', undefined], text)
+  }
+})
+
+test('短线索夹在长句里、只剩虚词、英文只碰上半个词：不算整句听见', (t) => {
+  const dir = writeStore(tmp(t), { exp: [row('trip', '想看一回雪山。', ['去哪儿', '那个怎么样', '钥匙']), row('art', 'She paints on Sundays.', ['art class']), ...others] })
+  for (const text of ['你昨天晚上电话也不接到底去哪儿了呀', '那个怎么样', '钥匙', 'the start classes are full']) {
+    assert.deepEqual(recall(dir, text, { ranker: 'related' }), [], text)
+  }
+})
+
+test('头名只沾到一个词、没过关：后头整句听见的照样给，别的不跟着给；头名过了关，先后不变', (t) => {
+  const dir = writeStore(tmp(t), { exp: [row('boots', '雨靴雨靴', undefined), row('key', '花盆底下还有一把。', ['钥匙呢']), row('walk', '钥匙扣是蓝色的。', undefined), ...others] })
+  assert.deepEqual(recall(dir, '钥匙呢，雨靴', { ranker: 'related' }).map(hit => hit.id), ['key'])
+  const more = writeStore(tmp(t), { exp: [row('walk', '昨天去西山徒步，走到半山腰下雨了。', undefined), row('key', '花盆底下还有一把。', ['钥匙呢']), ...others] })
+  assert.deepEqual(recall(more, '昨天去西山徒步下雨了。钥匙呢', { ranker: 'related' }).map(hit => hit.id), ['walk', 'key'])
+})
+
 test('没线索、没新参数：旧夹具逐字节一致', (t) => {
   const fixture = JSON.parse(fs.readFileSync(new URL('./fixtures/recall-cues-baseline.json', import.meta.url), 'utf8'))
   const dir = writeStore(tmp(t), { exp: fixture.rows })

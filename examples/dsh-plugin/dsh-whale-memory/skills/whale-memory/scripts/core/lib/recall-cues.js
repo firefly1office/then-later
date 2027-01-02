@@ -1,5 +1,7 @@
 // 回忆线索只是将来可能听见的话，不是经历原文；展示路径一律不取它。
 import { inputError } from './write-receipt.js'
+import { RUN_ON, contains, fold } from './remind.js'
+import { contentUnits } from './query-match.js'
 
 export const RECALL_CUE_LIMITS = Object.freeze({ count: 5, minChars: 2, maxChars: 120 })
 
@@ -38,4 +40,30 @@ export function cuesOf(row) {
     }
     return cues
   } catch { return [] }
+}
+
+const MARKS = '\\p{P}\\p{S}\\p{Cf}\\uFE0F'
+const ONE = RUN_ON.source
+const GAPS = new RegExp('[' + MARKS + '\\s]+', 'gu')
+const LOOSE = new RegExp(' (?=' + ONE + ')|(?<=' + ONE + ') ', 'gu')
+const CLAUSES = new RegExp('[' + MARKS + '\\n\\r]+|\\s+(?=' + ONE + ')|(?<=' + ONE + ')\\s+', 'u')
+const PIECES = new RegExp(ONE + '|(?:(?!' + ONE + ')\\S)+', 'gu')
+const tidy = (folded) => folded.replace(GAPS, ' ').replace(LOOSE, '').trim()
+// 中文一个字算一个，英文一个词算两个
+const sizeOf = (text) => (text.match(PIECES) || []).reduce((n, one) => n + (RUN_ON.test(one) ? 1 : 2), 0)
+
+/**
+ * 这句话里，整句听见了某条线索没有。标点、空格、大小写、全半角不同不要紧。
+ * 不到三个字、全是虚词的不算；不到五个字的还要占住那一小句的一半，免得「去哪儿」碰上「你昨天到底去哪儿了」。
+ */
+export function hearCues(text) {
+  const said = fold(String(text ?? '').toWellFormed())
+  const whole = tidy(said)
+  const clauses = [whole, ...said.split(CLAUSES).map(tidy)].map((one) => [one, sizeOf(one)])
+  return (cue) => {
+    const key = tidy(fold(cue))
+    const size = sizeOf(key)
+    if (size < 3 || !contains(whole, key) || !contentUnits(key).length) return false
+    return size >= 5 || clauses.some(([one, length]) => length <= 2 * size && contains(one, key))
+  }
 }

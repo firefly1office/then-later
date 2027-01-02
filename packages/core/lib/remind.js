@@ -12,7 +12,7 @@ import { GRAM_STOP, skipEnglishRankingToken } from './search-tokens.js'
 export const REMIND_LIMITS = Object.freeze({ words: 3, minChars: 2, maxChars: 20, days: 7, due: 3, freshHours: 6 })
 
 // 名字中间的点、撇号有好几种写法，当成一样的
-const fold = (s) => s.normalize('NFKC').toLowerCase().normalize('NFC').replace(/[・•‧∙]/g, '·').replace(/[’‘ʼ]/g, "'")
+export const fold = (s) => s.normalize('NFKC').toLowerCase().normalize('NFC').replace(/[・•‧∙]/g, '·').replace(/[’‘ʼ]/g, "'")
 const WORD = /^[\p{L}\p{N}][\p{L}\p{N}\p{M} _·'.&+#-]*$/u
 
 // 天天都会说到的词，留了等于每句话都想起
@@ -20,9 +20,9 @@ const COMMON = new Set([...GRAM_STOP,
   '刚才', '为什么', '哪里', '你们', '一下', '好的', '嗯嗯', '哈哈', '谢谢', '早安', '晚安', '感觉', '喜欢', '开心', '说话', '聊天'])
 
 // 中文、日文、泰文不靠空格分词，韩文后面直接跟助词，按字找；别的文字要整个词对上，免得 art 碰上 start
-const RUN_ON = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u
+export const RUN_ON = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u
 const part = (c) => c && !RUN_ON.test(c) && /[\p{L}\p{M}\p{N}_]/u.test(c)
-function contains(text, key) {
+export function contains(text, key) {
   const first = part(String.fromCodePoint(key.codePointAt(0)))
   const last = part([...key].at(-1))
   for (let at = text.indexOf(key); at >= 0; at = text.indexOf(key, at + 1)) {

@@ -9,7 +9,7 @@ import * as laterEvents from './later-events.js'
 import { parseTime } from './instant.js'
 import * as unfinishedEvents from './unfinished-events.js'
 import { remindState } from './remind.js'
-import { recallCuesState } from './recall-cues.js'
+import { hearCues, recallCuesState } from './recall-cues.js'
 import * as sealEvents from './seal-events.js'
 import * as linkEvents from './link-events.js'
 import * as factKey from './fact-key.js'
@@ -1645,12 +1645,14 @@ function evidence(units, fieldTokens) {
 }
 
 // 接住半句才算说到了正题。长话容易冲淡占比，多凑齐一个词或领先一倍也算。
-// 原文整体是一个证据，每条线索各自是一个证据；两处各沾一个词不能拼成过关。
+// 原文整体是一个证据，每条线索各自是一个证据；两处各沾一个词不能拼成过关。线索整句听见了，直接算说到了。
 function relatedRank(rows, query, fallback, meaning = null) {
   const units = contentUnits(query).filter(x => !x.word || !skipEnglishRankingToken(x.u))
   const rank = rankAll(rows, query, meaning, { queryOnly: true })
   const { groups, ranking, records, literal = ranking } = rank
   const hasCues = records.some(record => record.cueTokens.length)
+  const hears = hasCues ? hearCues(query) : null
+  const heard = record => record.cueHit && record.cueTokens.some(({ field }) => hears(field.text))
   const scores = groups.map(group => group.score).sort((a, b) => b - a)
   const top = scores[0]
   const next = scores[1] || 0
@@ -1660,7 +1662,8 @@ function relatedRank(rows, query, fallback, meaning = null) {
       { ...evidence(units, record.fieldTokens), tokens: record.fieldTokens, by: 'words' },
       ...record.cueTokens.map(tokens => ({ ...evidence(units, [tokens]), tokens: [tokens], by: 'cue' }))
     ]
-    const strong = proofs.find(({ anchors, count, cover }) => {
+    const strong = proofs.find(({ anchors, count, cover, tokens, by }) => {
+      if (by === 'cue' && hears(tokens[0].field.text)) return true
       // 小库里共有词分值低。落后太远的，得同时够三个词、接住半句才留。
       if (group.score < top / 2 && (cover < 0.5 || count < 3)) return false
       return !(anchors.size < 2 || count < 2 || (count < 3 && cover < 0.5 && group.score < 2 * next))
@@ -1678,6 +1681,7 @@ function relatedRank(rows, query, fallback, meaning = null) {
     if (!units.length) return
     let order = literal
     let first = null // 按意思递出去的那一条
+    let heardOnly = false // 头名没过关，往后只剩线索整句听见了的还给
     if (rank.vectors?.used) {
       // 过了线的里头，字面、意思合起来最靠前的那件。没过线的只沾到一个词、碰巧排在它前头，不挡它
       const group = groups[ranking.find(i => groups[i].nearest.via) ?? ranking[0]]
@@ -1694,14 +1698,15 @@ function relatedRank(rows, query, fallback, meaning = null) {
         // 不够像就不给，也不退回字面那道关。「拿不准也递」的照旧要沾一个词，头名这组里谁沾了就是谁
         if (fallback) fallback.hit = group.records.filter(one => one.matched).map(one => weigh(group, one)?.hit).find(Boolean)
         // 字面最高的那组一段向量都没有（刚写下的、旧格式的、依据封存了的），说不上像不像，照字面那道关
-        if (!literal.length || groups[literal[0]].nearest.similarity > -Infinity) return
+        heardOnly = !literal.length || groups[literal[0]].nearest.similarity > -Infinity
+        if (heardOnly && !hasCues) return
       }
     }
     for (const i of order) {
       const group = groups[i]
       let accepted = Boolean(first)
       for (const record of group.records) {
-        if (!record.matched || record === first) continue
+        if (!record.matched || record === first || (heardOnly && !heard(record))) continue
         const found = weigh(group, record)
         if (!found) continue
         if (found.sure) {
@@ -1710,7 +1715,10 @@ function relatedRank(rows, query, fallback, meaning = null) {
         // 同组里可能还有过关的记录，先留一件，不混进召回结果。
         } else if (fallback && !first && i === order[0] && !fallback.hit) fallback.hit = found.hit
       }
-      if (!accepted && i === order[0]) return
+      if (!accepted && i === order[0]) {
+        if (!hasCues) return
+        heardOnly = true
+      }
     }
   })()
   output.vectors = rank.vectors

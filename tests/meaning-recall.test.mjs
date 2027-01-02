@@ -91,6 +91,17 @@ test('surface 只递意思头名且过门槛的记录；不过门槛不退回字
 })
 
 
+test('接了向量、没有一件过门槛：线索整句听见了照样给，只沾到词的仍不给', async (t) => {
+  const dir = tmp(t)
+  const id = addExperience(dir, { text: '花盆底下还有一把', recallCues: ['钥匙呢'] }).id
+  addExperience(dir, { text: '钥匙扣是蓝色的' })
+  await refreshVectors(dir, { embed: embedFor({}), embedKind: KIND })
+  const ask = text => surface(dir, { chatKey: 'local:owner', text, ranker: 'related', vector: [1, 0], embedKind: KIND })
+  const heard = ask('我的钥匙呢')
+  assert.deepEqual([heard.id, heard.via, heard.vectors], [id, 'cue', { used: true }])
+  assert.equal(ask('蓝色的钥匙').reason, 'no-hit')
+})
+
 test('门槛：不满 20 条取第 1 个，满 20 条取第 2 个；一段都没有就永远过不了', () => {
   const calm = Array.from({ length: 100 }, (_, i) => i === 0 ? [1, 0] : [0, 1])
   const passages = [{ key: 'a', vector: [1, 0] }, { key: 'b', vector: [-1, 0] }]
