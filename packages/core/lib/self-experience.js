@@ -1658,15 +1658,25 @@ function sharesAsked(anchors, keys) {
   const count = [...parts].reduce((n, part) => n + (part.length > 1 ? 1 : 0.5), 0)
   return count >= 3 || (count >= 2 && shared.length === Math.min(anchors.size, keys.size))
 }
-// 说的是不是同一件事，拿两件自己的话比：至少共用两个词，话短的那件有一半说的是它
-function sameMatter(...rows) {
-  const [one, other] = rows.map(row => contentUnits(row.then.text).filter(x => !x.word || !skipEnglishRankingToken(x.u)))
+// 取消、改期这类的说法。只拿来认是不是同一件事、排先后，不拿来断定真取消了
+const CHANGED = /取消|作废|推迟|延期|泡汤|黄了|算了|提前到|改[期天到在成去]|换[到成]|退[了掉]|不[去来办约要]了|[去来赶办]不[了成]|没[去来办约]成|cancel|postpon|reschedul|call(?:ed|ing)? (?:it )?off|(?:moved|pushed) (?:back )?to|fell through|can['’]?t make it|not going|instead/iu
+const saysChanged = row => CHANGED.test(row.then.text)
+// 说的是不是同一件事，拿两件自己的话比：至少共用两个词，话短的那件有一半说的是它。
+// 写着取消、改期的常常还搭上个缘故（「青岛不去了，小雨要加班」），够三分之一就算
+function sameMatterAs(row) {
+  const unitsOf = text => contentUnits(text).filter(x => !x.word || !skipEnglishRankingToken(x.u))
   const wordsOf = units => new Set(units.flatMap(x => x.word ? [x.u] : x.pairs))
-  const known = wordsOf(one), shared = [...wordsOf(other)].filter(word => known.has(word))
-  const said = new Set(shared.flatMap(word => /^[a-z]+$/.test(word) ? [word] : [...word]))
-  return shared.length > 1 && said.size * 2 >= Math.min(...[one, other].map(units => new Set(units.map(x => x.u)).size))
+  const own = unitsOf(row.then.text), known = [...wordsOf(own)]
+  return ({ then: { text } }) => {
+    // 一库里绝大多数跟它不相干，先看有没有两个一样的词，省得条条切词
+    const lower = String(text || '').toLowerCase()
+    if (known.filter(word => lower.includes(word)).length < 2) return false
+    const units = unitsOf(text), words = wordsOf(units), shared = known.filter(word => words.has(word))
+    const said = new Set(shared.flatMap(word => /^[a-z]+$/.test(word) ? [word] : [...word]))
+    return shared.length > 1 && said.size * (CHANGED.test(lower) ? 3 : 2) >= Math.min(...[own, units].map(list => new Set(list.map(x => x.u)).size))
+  }
 }
-// 两件该不该一起给。near：听见线索才递的那件自带，问句里别的话会冲淡共用的词，光看问句不够
+// 两件该不该一起给。near：不是靠问句里的词想起来的那件自带（听见线索的、按意思的），光看问句不够
 const goesWith = (first, other) => isLater(first.hit, other.hit) && (sharesAsked(first.anchors, other.anchors) || Boolean(first.near?.(other)))
 
 // 接住半句才算说到了正题。长话容易冲淡占比，多凑齐一个词或领先一倍也算。
@@ -1708,20 +1718,40 @@ function relatedRank(rows, query, fallback, meaning = null) {
     let order = literal
     let first = null // 按意思递出去的那一条
     let heardOnly = false // 头名没过关，往后只剩线索整句听见了的还给
-    const given = [] // 线索整句听见了、递出去的
-    const left = [] // 沾了词、没过关的
+    const shown = new Set() // 递出去的
+    const rest = [] // 每件后来另记的，紧跟着给过一件以后剩下的
+    // 后来另记的那件（「取消了」）过不了关：问句里没有它的词，或者让别的话冲淡了。不带上就只剩约好那半句。
+    // 不止一件的，先给写着取消、改期的，再给最近的
+    const followUps = one => groups.flatMap(group => group.records
+      .filter(record => record.scoreable && !shown.has(record) && isLater(one.hit, record.row))
+      .map(record => ({ record, group, hit: record.row, anchors: record.ownHit ? evidence(units, record.fieldTokens).anchors : new Set() }))
+      .filter(other => goesWith(one, other)))
+      .sort((a, b) => saysChanged(b.hit) - saysChanged(a.hit) || happenedAt(b.hit) - happenedAt(a.hit))
+    const take = ({ record, group, anchors }, score) => {
+      shown.add(record)
+      return { hit: weigh(group, record)?.hit ?? { ...record.row, matchedIn: [], matchedLater: [] }, anchors, score }
+    }
+    // 不是靠问句里的词想起来的（线索整句听见了的、按意思过了线的），后来那件紧跟着给，不排到最后让条数挤掉；别的等大家都给完再给
+    function* giveWithNext(one) {
+      yield one
+      const [next, ...others] = followUps(one)
+      rest.push(...others)
+      if (next) yield take(next, one.score)
+    }
     if (rank.vectors?.used) {
       // 过了线的里头，字面、意思合起来最靠前的那件。没过线的只沾到一个词、碰巧排在它前头，不挡它
       const group = groups[ranking.find(i => groups[i].nearest.via) ?? ranking[0]]
       const { record, via, own } = group.nearest
       if (via) {
         first = record
+        shown.add(record)
         order = ranking
         const later = via === 'meaning' ? own.field.laterIndex : undefined
         const hit = { ...record.row, matchedIn: [via === 'cue' ? 'cue' : later === undefined ? 'then' : 'later'],
           matchedLater: later === undefined ? [] : [record.row.later[later]], foundBy: via }
-        // 配对仍只看头名的字面锚；意思命中不能替后来的记录放宽证据。
-        yield { hit, anchors: evidence(units, record.fieldTokens).anchors, score: group.score }
+        const alike = sameMatterAs(hit)
+        // 配对仍看字面：问句里对上的词，或者两件自己的原话。像不像不能替后来的记录放宽证据
+        yield* giveWithNext({ hit, anchors: evidence(units, record.fieldTokens).anchors, score: group.score, near: other => alike(other.hit) })
       } else {
         // 不够像就不给，也不退回字面那道关。「拿不准也递」的照旧要沾一个词，头名这组里谁沾了就是谁
         if (fallback) fallback.hit = group.records.filter(one => one.matched).map(one => weigh(group, one)?.hit).find(Boolean)
@@ -1734,22 +1764,21 @@ function relatedRank(rows, query, fallback, meaning = null) {
       const group = groups[i]
       let accepted = Boolean(first)
       for (const record of group.records) {
-        if (!record.matched || record === first) continue
+        if (!record.matched || shown.has(record)) continue
         const heard = hasCues && hearsCue(record)
-        if (heardOnly && !heard) { left.push([group, record]); continue }
+        if (heardOnly && !heard) continue
         const found = weigh(group, record, heardOnly)
         if (!found) continue
         if (found.sure) {
           accepted = true
+          shown.add(record)
           const one = { hit: found.hit, anchors: found.anchors, score: group.score }
           if (heard) {
-            one.near = other => sharesAsked(evidence(units, record.fieldTokens).anchors, other.anchors) || sameMatter(one.hit, other.hit)
-            given.push(one)
-          }
-          yield one
+            const { anchors } = evidence(units, record.fieldTokens), alike = sameMatterAs(one.hit)
+            yield* giveWithNext({ ...one, near: other => sharesAsked(anchors, other.anchors) || alike(other.hit) })
+          } else yield one
           continue
         }
-        left.push([group, record])
         // 同组里可能还有过关的记录，先留一件，不混进召回结果。
         if (fallback && !first && i === order[0] && !fallback.hit) fallback.hit = found.hit
       }
@@ -1758,12 +1787,7 @@ function relatedRank(rows, query, fallback, meaning = null) {
         heardOnly = true
       }
     }
-    // 听见线索就递的那件没过平常那道关。后来另记的那件（「取消了」）一样会被问句里别的话冲淡、过不了关，不带上就只剩约好那半句
-    for (const [group, record] of left) {
-      if (!given.some(one => isLater(one.hit, record.row))) continue
-      const other = { hit: record.row, anchors: evidence(units, record.fieldTokens).anchors, score: group.score }
-      if (given.some(one => goesWith(one, other))) yield { ...other, hit: weigh(group, record)?.hit ?? record.row }
-    }
+    for (const other of rest) if (!shown.has(other.record)) yield take(other, other.group.score)
   })()
   output.vectors = rank.vectors
   return output

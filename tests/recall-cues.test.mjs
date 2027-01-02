@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { addExperience, loadAll, recall, renderTwoPart } from '../packages/core/lib/self-experience.js'
+import { addExperience, loadAll, recall, renderTwoPart, setSealed } from '../packages/core/lib/self-experience.js'
 import { cueList, cuesOf } from '../packages/core/lib/recall-cues.js'
 import { surface } from '../packages/core/lib/injection.js'
 import { projectRecord } from '../packages/core/lib/search-core.js'
@@ -198,6 +198,58 @@ test('跟着给的只有后来的、同一批人的：更早的、跟别人的�
   for (const query of ['对了，周六去西山吗？我看看要不要带水', '带水吗？周六去西山吗']) {
     const answer = surface(dir, { chatKey: 'local:owner', text: query, ranker: 'related' })
     assert.deepEqual([answer.id, answer.also], ['plan', undefined], query)
+  }
+})
+
+test('只靠线索想起来、问句里一个原话的词都没有：取消的那条也紧跟着给，别的约不挤掉它', (t) => {
+  const pairs = {
+    周末有什么安排: ['约好周六和小林去西山爬山', '小林扭伤了脚，周六去西山爬山取消了', ['周末有什么安排', '周末有什么安排？', '这周末有什么安排']],
+    要不要带泳衣: ['答应小雨下周去青岛看海', '青岛不去了，小雨要加班', ['要不要带泳衣', '要不要带泳衣呢']],
+    晚上吃什么: ['订了今晚七点的海底捞', '海底捞那桌退掉了', ['晚上吃什么']]
+  }
+  for (const [cue, [text, off, asks]] of Object.entries(pairs)) {
+    const plan = on(row('plan', text, [cue]), 1), gone = on(row('off', off), 3)
+    const dir = writeStore(tmp(t), { exp: [plan, on(row('cat', '楼下的猫生了三只小猫'), 4), gone, ...others] })
+    for (const query of asks) {
+      const answer = surface(dir, { chatKey: 'local:owner', text: query, ranker: 'related' })
+      assert.deepEqual([answer.id, answer.also, answer.via], ['plan', ['off'], 'cue'], query)
+      assert.ok(answer.block.indexOf(text) < answer.block.indexOf(off), query)
+      assert.deepEqual(recall(dir, query, { ranker: 'related', limit: 9 }).map(hit => [hit.id, hit.matchedIn]), [['plan', ['cue']], ['off', []]], query)
+    }
+    // 听见的不止一件：取消那条紧跟着自己那件，不排到最后让条数挤掉
+    const more = writeStore(tmp(t), { exp: [plan, gone, on(row('tea', '跟阿梅说好一起喝茶', [cue]), 2), on(row('walk', '答应陪爸爸散步', [cue]), 2), ...others] })
+    const ids = recall(more, cue, { ranker: 'related', limit: 4 }).map(hit => hit.id)
+    assert.deepEqual([...ids].sort(), ['off', 'plan', 'tea', 'walk'])
+    assert.equal(ids.indexOf('off'), ids.indexOf('plan') + 1, ids.join())
+    // 只翻跟某个人的时，条数卡在两条也不丢
+    const his = writeStore(tmp(t), { exp: [on(plan, 1, '小林'), on(gone, 3, '小林'), ...others] })
+    assert.deepEqual(recall(his, cue, { ranker: 'related', limit: 2, personId: '小林' }).map(hit => hit.id).sort(), ['off', 'plan'])
+  }
+})
+
+test('后来说起它的不止一件：先给写着取消、改期的，再给最近的；更早的、跟别人的、助手说的、封存了的都不带', (t) => {
+  const plan = on(row('plan', '约好周六和小林去西山爬山', ['周末有什么安排']), 5)
+  const said = on(row('said', '周六去西山爬山取消了吧'), 9)
+  said.then.state.speaker = 'assistant'
+  const dir = writeStore(tmp(t), { exp: [on(row('before', '想和小林去西山爬山'), 3), on(row('water', '给周六去西山爬山买了水'), 6), on(row('off', '周六去西山爬山取消了'), 7),
+    on(row('other', '周六去西山爬山取消了'), 8, '阿周'), said, on(row('noodle', '在西山脚下吃了碗面'), 10), plan, ...others] })
+  const answer = surface(dir, { chatKey: 'local:owner', text: '周末有什么安排', ranker: 'related' })
+  assert.deepEqual([answer.id, answer.also], ['plan', ['off']])
+  assert.deepEqual(recall(dir, '周末有什么安排', { ranker: 'related', limit: 9 }).map(hit => hit.id), ['plan', 'off', 'water'])
+  assert.ok(setSealed(dir, { id: 'off', sealed: true }).ok)
+  assert.deepEqual(surface(dir, { chatKey: 'local:owner', text: '周末有什么安排', ranker: 'related' }).also, ['water'])
+  // 取消以后还写过别的，照样先给取消那条；两回都改过的给后一回
+  const text = { off: '周六去西山爬山取消了', photo: '翻到上回和小林去西山爬山的照片', again: '和小林说好西山爬山改到下个月' }
+  const order = (...days) => surface(writeStore(tmp(t), { exp: [plan, ...days.map((id, i) => on(row(id, text[id]), 7 + i)), ...others] }), { chatKey: 'local:owner', text: '周末有什么安排', ranker: 'related' }).also
+  assert.deepEqual(order('off', 'photo'), ['off'])
+  assert.deepEqual(order('off', 'again', 'photo'), ['again'])
+  assert.deepEqual(order('photo'), ['photo'])
+})
+
+test('跟着给的那条，共用的词不够就不认：只共用一个词的、话里大半说别的', (t) => {
+  for (const text of ['西山那家面馆取消了外卖', '小林说他表弟的婚礼在海南办，来回机票、酒店、礼金一共花了两万多，累得下飞机就睡了', '下午去把自行车的刹车线换成了新的']) {
+    const dir = writeStore(tmp(t), { exp: [on(row('plan', '约好周六和小林去西山爬山', ['周末有什么安排']), 1), on(row('far', text), 3), ...others] })
+    assert.deepEqual(surface(dir, { chatKey: 'local:owner', text: '周末有什么安排', ranker: 'related' }).also, undefined, text)
   }
 })
 

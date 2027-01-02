@@ -305,6 +305,20 @@ test('约好了又取消，写在同一段对话里：没有一件过线、只�
   assert.equal(ask3(dir, '周六要不要带水').reason, 'no-hit')
 })
 
+test('约好了又取消，问句里一个原话的词都没有：按意思想起来的、线索过了线的，也一起递', async (t) => {
+  const plan = '约好周六和小林去西山爬山', off = { text: '小林扭伤了脚，周六去西山爬山取消了', like: -0.5 }, aside = { text: '楼下的猫生了三只小猫', like: 0.3 }
+  for (const [via, first] of [['meaning', { text: plan, like: 0.9 }], ['cue', { text: plan, like: -0.5, cues: { 周末有什么安排: 0.9 } }]]) {
+    const { dir, ids } = await build(t, [{ text: '想去西山爬山', like: -0.5 }, first, aside, off])
+    const found = ask3(dir, '礼拜天干点什么')
+    assert.deepEqual([found.id, found.also, found.via], [ids[1], [ids[3]], via])
+    assert.match(found.block, /取消了/)
+  }
+  // 后来没再说起它的，照旧只递一件
+  const { dir, ids } = await build(t, [{ text: plan, like: 0.9 }, aside, { text: '在西山脚下吃了碗面', like: 0.4 }])
+  const alone = ask3(dir, '礼拜天干点什么')
+  assert.deepEqual([alone.id, alone.also], [ids[0], undefined])
+})
+
 test('unsure：头名那组里别的句子沾了词，递沾词的那句；沾到的是后来写的，卡片说出是哪句', async (t) => {
   const talk = await build(t, [
     { text: '芦湾码头夜航班次原定八点', like: 0.1, state: { episode: '夜航' } },

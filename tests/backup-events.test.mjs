@@ -258,7 +258,7 @@ test('迁过库、两边都好好的：接着记、撤回、解除，旧包照�
   tool('migrate-storage', mem, '--write')
   backup({ data, out })
   // 迁过库以后平常只写 JSONL，库旧了不算丢
-  exp.setUnfinishedState(mem, { id, choice: 'open' })
+  assert.ok(exp.setUnfinishedState(mem, { id, choice: 'reopen' }).ok)
   exp.addExperience(mem, { text: '又起雾了' })
   let now = backup({ data, out, keep: 1 })
   assert.deepEqual([now.removed.length, now.warning], [1, undefined])
