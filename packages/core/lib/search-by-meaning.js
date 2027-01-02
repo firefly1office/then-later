@@ -49,18 +49,19 @@ export function createMeaningSearch(dir, { embed, embedKind, readonly = false, s
   // 还有剩的在后台接着补。正在补就不另起一趟，后台那截也不用等
   function fill(options, signal) {
     if (first || now() < fillAgain || stamp(dir, [...SOURCES, VECTORS_FILE]) === settled) return first
-    const part = async (max, only, skipCalm = false) => {
+    const part = async (max, only, more) => {
       const before = stamp(dir, SOURCES)
-      const { left } = await fillVectors(dir, { embed: (texts) => embed(texts, signal), embedKind, max, skip, signal, lockWait: LOCK_WAIT, only, prefixes, skipCalm })
+      const { left } = await fillVectors(dir, { embed: (texts) => embed(texts, signal), embedKind, max, skip, signal, lockWait: LOCK_WAIT, only, prefixes, ...more })
       if (!left) settled = before + ' ' + stamp(dir, [VECTORS_FILE]) // 该试的都试过了
       return left
     }
     first = (async () => {
       const visible = new Set(searchablePassages(dir, options).map(({ id, text }) => keyOf(id, text)))
       // 闲话都留给后台：有词对得上的问句用不着门槛，别让它干等
-      return part(FIRST, () => visible, true)
+      return part(FIRST, () => visible, { skipCalm: true })
     })()
-    whole = first.then((left) => left && part()).then((left) => { if (left) fillAgain = now() + quiet }).catch((error) => {
+    // 后台补闲话时又有人问，那一问排在这一批后头：一批最多占掉它能等的一半工夫
+    whole = first.then((left) => left && part(undefined, null, { calmPace: wait / 2, clock: now })).then((left) => { if (left) fillAgain = now() + quiet }).catch((error) => {
       if (signal?.aborted) return
       if (error?.code === 'SEARCH_EMBED_FAILED') askAgain = now() + quiet
       else fillAgain = now() + quiet

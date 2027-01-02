@@ -27,6 +27,7 @@ const alone = (id, text, min) => rec(id, text, { min, then: { state: { at: iso(m
 const SMALL = ['灯塔的窗坏了', '守夜的人换了灯', '晚饭吃的面'].map((text, i) => alone('v' + i, text, i))
 const days = (dir, count) => writeStore(dir, { exp: Array.from({ length: count }, (_, i) => alone('d' + i, '第' + i + '天，下雨', i)) })
 const open = (dir, embed, more = {}) => createMeaningSearch(dir, { embed, embedKind: KIND, ...more })
+const still = { now: () => 0 } // 钟停着：闲话一批送几句看服务快慢，数批数的别让机器忙闲掺进来
 const calmOf = (dir) => vectorLines(dir, { calm: true }).filter((row) => row?.type === 'calm').length
 const isBatch = (texts) => texts.length > 2 && !texts.some(isQuiz) // 成批补库里的（带着认模型的那句），不是在问、在考模型
 async function until(ok, what) {
@@ -44,7 +45,7 @@ async function calmDown(dir) {
 
 test('头一问先补上缺的，当场就用上；库没变，下一问只算问句；新写一条，只补那一条', async (t) => {
   const dir = writeStore(tmp(t), { exp: SMALL }), embed = fakeEmbed()
-  const search = open(dir, embed)
+  const search = open(dir, embed, still)
   assert.deepEqual((await search('灯塔', all)).vectors, USED)
   await calmDown(dir)
   assert.equal(embed.sent.length, 2 + 1 + 5 + 3 + 1 + 1 + 23, '问句、考题、原文；后台那趟再认一次模型，23 批闲话各带一句')
@@ -92,7 +93,7 @@ test('头一截只补这一问看得见的：别的会话那几批挂着不答�
 
 test('一次最多收十段的服务：每一批都收得下，头一问就用上，不用一段一段试', async (t) => {
   const dir = days(tmp(t), 20), base = fakeEmbed(), sizes = []
-  const search = open(dir, async (texts) => { sizes.push(texts.length); if (texts.length > 10) throw Object.assign(Error('batch size is invalid'), { status: 400 }); return base(texts) })
+  const search = open(dir, async (texts) => { sizes.push(texts.length); if (texts.length > 10) throw Object.assign(Error('batch size is invalid'), { status: 400 }); return base(texts) }, still)
   assert.deepEqual((await search('第7天', all)).vectors, USED)
   await calmDown(dir)
   assert.deepEqual(sizes, [2, 1, 10, 10, 10, 10, 5, 10, 10, 3, 1, ...Array(22).fill(10), 3], '问句、考题、原文三批；后台认一次模型，另有 23 批闲话')

@@ -204,7 +204,7 @@ function visibleRows(dir, { asOf = null, allows, strictEvidence = false } = {}, 
 const idsOf = (rows) => new Map(rows.map((row) => [row.id, row]))
 
 /**
- * 要算向量的字（refresh-vectors.js 用）：现在没封存、没撤回、出处也看得见的每一条，一段一个 { id, text }。
+ * 要算向量的字（refresh-vectors.js 用）：现在没封存、没撤回、出处也看得见的每一条，一段一个 { id, text }，线索多一个 cue: true。
  * 不给 view，哪个会话的都在里面：向量整个库共用一份，谁能看见谁，查的时候 allows 再挡。
  * view 是 { allows, asOf }：只要这一问看得见的那几段，补算时拿它排先后。
  */
@@ -218,7 +218,7 @@ export function searchablePassages(dir, view) {
     if (projected.meta.speaker === 'assistant') return []
     return [
       ...passagesOf(projected).map(({ text }) => ({ id: row.id, text })),
-      ...projected.cues.map(({ text }) => ({ id: row.id, text }))
+      ...projected.cues.map(({ text }) => ({ id: row.id, text, cue: true }))
     ]
   })
 }

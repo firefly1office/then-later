@@ -14,6 +14,7 @@ import { checkPrefixes, samePrefixes } from './embed-prefixes.js'
 
 const BATCH = 9 // 加上认模型那句是十段：有的服务一次最多收十段，多一段就整批不收
 const SAVE_EVERY = 256
+const CALM_SAVE = 45 // 闲话攒够这么多句就存一回：半路被杀掉，下回接着来
 const SHORTEST = 200 // 太长、服务收不下的，减半再试；减到这么多字还不行，才算这段算不出
 const OPTION_KEYS = new Set(['embed', 'embedKind', 'max', 'prefixes'])
 
@@ -32,10 +33,10 @@ const versions = (dir) => GROWS.map((name) => fileVersion(path.join(dir, name)))
 const head = (text, count) => Array.from(text).slice(0, count).join('')
 
 /**
- * refreshVectors 的里子，参数已经核过。另外多收四样，给 search-by-meaning.js 用：
+ * refreshVectors 的里子，参数已经核过。另外多收几样，给 search-by-meaning.js 用：
  * skip（Set）：算不出的那几段的键，这回不试；这回算不出的也记进去。signal：中止了，就算到手上这一批为止，存好再回来。
  * lockWait：写锁最多等几毫秒，不给就照库里的。only：回来一个键的 Set，这一趟只补这几段，别的都算在 left 里。
- * skipCalm：这一趟不补闲话，缺的也算在 left 里。
+ * skipCalm：这一趟不补闲话，缺的也算在 left 里。calmPace：一批闲话最多占住服务几毫秒，慢的服务就一批少送几句，不给就不管；clock 是拿来量的钟。
  * 回来的多一个 left：还有几段该试、这回没试成，是 max 到了、叫停了，或者赶上服务出错。
  */
 function requireFileOnly(dir) {
@@ -50,7 +51,7 @@ export async function fillVectors(dir, options) {
   }
 }
 
-async function fillFileVectors(dir, { embed, embedKind, max = Infinity, skip = new Set(), signal = null, lockWait, only = null, prefixes = { query: '', text: '' }, skipCalm = false }) {
+async function fillFileVectors(dir, { embed, embedKind, max = Infinity, skip = new Set(), signal = null, lockWait, only = null, prefixes = { query: '', text: '' }, skipCalm = false, calmPace = Infinity, clock = () => performance.now() }) {
   let size = 0
   const ask = async (texts, kind = 'text') => {
     // 宿主按长度截字，会把一个表情劈成两半；有的服务一见半个就整批不收
@@ -117,7 +118,14 @@ async function fillFileVectors(dir, { embed, embedKind, max = Infinity, skip = n
     if (now !== seen) {
       // 样子都在读之前记：读到一半又变了的，下回看得出来
       const before = [now, stamp(dir, HIDES), versions(dir)]
-      current = new Map(searchablePassages(dir).map((passage) => [keyOf(passage.id, passage.text), passage]))
+      const all = searchablePassages(dir)
+      const next = new Map()
+      // 线索排在最后：按意思找只等原文和后记补齐。跟原文一字不差的，算原文
+      for (const passage of [...all.filter(({ cue }) => !cue), ...all.filter(({ cue }) => cue)]) {
+        const key = keyOf(passage.id, passage.text)
+        if (!next.has(key)) next.set(key, passage)
+      }
+      current = next
       ;[seen, hides, was] = before
     }
     return current
@@ -134,7 +142,11 @@ async function fillFileVectors(dir, { embed, embedKind, max = Infinity, skip = n
   const still = () => versions(dir).every((now, n) => isAppendOnly(was[n], now)) && stamp(dir, HIDES) === hides ? current : passages()
   // 库读不出来就早说，不先去麻烦向量服务
   passages()
+  // 上一回 texts 段用了 took 毫秒，照这个快慢，下一批闲话送几句（每批另带认模型那句）
+  const paceOf = (took, texts) => Math.max(1, Math.min(BATCH, Math.floor(calmPace * texts / took) - 1))
+  const started = clock()
   try { probe = await askProbe() } catch { throw searchError('SEARCH_EMBED_FAILED') }
+  let step = paceOf(clock() - started, 1)
   // 每回往外送原文之前都现看一眼：等服务答话的工夫，可能又封存了、撤回了
   const planned = passages()
 
@@ -191,8 +203,8 @@ async function fillFileVectors(dir, { embed, embedKind, max = Infinity, skip = n
     const lines = [...kept.values(), ...add]
     const calmLines = [...keptCalm.values(), ...addCalm]
     if (!tidy || kept.size !== texts || keptCalm.size !== calmTexts || !same) {
-      const first = JSON.stringify({ v: 1, type: 'probe', model: embedKind, languages,
-        ...((prefixes.query || prefixes.text) ? { prefixes } : {}), vector: probe })
+      // 带前缀的写成 v 2：0.52 和更早的不认得前缀，让它当这份没有，别把没带前缀的掺进来
+      const first = JSON.stringify({ ...((prefixes.query || prefixes.text) ? { v: 2, prefixes } : { v: 1 }), type: 'probe', model: embedKind, languages, vector: probe })
       const nl = Buffer.from('\n')
       const chunks = [Buffer.from(first + '\n')]
       for (const { bytes } of kept.values()) chunks.push(bytes, nl)
@@ -235,14 +247,19 @@ async function fillFileVectors(dir, { embed, embedKind, max = Infinity, skip = n
       if (refused) skip.add(key)
       if (vector || refused || gone) done.left--
     })
-    if (fresh.size >= SAVE_EVERY) save()
+    // 原文刚补齐，往后只剩线索的，也先存一回：按意思找这就能用
+    const next = todo[i + BATCH]?.[1]
+    if (fresh.size >= SAVE_EVERY || (next?.cue && !batch[0][1].cue)) save()
   }
   // 先把记忆段落盘：闲话还没算完就叫停，也不丢掉这次已经补好的原文。
   if (fresh.size) save()
   // 闲话不占 max，也不改变原文段的 added / missing；有记忆时才需要这道门槛。
-  for (let i = 0; i < calmWanted.length && !down && !signal?.aborted; i += BATCH) {
-    const batch = calmWanted.slice(i, i + BATCH)
+  for (let i = 0; i < calmWanted.length && !down && !signal?.aborted;) {
+    const batch = calmWanted.slice(i, i + step)
+    i += batch.length
+    const begun = clock()
     const results = await compute(batch.map(([, { text }]) => text), () => true, 'query').catch(() => null)
+    step = paceOf(clock() - begun, batch.length + 1)
     down = !results
     if (down) break
     batch.forEach(([key, { index }], n) => {
@@ -252,6 +269,7 @@ async function fillFileVectors(dir, { embed, embedKind, max = Infinity, skip = n
       // 服务出了一次错的，跟原文一样留在 left 里，下回再试
       if (vector || refused) done.left--
     })
+    if (freshCalm.size >= CALM_SAVE) save()
   }
   save()
   if (down) throw searchError('SEARCH_EMBED_FAILED')
