@@ -30,6 +30,14 @@ function memDir(dataDir) {
   return path.join(dataDir, 'plugin-data', 'biomimetic-memory')
 }
 
+// 连记忆目录都没有，是 --data 填错了，不是空库：别报「成功、0 条」。多填、少填了一层的认得出来，直接说该填哪里
+function noLibrary(dataDir) {
+  const parent = path.dirname(dataDir)
+  const near = [path.dirname(parent), parent, path.join(dataDir, 'data')].find((dir) => fs.existsSync(memDir(dir)))
+  return '没找到记忆目录：' + memDir(dataDir) + '。--data 要填下面有 plugin-data 的那一层' + (near ? '，看着是 ' + near : '') + '。'
+    + '（No memory directory there. --data needs the folder that contains plugin-data' + (near ? ', which looks like ' + near : '') + '.）'
+}
+
 function readRows(dataDir) {
   const file = path.join(memDir(dataDir), EXPERIENCES)
   let raw = ''
@@ -37,7 +45,10 @@ function readRows(dataDir) {
     raw = decodeUtf8(fs.readFileSync(file))
   } catch (error) {
     // 只有"还没有经历文件"能当成空库；权限/磁盘错误必须停下来，不能报"成功、0 条"。
-    if (error?.code === 'ENOENT') return { rows: [], file }
+    if (error?.code === 'ENOENT') {
+      if (!fs.existsSync(memDir(dataDir))) throw new Error(noLibrary(dataDir))
+      return { rows: [], file }
+    }
     throw new Error('经历文件读不出来：' + String(error?.message || error))
   }
   if (raw === null) throw new Error(NOT_TEXT)
@@ -157,21 +168,27 @@ export function migrate({ dataDir, apply = false, backupDir = '' }) {
   if (invalid.length) {
     return { ok: false, error: '有 ' + invalid.length + ' 条经历没有 id，不能迁移（先在经历里补 id 再跑）。', invalid, experiences: rows.length }
   }
-  if (!apply) return { ok: true, dryRun: true, experiences: rows.length, eventsToCreate: events.length, ...(skipped.length ? { skipped } : {}) }
-  if (!events.length && !(kept.length && fs.existsSync(eventsFile(memDir(dataDir))))) return { ok: true, dryRun: false, experiences: rows.length, eventsCreated: 0, skipped }
+  const nothing = !events.length && !(kept.length && fs.existsSync(eventsFile(memDir(dataDir))))
+  if (!apply) {
+    const sums = nothing ? { fresh: [], matched: 0, removed: new Set() } : reconcile({ dataDir, rows, file, events, kept })
+    if (sums.error) return { ok: false, error: sums.error }
+    return { ok: true, dryRun: true, experiences: rows.length, eventsToCreate: sums.fresh.length, eventsMatched: sums.matched,
+      ...(sums.removed.size ? { eventsToRemove: sums.removed.size } : {}), ...(skipped.length ? { skipped } : {}) }
+  }
+  if (nothing) return { ok: true, dryRun: false, experiences: rows.length, eventsCreated: 0, skipped }
 
   // 整库写锁要包住「复核」和「换文件」：库的写者写经历时等的是这一把，只拿事件锁挡不住它们
   return withWriteLock(memDir(dataDir), () => applyMigration({ dataDir, backupDir, rows, file, rawText, events, kept, skipped }), { create: true })
 }
 
-function applyMigration({ dataDir, backupDir, rows, file, rawText, events, kept, skipped }) {
+// 对着事件文件和回执算账：哪几笔要新写、哪几笔上次已经搬进去了、哪几笔要撤出来。只读；预演和真做都问它，报的数才是同一回事
+function reconcile({ dataDir, rows, file, events, kept }) {
   const dir = memDir(dataDir)
   const ev = eventsFile(dir)
   const eventsExisted = fs.existsSync(ev)
   const existing = eventsExisted ? decodeUtf8(fs.readFileSync(ev)) : ''
-  if (existing === null) return { ok: false, error: NOT_TEXT }
+  if (existing === null) return { error: NOT_TEXT }
 
-  const experiencesText = rawText
   const receiptFile = path.join(dir, RECEIPT)
   const receiptBefore = fs.existsSync(receiptFile) ? fs.readFileSync(receiptFile, 'utf8') : null
 
@@ -228,6 +245,15 @@ function applyMigration({ dataDir, backupDir, rows, file, rawText, events, kept,
     return (e) => { const k = noteKey(e), n = due.get(k) || 0; if (n) due.set(k, n - 1); return n > 0 }
   }
   const removed = new Set(existingEvents.filter(taker()))
+
+  return { dir, ev, eventsExisted, existing, receiptFile, receiptBefore, existingEvents, ownerKey, noteKey, inFile, ours, fresh, matched, firstOf, taking, taker, removed }
+}
+
+function applyMigration({ dataDir, backupDir, rows, file, rawText, events, kept, skipped }) {
+  const sums = reconcile({ dataDir, rows, file, events, kept })
+  if (sums.error) return { ok: false, error: sums.error }
+  const { dir, ev, eventsExisted, existing, receiptFile, receiptBefore, existingEvents, ownerKey, noteKey, inFile, ours, fresh, matched, firstOf, taking, taker, removed } = sums
+  const experiencesText = rawText
 
   const adding = tally(fresh.map(noteKey))
   // 写完以后，比行内该有的还多：事件文件里本来就有一字不差的，又查不到是不是迁移写的。两份都留着，说出是哪几条，由人看
