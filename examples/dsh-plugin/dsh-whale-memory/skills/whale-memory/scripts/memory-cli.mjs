@@ -50,7 +50,7 @@ import { happenedOn } from './core/lib/with-person.js'
 import { refsUpdatedOf } from './core/lib/refs-updated.js'
 import { readByIdDetails } from './core/lib/read-by-id.js'
 import { BLANK_DATA, parseCliArgs, CLI_FLAGS, positionalArgs } from './core/lib/entry-input.js'
-import { memoryState, envDataDir, envName, importDataRoot, otherHomeWithMemories, readEnv, resolveLang } from './core/lib/env.js'
+import { memoryState, envDataDir, envName, homeDataDir, importDataRoot, otherHomeWithMemories, readEnv, resolveLang } from './core/lib/env.js'
 import { readEmbedPrefixes } from './core/lib/embed-prefixes.js'
 
 // Windows 的 mode 只有只读位。先把原件的访问权限复制到空文件，核对后才写正文。
@@ -227,6 +227,22 @@ function readLocation() {
   return location
 }
 
+// 没写存哪儿、这里还没有记忆，主目录的默认库里却有：先记下那边。真在这里新开了库，out 里说一声，不然下回只看得见刚写的，像是以前的全没了。
+// 光建出 plugin-data 也算：MCP 没写目录时看见它就用这里（waking、prompt get 会建）。平常不带，省得次次把本机路径送出去。
+function lookElsewhere() {
+  if (memoryState(MEM_DIR) !== 'no') return
+  const home = homeDataDir()
+  if (memoryState(path.join(home, 'plugin-data', 'biomimetic-memory')) === 'yes') elsewhere = { home, hadDir: fs.existsSync(path.dirname(MEM_DIR)) }
+}
+
+function newLibraryNotice() {
+  if (!elsewhere) return ''
+  const opened = elsewhere.opening || memoryState(MEM_DIR) === 'yes' || (!elsewhere.hadDir && fs.existsSync(path.dirname(MEM_DIR)))
+  if (!opened) return ''
+  return say('这里新开了一个库：' + DATA + '。主目录的默认库里已经有记忆，这次没用它，要用就加 --data "' + elsewhere.home + '"。以后从这个文件夹启动 MCP、没写目录，用的也是新的这个。',
+    'This started a new library at ' + DATA + '. The default library in your home directory already has memories and was not used. To use it, add --data "' + elsewhere.home + '". An MCP server started from this folder without a directory will also use the new one.')
+}
+
 function doctorHint(message) {
   if (!MEM_DIR) return message
   return message.replaceAll('then-later doctor.', () => 'then-later doctor "' + MEM_DIR + '".')
@@ -244,6 +260,8 @@ function out(obj, asIs = false) {
   }
   if (typeof obj.error === 'string') obj.error = doctorHint(obj.error)
   if (obj.ok !== false && MEM_DIR && readsMemory()) obj = { ...obj, ...readLocation() }
+  const opened = obj.ok !== false && newLibraryNotice()
+  if (opened) obj = { ...obj, warning: [obj.warning, opened].filter(Boolean).join(LANG === 'en' ? ' ' : '') }
   console.log(jsonText(obj, 2))
   if (obj.ok === false) process.exitCode = 1
 }
@@ -483,6 +501,7 @@ const SUB = POSITIONAL[1]
 let DATA = ''
 let MEM_DIR = ''
 let LANG = cliLang(process.argv.slice(2))
+let elsewhere
 if (process.argv.includes('--help') || ['-h', 'help'].includes(cmd)) out({ ok: true, usage: usage() })
 else try {
   // 0.40：想象抽屉里的东西不能写成经历。命令行按参数一个个取，带上抽屉才有的参数就直接拒绝
@@ -503,6 +522,7 @@ else try {
   const memoryDir = root => path.join(root, 'plugin-data', 'biomimetic-memory')
   MEM_DIR = memoryDir(DATA)
   for (const dir of [DATA, path.dirname(MEM_DIR), MEM_DIR]) checkDirectory(dir)
+  if (!given && !envDataDir()?.trim()) lookElsewhere()
   if (cmd === 'write') {
     const text = arg('text')
     if (typeof text !== 'string' || !text.trim()) throw inputError('Missing --text (it cannot be blank)（缺少 --text（不能是空白））')
@@ -771,9 +791,12 @@ else try {
     const chat = String(chatRaw || '').trim() || 'local:owner'
     // 命令行是显式要看：读不出来照实报错
     const block = waking.buildWakingBlock(DATA, chat, { lang: LANG, strict: true })
-    out({ ok: true, block })
     // 打印成功即视为已展示；只想预览不占用今天的额度，加 --peek true
-    if (block && String(arg('peek', 'false')) !== 'true') waking.consumeWaking(DATA, chat)
+    const shown = block && String(arg('peek', 'false')) !== 'true'
+    // 记「展示过」会建出文件夹，可那是打印以后的事，先说好
+    if (shown && elsewhere) elsewhere.opening = !elsewhere.hadDir
+    out({ ok: true, block })
+    if (shown) waking.consumeWaking(DATA, chat)
   } else if (cmd === 'memory') {
     const q = arg('query', '') || ''
     const includeDiary = String(arg('diary', 'false')) === 'true'
