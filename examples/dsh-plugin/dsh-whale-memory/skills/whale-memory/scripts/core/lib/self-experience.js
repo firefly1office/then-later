@@ -1720,12 +1720,16 @@ function relatedRank(rows, query, fallback, meaning = null) {
       shown.add(record)
       return { hit: weigh(group, record)?.hit ?? { ...record.row, matchedIn: [], matchedLater: [] }, anchors, score }
     }
-    // 不是靠问句里的词想起来的（线索整句听见了的、按意思过了线的），后来那件紧跟着给，不排到最后让条数挤掉；别的等大家都给完再给
+    // 不是靠问句里的词想起来的（线索整句听见了的、按意思过了线的），后来那件紧跟着给，不排到最后让条数挤掉。
+    // 它以后又说起过的，最近那条也跟着（more）：取消了又约回来，写法认不全。别的等大家都给完再给
     function* giveWithNext(one) {
       yield one
       const [next, ...others] = followUps(one)
+      if (!next) return
+      const latest = others.reduce((a, b) => happenedAt(b.hit) > happenedAt(a.hit) ? b : a, next)
+      yield { ...take(next, one.score), more: latest !== next }
+      if (latest !== next) yield take(latest, one.score)
       rest.push(...others)
-      if (next) yield take(next, one.score)
     }
     if (rank.vectors?.used) {
       // 过了线的里头，字面、意思合起来最靠前的那件。没过线的只沾到一个词、碰巧排在它前头，不挡它

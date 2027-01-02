@@ -238,11 +238,11 @@ test('后来说起它的不止一件：先给写着取消、改期的，再给�
   assert.deepEqual(recall(dir, '周末有什么安排', { ranker: 'related', limit: 9 }).map(hit => hit.id), ['plan', 'off', 'water'])
   assert.ok(setSealed(dir, { id: 'off', sealed: true }).ok)
   assert.deepEqual(surface(dir, { chatKey: 'local:owner', text: '周末有什么安排', ranker: 'related' }).also, ['water'])
-  // 取消以后还写过别的，照样先给取消那条；两回都改过的给后一回
+  // 取消以后还写过别的，照样先给取消那条，最近说起的也跟着；两回都改过的给后一回
   const text = { off: '周六去西山爬山取消了', photo: '翻到上回和小林去西山爬山的照片', again: '和小林说好西山爬山改到下个月' }
   const order = (...days) => surface(writeStore(tmp(t), { exp: [plan, ...days.map((id, i) => on(row(id, text[id]), 7 + i)), ...others] }), { chatKey: 'local:owner', text: '周末有什么安排', ranker: 'related' }).also
-  assert.deepEqual(order('off', 'photo'), ['off'])
-  assert.deepEqual(order('off', 'again', 'photo'), ['again'])
+  assert.deepEqual(order('off', 'photo'), ['off', 'photo'])
+  assert.deepEqual(order('off', 'again', 'photo'), ['again', 'photo'])
   assert.deepEqual(order('photo'), ['photo'])
 })
 
@@ -278,6 +278,24 @@ test('取消以后又约回来的，给最新那条；别的事也取消了、�
     '周六照常，店里不休息', '小林去不了，要值班', '小林不去了，健身卡转给我了', '小林又约好了，这回是理发']) assert.equal(give('周末有什么安排', plan, off, aside), off, aside)
   const hike = ['Agreed to hike Blue Ridge with Lin on Saturday', 'Lin sprained an ankle, so the Blue Ridge hike on Saturday is cancelled']
   for (const aside of ['Lin moved to Boston', 'Lin said no, she brought her own lunch', 'Saturday is back on, the gym is open', 'Lin cancelled, the gym card that is']) assert.equal(give('any plans for the weekend', ...hike, aside), hike[1], aside)
+})
+
+test('取消以后又约回来，写法认不出来的：取消那条和最近那条都给，按先后摆，一天里不重复', (t) => {
+  const texts = { plan: '约好周六和小林去西山爬山', off: '小林扭伤了脚，周六去西山爬山取消了', water: '给周六去西山爬山备了水', again: '小林脚好多了，周六又能去西山爬山了' }
+  const dir = writeStore(tmp(t), { exp: [on(row('plan', texts.plan, ['周末有什么安排']), 1), on(row('off', texts.off), 3), on(row('water', texts.water), 2), on(row('again', texts.again), 5), ...others] })
+  const seen = {}, ask = (more = {}) => surface(dir, { chatKey: 'local:owner', text: '周末有什么安排', ranker: 'related', seen, ...more })
+  const answer = ask()
+  assert.deepEqual([answer.id, answer.also], ['plan', ['off', 'again']])
+  const places = ['plan', 'off', 'again'].map(id => answer.block.indexOf(texts[id]))
+  assert.ok(places[0] >= 0 && places[0] < places[1] && places[1] < places[2], places.join())
+  assert.deepEqual(recall(dir, '周末有什么安排', { ranker: 'related', limit: 3 }).map(hit => hit.id), ['plan', 'off', 'again'])
+  // 前两条对话里刚说过的，只给新的那条
+  const talked = ask({ history: [{ role: 'user', content: texts.plan }, { role: 'assistant', content: texts.off }] })
+  assert.deepEqual([talked.id, talked.also], ['again', undefined])
+  assert.equal(answer.confirm(), true)
+  assert.deepEqual(Object.keys(seen).sort(), ['again', 'off', 'plan'])
+  assert.deepEqual(loadAll(dir).filter(x => seen[x.id]).map(x => x.recalls), [1, 1, 1])
+  assert.equal(ask().reason, 'recently-shown')
 })
 
 test('跟着给的那条，共用的词不够就不认：只共用一个词的、话里大半说别的', (t) => {

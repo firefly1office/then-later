@@ -134,14 +134,12 @@ function planSurface(memDir, { text, seen, history, now, mode, ranker, cueTable,
     if (maySkip && cue.cover <= 0) return result({ block: '', reason: 'no-cue', cue: cueInfo(cue) })
   }
 
-  let { hit, also } = matches ? withLater(matches) : { hit: recall(memDir, text, { limit: 1, mode, ranker })[0] }
+  let { hit, also = [] } = matches ? withLater(matches) : { hit: recall(memDir, text, { limit: 1, mode, ranker })[0] }
   const unsure = !hit && Boolean(fallback?.hit)
   if (unsure) hit = fallback.hit
-  if (also) {
-    const skip = row => shownLately(row.id) || (history && alreadyInHistory(row.then.text, history))
-    if (skip(also)) also = null
-    else if (skip(hit)) { hit = also; also = null }
-  }
+  const skip = row => shownLately(row.id) || (history && alreadyInHistory(row.then.text, history))
+  also = also.filter(row => !skip(row))
+  if (also.length && skip(hit)) hit = also.shift()
   if (!hit) return result({ block: '', reason: 'no-hit', ...(cue ? { cue: cueInfo(cue) } : {}) })
 
   if (history && alreadyInHistory(hit.then.text, history)) {
@@ -158,12 +156,17 @@ function planSurface(memDir, { text, seen, history, now, mode, ranker, cueTable,
 }
 
 // 只配同一批人、后来发生的事，问句里对上的词两件得共用（规矩在 self-experience.js 的 goesWith）。
+// 通常配一件；带 more 的（取消以后又说起过它）再配紧跟着的那件。
 function withLater(matches) {
   const first = matches.next().value
   if (!first) return {}
-  const { hit } = first
-  for (const other of matches) if (internals.goesWith(first, other)) return { hit, also: other.hit }
-  return { hit }
+  const also = []
+  for (const other of matches) {
+    if (!internals.goesWith(first, other)) continue
+    also.push(other.hit)
+    if (!other.more) break
+  }
+  return { hit: first.hit, also }
 }
 
 function unsureLine(lang) {
@@ -172,15 +175,15 @@ function unsureLine(lang) {
     : '【拿不准】这件旧事只沾了一点边，可能跟对方这句没关系。有关就用，没关系就当没看见，也别提。'
 }
 
-function present(memDir, { hit, also, cue, decided, left, unsure, text, seen, now, excerptChars, lang, vectors }) {
-  const shown = also ? inOrder([hit, also]) : [hit]
+function present(memDir, { hit, also = [], cue, decided, left, unsure, text, seen, now, excerptChars, lang, vectors }) {
+  const shown = also.length ? inOrder([hit, ...also]) : [hit]
   const render = row => renderTwoPart(row, { lang, ...(excerptChars === undefined ? {} : { excerpt: { query: text, maxChars: excerptChars } }) })
   const line = left ? remindLine(left, lang) : unsure ? unsureLine(lang) : ''
   let confirmed = false
   return {
     block: (line ? joinLines([line]) + '\n' : '') + (decided && decided.hint ? cueHintLine({ lang }) + '\n' : '') + shown.map(render).join('\n\n'),
     id: hit.id,
-    ...(also ? { also: [also.id] } : {}),
+    ...(also.length ? { also: also.map(row => row.id) } : {}),
     reason: 'ok',
     ...(vectors ? { vectors } : {}),
     ...(hit.foundBy ? { via: hit.foundBy } : {}),
@@ -197,7 +200,7 @@ function present(memDir, { hit, also, cue, decided, left, unsure, text, seen, no
         return true
       }
       // 落盘失败要如实返回 false，并且不占掉 seen，下次还能再试。
-      const wrote = also ? internals.markTogether(memDir, [hit.id, also.id]) : markRecalled(memDir, hit.id)
+      const wrote = also.length ? internals.markTogether(memDir, [hit, ...also].map(row => row.id)) : markRecalled(memDir, hit.id)
       if (!wrote) return false
       for (const row of shown) seen[row.id] = now
       confirmed = true

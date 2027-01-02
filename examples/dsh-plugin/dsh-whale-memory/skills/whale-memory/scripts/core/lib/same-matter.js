@@ -8,10 +8,10 @@ const SOON = '(?=\\s*(?:[下这本明后周月\\d一二三四五六七八九十�
 const ENDS = '(?=\\s*(?:for\\b|again\\b|[,.!?;]|$))'
 const PLANS = [
   '取消|作废|推迟|延期|泡汤|黄了|算了|退[了掉]|改[期天]|(?:改|提前)到' + SOON,
-  '先?不[去来]了|[去来]不[了成]|没[去来]成|照[常旧样]|又.{0,8}约[好了上在]|重新约',
+  '先?不[去来]了|[去来]不[了成]|没[去来]成|照[常旧样]|还是要?去|又.{0,8}约[好了上在]|重新约',
   "cancel\\w*|postpon\\w*|reschedul\\w*|call(?:ed|ing)? (?:it )?off|(?:got )?pushed (?:back )?to|(?:got )?moved (?:back )?to" + SOON + "|fell through|can['’]?t make it|not going|(?:back|still) on" + ENDS
 ].join('|')
-const OTHERS = '提前到|改[到在成去]|换[到成]|不[办约要]了|[赶办]不[了成]|没[办约]成|还是要?去|又.{0,8}说好|恢复|moved (?:back )?to|instead|after all' + ENDS
+const OTHERS = '提前到|改[到在成去]|换[到成]|不[办约要]了|[赶办]不[了成]|没[办约]成|又.{0,8}说好|恢复|moved (?:back )?to|instead|after all' + ENDS
 const PLAN_CHANGED = new RegExp(PLANS, 'iu'), CHANGED = new RegExp(PLANS + '|' + OTHERS, 'iu'), EVERY_CHANGED = new RegExp(CHANGED, 'giu')
 // 改到哪天、换成什么是新的，不算在「说的是哪件」里
 const MOVED = /^(?:推迟|延期|提前|改|换|postpon|reschedul|(?:got )?(?:moved|pushed))/iu
