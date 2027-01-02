@@ -29,7 +29,7 @@ function seed(text, events) {
   }
   return { dataDir, dir }
 }
-const cards = (dir) => loadAll(dir).map((r) => renderTwoPart(r))
+const cards = (dir) => loadAll(dir).map((r) => renderTwoPart(r, { now: null })) // 现在时间印到秒，前后两次会对不上
 
 test('仓库自带的样例：搬前搬后，卡片一字不差', () => {
   const { dataDir, dir } = seed(fs.readFileSync(fileURLToPath(new URL('../examples/samples/sample-experiences.jsonl', import.meta.url)), 'utf8'))
