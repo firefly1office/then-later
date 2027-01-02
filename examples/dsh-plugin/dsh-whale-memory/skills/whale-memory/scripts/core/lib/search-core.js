@@ -35,11 +35,18 @@ const NOTES = {
     N1: 'These records were found by wording and are listed by time. They are the only evidence: if the question asks for a fact, name, number, or event that the records neither state nor let you work out from what they state, say the records do not contain it rather than assuming zero or guessing. You may summarize, compare, count, calculate, and combine what the records state.'
   }
 }
-// 向量也用上了，就说「按字面和意思」；一个词都没对上的，只说「按意思」。render 和 createBudget 都从 noteOf 取，两边的字数账才对得上
+// 关键词里只有单独写的一个字对上了
+const CHAR_NOTE = {
+  zh: '（别的词都没对上，下面有的只对上单独写的一个字，可能不是要问的那件。）',
+  en: '(None of the words matched; some of the following entries match only a single character you typed on its own, and may not be what you asked about.)'
+}
+// 开头那句提醒。render 和 createBudget 都从这里取，两边的字数账才对得上；noteOf 也一样
+const headNote = (rank, lang) => rank.loneChar ? CHAR_NOTE[lang] : rank.vectors?.wording === false ? WORDING_NOTE[lang] : ''
+// 向量也用上了，就说「按字面和意思」；一个词都没对上的，只说「按意思」
 const FOUND_BY = { zh: ['按字面找到', '按字面和意思找到', '按意思找到'], en: ['found by wording', 'found by wording and meaning', 'found by meaning'] }
 const noteOf = (rank, lang, variant) => {
   const [wording, both, meaning] = FOUND_BY[lang]
-  return rank.vectors?.used ? NOTES[lang][variant].replace(wording, rank.vectors.wording === false ? meaning : both) : NOTES[lang][variant]
+  return rank.vectors?.used ? NOTES[lang][variant].replace(wording, rank.vectors.wording === false && !rank.loneChar ? meaning : both) : NOTES[lang][variant]
 }
 // 有几组只靠线索找到：原文里没有问的那个词，不说一声，读的人会把当时猜的场合当成发生过的事。一个词都没对上的，开头那句已经说了
 const CUE_NOTE = {
@@ -267,8 +274,11 @@ const charsOf = text => (text.match(HAN) || []).filter(char => !FUNCTION_CHARS.h
 // 停用的词（什么、时候、觉得……）先从问句里拿掉再拆：按词那份里它们不算，拆成单字也不算
 const STOP_WORDS = new RegExp([...GRAM_STOP].sort((a, b) => b.length - a.length).join('|'), 'g')
 const queryChars = query => new Set(charsOf(variantsOf(query).join(' ').replace(STOP_WORDS, ' ')))
-// 关键词写法里用空格隔开、单独写的一个字（「猫 喂食 猫粮」的「猫」）。整句里的字不算
-const loneChars = query => new Set(query.trim().split(/\s+/u).filter(word => [...word].length === 1).flatMap(word => [...queryChars(word)]))
+// 关键词写法里用空格、标点隔开，单独写的一个字（「猫 喂食 猫粮」的「猫」）。只认这个字自己，不换同义词：「丢」换成「不见了」再拆，找的就成了「不」「见」。
+// 整句里的字不算，所以夹着英文字母的不看（「和 Tom 去 Paris」）；下面这些字天天说，单独对上一个说明不了什么，也不算
+const EVERYDAY = new Set('一二两三四五六七八九十百千几半多少大小新旧长短高低好坏对错早晚快慢老上下左右前后中内外不没无别只再才更最太真来去到走回进出开关看听说讲问想要会能可用做弄打买卖拿放找叫让帮等写读吃喝玩人家事年月日天时分点号字话名地边头面嗯哎唉喂嘿诶噢哈行')
+const loneChars = query => new Set(hasLatinLetters(query) ? [] : query.split(/[\s\p{P}\p{S}]+/u)
+  .filter(word => [...word].length === 1).flatMap(charsOf).filter(char => !EVERYDAY.has(char)))
 // 原来的词一个都没沾上的组，至少对上三个不同的字才放进来。
 const NEW_BY_CHARS = 3
 
@@ -341,13 +351,15 @@ export function passagesOf({ fields, meta }) {
 // meaning 是 { query, of, known, same, calm, identity, auto }：query 是问句的向量，of(id, 字) 给那段字的向量，没有就给 undefined；向量都已经归一。
 // known 是 false，就是这个模型不认得问句这种话；same 是 false，就是存着的是另一个模型算的。都照字面排。
 // 主动查：每段原文都有向量才用，差一段就照字面排，说出差几段；rows 里只有看得见的，所以数的也只有看得见的。
-// 问句的词一处都没对上时，只交过了门槛（quiet-line.js）的。
+// 问句的词一处都没对上时，只交过了门槛（quiet-line.js）的。loneChar：只对上单独写的一个字，也算没对上，不然碰巧沾上一个字，不相干的就全交了；
+// 真有那个字的几组留着，排在过了门槛的后面。
 // 自动想起（auto）：刚写下的还没算向量是常事，缺的就当没有；过没过门槛记在 nearest.via，给不给由 relatedRank 定。
 // 一段向量都没有的组说不上像不像，一律排在有向量的后面，不跟它们争头名；照字面的先后另给一份 literal。
 // 线索缺向量，两边都只当没有这句。
-function byMeaning(groups, ranking, { query, of, known = true, same = true, calm, identity, auto = false }) {
-  const wording = ranking.length > 0
-  if (!groups.length || (!wording && calm === undefined)) return { vectors: { used: false, reason: 'no-hit' } }
+function byMeaning(groups, ranking, { query, of, known = true, same = true, calm, identity, auto = false }, loneChar = false) {
+  const wording = ranking.length > 0 && !loneChar
+  const unused = (reason, more) => ({ vectors: { used: false, reason, ...more, ...(loneChar ? { wording: false } : {}) } })
+  if (!groups.length || (!wording && calm === undefined)) return unused('no-hit')
   let missing = 0
   let odd = 0
   const passages = { own: [], cue: [] }
@@ -374,11 +386,11 @@ function byMeaning(groups, ranking, { query, of, known = true, same = true, calm
   }))
   let nearest = members.map(list => likeliest(list, one => one.similarity))
   const some = nearest.filter(one => one.similarity > -Infinity)
-  if (odd) return { vectors: { used: false, reason: 'model' } }
-  if (!known) return { vectors: { used: false, reason: 'language' } }
-  if (missing && (!auto || !some.length)) return { vectors: { used: false, reason: 'missing', missing } }
+  if (odd) return unused('model')
+  if (!known) return unused('language')
+  if (missing && (!auto || !some.length)) return unused('missing', { missing })
   if (auto || !wording) {
-    if (!calm) return { vectors: { used: false, reason: 'line' } }
+    if (!calm) return unused('line')
     const small = groups.reduce((n, group) => n + group.records.filter(record => record.scoreable).length, 0) < 20
     const [own, cue] = quietLines([passages.own, passages.cue].map(list => list.map(({ id, text, vector }) => ({ key: keyOf(id, text), vector }))), calm, { identity, small })
     // 原文、线索各比各的线。同组里更像的那条没过自己的线，不挡别条：过了线的里头挑，先看原文
@@ -391,7 +403,8 @@ function byMeaning(groups, ranking, { query, of, known = true, same = true, calm
   // 两边都先归一：字面分除以最高分；像不像从各组的平均算起，平均是 0、最像的是 1，各组一样像就都算 1
   const mean = some.reduce((sum, { similarity }) => sum + similarity, 0) / some.length
   const most = some.reduce((top, { similarity }) => Math.max(top, similarity), -Infinity)
-  const top = wording ? groups[ranking[0]].score : 1
+  const top = ranking.length ? groups[ranking[0]].score : 1
+  const passed = i => wording || auto || nearest[i].via ? 1 : 0
   const total = groups.map((group, i) => nearest[i].similarity === -Infinity ? -Infinity
     : (most > mean ? (nearest[i].similarity - mean) / (most - mean) : 1) + group.score / top)
   groups.forEach((group, i) => {
@@ -402,8 +415,8 @@ function byMeaning(groups, ranking, { query, of, known = true, same = true, calm
   return {
     vectors: { used: true, ...(wording || auto ? {} : { wording: false }), ...(missing ? { missing } : {}) },
     ...(auto ? { literal: ranking } : {}),
-    ranking: groups.map((_, i) => i).filter(i => wording || auto || nearest[i].via)
-      .sort((a, b) => total[b] - total[a] || groups[b].score - groups[a].score || groups[a].scoreableIndex - groups[b].scoreableIndex)
+    ranking: groups.map((_, i) => i).filter(i => passed(i) || groups[i].score > 0)
+      .sort((a, b) => passed(b) - passed(a) || total[b] - total[a] || groups[b].score - groups[a].score || groups[a].scoreableIndex - groups[b].scoreableIndex)
   }
 }
 
@@ -473,8 +486,11 @@ export function rankAll(rows, query, meaning = null, { queryOnly = false, single
     .sort((a, b) => b.score - a.score || groups[a.i].scoreableIndex - groups[b.i].scoreableIndex)
     .map(item => item.i)
   const rank = { keys, legacyQuery, groups, df: index.df, legacyDf: index.legacyDf, n: index.n, avgdl: index.avgdl, ranking }
+  // 问的就是一个字（「猫」），对上了跟有词对上一样；别的词都没对上、只剩单独写的那个字的，才是 loneChar
+  const loneChar = Boolean(onlyChars && keys.length && ranking.length)
   // records 是看得见的每一条，不参评的助手记录也在；groups 里没有纯助手的组
-  return Object.defineProperties(meaning ? { ...rank, ...byMeaning(groups, ranking, meaning) } : rank, { records: { value: records }, onlyChars: { value: onlyChars } })
+  return Object.defineProperties(meaning ? { ...rank, ...byMeaning(groups, ranking, meaning, loneChar) } : rank,
+    { records: { value: records }, onlyChars: { value: onlyChars }, loneChar: { value: loneChar } })
 }
 
 function logicalTurnNumber(turn) {
@@ -601,11 +617,11 @@ function outputRecordOf(record, selection) {
 
 // 原文一处都没对上，是靠线索找到的：给宿主看的，不然它会奇怪这条里怎么没有问的那个词
 function foundByCue(rank, { nearest, records }) {
-  if (rank.vectors?.wording === false) return nearest.via === 'cue'
+  if (rank.vectors?.wording === false && nearest?.via) return nearest.via === 'cue'
   if (records.some(record => record.ownHit)) return false
   return records.some(record => record.cueHit) || (nearest?.cue?.similarity ?? -Infinity) > (nearest?.own?.similarity ?? -Infinity)
 }
-const needsCueNote = (rank, groups) => rank.vectors?.wording !== false && groups.some(group => foundByCue(rank, group))
+const needsCueNote = (rank, groups) => (rank.loneChar || rank.vectors?.wording !== false) && groups.some(group => foundByCue(rank, group))
 
 function delivered(rank, candidates, selections, attachments = null) {
   const items = []
@@ -703,7 +719,8 @@ const moreGroupsLine = (count, lang) => lang === 'en'
 function render(rank, candidates, selections, lang, noteVariant, attachments = null) {
   const result = delivered(rank, candidates, selections, attachments)
   const blocks = [OPENING[lang]]
-  if (rank.vectors?.wording === false && result.items.length) blocks.unshift(WORDING_NOTE[lang])
+  const head = headNote(rank, lang)
+  if (head && result.items.length) blocks.unshift(head)
   if (!result.items.length) blocks.push(NONE_FIT[lang])
   else {
     for (const item of result.items) {
@@ -729,7 +746,7 @@ function render(rank, candidates, selections, lang, noteVariant, attachments = n
 // 装填期间选择只经 put / drop 改；组里一条都不剩就从 selections 里删掉。
 function createBudget(rank, candidates, selections, lang, noteVariant) {
   const fixed = codePoints(OPENING[lang]) + 2 + codePoints(noteOf(rank, lang, noteVariant)) +
-    (rank.vectors?.wording === false ? codePoints(WORDING_NOTE[lang]) + 2 : 0)
+    (headNote(rank, lang) ? codePoints(headNote(rank, lang)) + 2 : 0)
   const noneFit = 2 + codePoints(NONE_FIT[lang])
   // 「名次一样」那句只在交出来的里头真有并列时才写，也只在那时才占字数
   const mayTie = tied(candidates)

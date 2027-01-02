@@ -104,8 +104,8 @@ export function createMeaningSearch(dir, { embed, embedKind, readonly = false, s
       active?.throwIfAborted()
       const find = () => searchMemory(dir, query, { ...options, vector: got.vector, embedKind }, got.probe, prefixes)
       let found = find()
-      // 一个词都没对上，原文或者门槛又还没算齐：后台正在补，剩下的工夫都等它
-      const waiting = found.vectors.reason === 'line' || (found.vectors.reason === 'missing' && !found.items.length)
+      // 一个词都没对上（只对上单独写的一个字也算），原文或者门槛又还没算齐：后台正在补，剩下的工夫都等它
+      const waiting = found.vectors.reason === 'line' || (found.vectors.reason === 'missing' && (!found.items.length || found.vectors.wording === false))
       if (waiting && whole && await Promise.race([whole.then(() => true), late.then(() => false)])) {
         active?.throwIfAborted()
         if (migratedSearch(dir)) return searchMemory(dir, query, options)

@@ -297,6 +297,39 @@ test('unsure：头名那组里别的句子沾了词，递沾词的那句；沾�
   assert.match(card.block, /这次想起它，是因为后来写过：它怕冷，码头那盆也是/)
 })
 
+test('只对上单独写的一个字：照样要过门槛，不相干的不跟着交；过了线的排前头，真有那个字的也留着', async (t) => {
+  const { dir, ids } = await build(t, [
+    { text: '毛球又把早饭吐在垫子上了', like: 0.9 }, { text: '手账里夹着一张猫头鹰书签', like: 0.3 },
+    ...['钥匙换了新挂绳', '灯塔的纪录片看完了', '洗衣机修好了'].map(text => ({ text, like: 0.1 }))])
+  const ask = (query, options) => searchMemory(dir, query, { ...all, vector: ASK, embedKind: KIND, ...options })
+  const ranked = found => found.items.toSorted((a, b) => a.rank - b.rank).map(item => item.records[0].id)
+  assert.deepEqual(ranked(ask('喂食 猫粮')), [ids[0]])
+  const found = ask('猫 喂食 猫粮')
+  assert.deepEqual(ranked(found), [ids[0], ids[1]])
+  assert.deepEqual(found.vectors, { used: true, wording: false })
+  assert.match(found.text, /^（别的词都没对上，下面有的只对上单独写的一个字/)
+  assert.match(found.text, /这些是按字面和意思找到的原文/)
+  // 库里没有要问的那件：只剩真有那个字的，不相干的照旧不交
+  const without = ask('猫 喂食 猫粮', { allows: ({ id }) => id !== ids[0] })
+  assert.deepEqual(ranked(without), [ids[1]])
+  // 问的就是这一个字，跟有词对上一样，按字面和意思排
+  assert.deepEqual(ask('猫').vectors, { used: true })
+  // 门槛还没算齐：真有那个字的照给，也说出来一个词都没对上
+  const file = vectorsFile(dir)
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').split('\n').filter(line => !line.includes('"type":"calm"')).join('\n'))
+  const early = ask('猫 喂食 猫粮')
+  assert.deepEqual([early.vectors, ranked(early)], [{ used: false, reason: 'line', wording: false }, [ids[1]]])
+})
+
+test('单独写的那个字只在线索里有：标 via cue', async (t) => {
+  const { dir, ids } = await build(t, [{ text: '对头孢过敏', like: 0.1, cues: { 去打一针: 0.1 } }, { text: '洗衣机修好了', like: 0.1 }])
+  for (const options of [{}, { vector: ASK, embedKind: KIND }]) {
+    const found = searchMemory(dir, '针 疫苗本', { ...all, ...options })
+    assert.deepEqual(found.items.map(item => [item.records[0].id, item.via]), [[ids[0], 'cue']])
+    assert.ok(!found.text.includes('去打一针'))
+  }
+})
+
 test('搜索：靠线索里的单字、靠线索的意思排上来的，也标 via cue', async (t) => {
   const chars = tmp(t)
   addExperience(chars, { text: '对头孢过敏', recallCues: ['打一针，嗓子还疼'] })

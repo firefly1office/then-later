@@ -114,13 +114,14 @@ export interface SearchItem {
  * missing：看得见的记录里，还有 missing 段没有这个模型的向量；model：存的向量是别的模型算的，或者跟问句的长短不一样；
  * language：这个模型不认得问句这种话（中文，或者英文）；no-hit：没有可以查的记录；
  * line：问句的词一处都没对上，定门槛用的 200 句闲话又还没算齐，这次没按意思找。
- * used: true 又带 wording: false：问句的词一处都没对上，是按意思找的。够像的才交，交没交出来看 status。
+ * wording: false：问句的词一处都没对上。用上了的，是按意思找的，够像的才交，交没交出来看 status；
+ * 关键词里单独写的一个字（「猫 喂食」的「猫」）对上了的几组也交，这时没用上也带 wording: false。
  * 自动想起（surface）用上时也可能带 missing：有几段还没算向量，这次当它们没有。
  */
 export type SearchVectorsState =
   | { used: true; wording?: false; missing?: number }
-  | { used: false; reason: 'missing'; missing: number }
-  | { used: false; reason: 'model' | 'language' | 'no-hit' | 'sqlite' | 'line' }
+  | { used: false; reason: 'missing'; missing: number; wording?: false }
+  | { used: false; reason: 'model' | 'language' | 'no-hit' | 'sqlite' | 'line'; wording?: false }
 
 export interface SearchRowsResult {
   status: 'none' | 'ok' | 'partial'

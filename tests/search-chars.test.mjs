@@ -60,6 +60,12 @@ test('关键词里单独写的一个字，别的词都没对上时也算数，�
   assert.match(found.text, /改为喂流食/, '两条都写着「禁食」，才连得上')
   assert.equal(ask('猫　喂食').items.length, 1, '全角空格也算隔开')
   for (const query of ['喂食 猫粮', '给猫买猫粮', '的 喂食', '猫粮']) assert.equal(ask(query).status, 'none', query)
+  for (const query of ['猫, 喂食, 猫粮', '猫、喂食', '「猫」 喂食', '#猫 喂食']) assert.deepEqual(shown(ask(query)), [sick], query)
+  // 只对上一个字的，开头说一声；有词对上、或者问的就是这一个字，不说
+  const note = '（别的词都没对上，下面有的只对上单独写的一个字，可能不是要问的那件。）'
+  assert.ok(found.text.startsWith(note + '\n'), found.text)
+  assert.match(ask('猫 喂食', { lang: 'en' }).text, /^\(None of the words matched; /)
+  for (const query of ['猫', '猫 灯塔']) assert.ok(!ask(query).text.includes('单独写的'), query)
   // 有词对上时，单独写的字不另外放人进来
   assert.ok(!ask('猫 灯塔').items.some(item => item.records.some(r => r.id === sick)))
   // 自动想起那几档不看它
@@ -241,6 +247,23 @@ test('主动查切不出词时，一个汉字就够；自动排名和原有词�
   const own = lookUp(library(t, ['院子里有一只猫']), '猫')
   assert.equal(own.status, 'ok')
   assert.equal(own.items[0].cover, null)
+})
+
+test('单独写的字只认它自己：不换同义词再拆；天天说的字、夹着英文的整句都不算', (t) => {
+  const dir = library(t, ['今天不想出门，在家躺着。', '看见楼下的樱花开了。', '中午吃了米饭和青菜。', '小李来找我，说他要去上海。', '买了一本讲灯塔的书。', '妈妈说周末好好休息。', '下雨天撑着伞去寄信。'])
+  // 「丢」的同义词是「不见了」，「粥」的是「稀饭」，不能拆成「不」「见」「饭」去找
+  for (const query of ['丢 雨鞋', '丢 钥匙扣', '粥 外卖单']) assert.equal(lookUp(dir, query).status, 'none', query)
+  for (const query of ['和 Tom 去 Paris', 'Tom 来 Paris 了吗', '帮 Anna 买 Kindle', '在 Mac 上 装 Docker', 'iPhone 不 充电', '伞 umbrella']) assert.equal(lookUp(dir, query).status, 'none', query)
+  for (const query of ['天气 好', '不 吃辣', '家 搬迁', '好，知道了']) assert.equal(lookUp(dir, query).status, 'none', query)
+  assert.deepEqual(lookUp(dir, '伞 雨具').items.map(item => item.records[0].fields[0].text), ['下雨天撑着伞去寄信。'])
+})
+
+test('开头那句提醒也算在字数里', () => {
+  const rows = Array.from({ length: 12 }, (_, i) => row('猫' + i, '猫'.repeat(3) + '院子里的事情写了一长串'.repeat(12 + i), i))
+  for (const maxChars of [2000, 2001, 2037, 2500, 4000]) {
+    const { text, items } = searchRows(rows, '猫 喂食', { maxChars })
+    assert.ok(items.length && [...text].length <= maxChars, maxChars + '：' + [...text].length)
+  }
 })
 
 test('单字命中的长记录，摘录落在那个字附近', () => {
