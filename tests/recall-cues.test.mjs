@@ -4,12 +4,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { addExperience, loadAll, recall, renderTwoPart } from '../packages/core/lib/self-experience.js'
 import { cuesOf } from '../packages/core/lib/recall-cues.js'
 import { surface } from '../packages/core/lib/injection.js'
 import { projectRecord } from '../packages/core/lib/search-core.js'
 import { searchMemory } from '../packages/core/lib/memory-search.js'
-import { buildTools } from '../packages/core/bin/mcp.mjs'
+import { buildTools, createServer, parseArgs } from '../packages/core/bin/mcp.mjs'
 import { tmp, writeStore, rec } from './_memory-search-helpers.mjs'
 
 const at = '2025-08-01T08:00:00.000Z'
@@ -21,15 +23,45 @@ test('写入核线索：去空白、去重、按码点数；不用和 unfinished
   const row = addExperience(dir, { text: '对头孢过敏', recallCues: ['  嗓子疼，去打个针  ', '嗓子疼，去打个针', '医生开消炎药'] })
   assert.deepEqual(row.then.state.recallCues, ['嗓子疼，去打个针', '医生开消炎药'])
   assert.equal(row.then.unfinished, '')
-  for (const value of [undefined, null, []]) {
+  for (const value of [undefined, null, [], [''], ['  ', null]]) {
     const other = addExperience(dir, { text: '普通一件', recallCues: value })
     assert.equal('recallCues' in other.then.state, false)
   }
-  for (const value of ['不是数组', [null], [''], ['一'], ['x'.repeat(121)], ['有\n换行'], ['有\u0000控制'], Array(6).fill(0).map((_, i) => '第' + i + '句')]) {
+  for (const value of ['不是数组', [3], ['一'], ['x'.repeat(121)], ['有\n换行'], ['有\u0000控制'], Array(6).fill(0).map((_, i) => '第' + i + '句')]) {
     assert.throws(() => addExperience(dir, { text: '不写进去', recallCues: value }), /recallCues/)
   }
+  assert.throws(() => addExperience(dir, { text: '不写进去', recallCues: ['开消炎药', '', '嗓子疼\n去打针'] }), /item 3[^]*第 3 句[^]*这次没写/)
+  assert.throws(() => addExperience(dir, { text: '不写进去', recallCues: Array(6).fill(0).map((_, i) => '第' + i + '句') }), /最多 5 句[^]*这次没写/)
   const emoji = '😀'.repeat(120)
   assert.equal(addExperience(dir, { text: '码点上限', recallCues: [emoji] }).then.state.recallCues[0], emoji)
+})
+
+test('命令行：多写的 | 不要紧，句子照样分开；用不了的说第几句，这次没写', (t) => {
+  const data = tmp(t)
+  const cli = fileURLToPath(new URL('../packages/core/bin/memory-cli.mjs', import.meta.url))
+  const write = (cues) => spawnSync(process.execPath, [cli, 'write', '--data', data, '--lang', 'zh', '--text', '对头孢过敏', '--recall-cues', cues], { encoding: 'utf8' })
+  const kept = () => loadAll(path.join(data, 'plugin-data', 'biomimetic-memory')).map(row => cuesOf(row))
+  for (const cues of ['嗓子疼去打针 | 开消炎药|', '|嗓子疼去打针||开消炎药', '|']) assert.equal(write(cues).status, 0, cues)
+  assert.deepEqual(kept(), [['嗓子疼去打针', '开消炎药'], ['嗓子疼去打针', '开消炎药'], []])
+  const bad = write('嗓子疼去打针|药')
+  assert.notEqual(bad.status, 0)
+  assert.match(bad.stdout + bad.stderr, /第 2 句[^]*这次没写/)
+  assert.equal(kept().length, 3)
+})
+
+test('MCP：线索写成一个字符串也收，JSON 列表、换行、| 隔开的分句，空的略过；用不了的说第几句、可以先不填', async (t) => {
+  const data = tmp(t)
+  const handle = createServer(parseArgs(['--data', data, '--owner', 'true', '--lang', 'zh', '--similar-check', 'false']))
+  const write = async (recallCues) => (await handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'memory_write', arguments: { text: '对头孢过敏', recallCues } } })).result.structuredContent
+  const kept = () => cuesOf(loadAll(path.join(data, 'plugin-data', 'biomimetic-memory')).at(-1))
+  for (const [given, want] of [['嗓子疼，去打针', ['嗓子疼，去打针']], ['嗓子疼去打针\n开消炎药\n', ['嗓子疼去打针', '开消炎药']], ['嗓子疼去打针|开消炎药', ['嗓子疼去打针', '开消炎药']],
+    ['["嗓子疼去打针", "", "开消炎药"]', ['嗓子疼去打针', '开消炎药']], ['', []], [['嗓子疼去打针', '', null], ['嗓子疼去打针']]]) {
+    assert.equal((await write(given)).ok, true, JSON.stringify(given))
+    assert.deepEqual(kept(), want)
+  }
+  const bad = await write(['嗓子疼去打针', '', '药'])
+  assert.equal(bad.ok, false)
+  assert.match(bad.error, /第 3 句[^]*这次没写[^]*先不填/)
 })
 
 test('宿主塞坏形状时不抛，只认安全的前五条', () => {

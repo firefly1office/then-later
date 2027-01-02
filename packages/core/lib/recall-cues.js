@@ -13,17 +13,21 @@ function usable(value) {
   return text
 }
 
-/** 写入时逐句核，坏一句就整件不写；去重只认去空白后的原句。 */
+const NOT_WRITTEN = ['Nothing was written: fix it, or leave recallCues out.', '这次没写：改好再写，或者先不填 recallCues。']
+const refuse = (en, zh) => inputError('recallCues ' + en + ' ' + NOT_WRITTEN[0] + '（recallCues ' + zh + NOT_WRITTEN[1] + '）')
+
+/** 写入时逐句核，坏一句就整件不写；空的当没写，去重只认去空白后的原句。 */
 export function recallCuesState(value) {
   if (value === undefined || value === null || (Array.isArray(value) && value.length === 0)) return {}
-  if (!Array.isArray(value)) throw inputError('recallCues must be a list of strings.（recallCues 要写成一列字符串。）')
+  if (!Array.isArray(value)) throw refuse('must be a list of strings.', '要写成一列字符串。')
   const cues = []
-  for (const given of value) {
+  for (const [index, given] of value.entries()) {
+    if (!String(given ?? '').trim()) continue
     const cue = usable(given)
-    if (cue === null) throw inputError('recallCues items must be strings of 2 to 120 characters after trimming, without newlines or control characters.（recallCues 每句要是字符串，去掉首尾空白后 2 到 120 个字，不能有换行和控制字符。）')
+    if (cue === null) throw refuse('item ' + (index + 1) + ' cannot be used: it must be a string of 2 to 120 characters after trimming, without line breaks or control characters.', '第 ' + (index + 1) + ' 句用不了：要是字符串，去掉首尾空白后 2 到 120 个字，不能有换行和控制字符。')
     if (!cues.includes(cue)) cues.push(cue)
   }
-  if (cues.length > RECALL_CUE_LIMITS.count) throw inputError('recallCues takes up to 5 distinct items.（recallCues 最多写 5 句不同的线索。）')
+  if (cues.length > RECALL_CUE_LIMITS.count) throw refuse('takes up to 5 different items, not ' + cues.length + '.', '最多 5 句不同的，这次有 ' + cues.length + ' 句。')
   return cues.length ? { recallCues: cues } : {}
 }
 

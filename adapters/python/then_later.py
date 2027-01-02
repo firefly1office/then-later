@@ -10,7 +10,7 @@ CLI 把结果以 JSON 打到 stdout，这里解析成 dict。
 * CLI 打出 ``{"ok": false, "error": "..."}`` 时**原样返回**、不抛——CLI 的顶层 catch 对参数错误也用这个形状
   （空正文、负数 ``--limit`` 都是 ``ok: false``），业务错误（目标不存在等）同样如此。
   调用方一律先看 ``ok``；
-* 参数名与 CLI 一致（``--as-of`` 这种用 ``as_of=`` 传）。
+* 参数名与 CLI 一致（``--as-of`` 这种用 ``as_of=`` 传）。列表用逗号接，``recall_cues`` 用 ``|`` 接。
 
 用法::
 
@@ -186,6 +186,11 @@ class ThenLater:
             argv.append(str(sub))
         argv.extend(str(x) for x in positional)
         for key, value in flags.items():
+            if key.replace("-", "_") == "recall_cues" and isinstance(value, (list, tuple)):
+                # 命令行里只有这一项用 | 分句：句子里常有逗号
+                if any("|" in str(cue) for cue in value):
+                    return {"ok": False, "code": "INVALID_INPUT", "error": "A recall_cues item cannot contain |. Nothing was written.（recall_cues 的句子里不能有 |，这次没写。）"}
+                value = "|".join(str(cue) for cue in value)
             rendered = _flag_value(value)
             if rendered is None:
                 continue

@@ -131,6 +131,23 @@ assert (item['text'], item['thought'], item['later']) == (text, '-- 她', ['--�
   assert.equal(r.status, 0, r.err)
 })
 
+pyTest('CLI：recall_cues 传一列就存成几句；句子里有 | 的不写，说清为什么', async t => {
+  const data = tmp(t)
+  const r = await py(`
+from then_later import ThenLater
+m = ThenLater(sys.argv[2])
+assert m.write('对头孢过敏', recall_cues=['嗓子疼，去打针', '医生问对什么过敏'], feeling=['开心', '安静'])['ok']
+assert m.write('不吃花生', recall_cues=['酱料里有什么' * 15] + ['给她带点心'])['ok']
+assert m.write('没有线索', recall_cues=[])['ok']
+bad = m.write('门锁换了', recall_cues=['密码是 a|b 的那台'])
+print(bad['ok'], bad['code'], '|' in bad['error'], '这次没写' in bad['error'])
+`, { args: [data] })
+  assert.equal(r.out, 'False INVALID_INPUT True True', r.err)
+  const rows = fs.readFileSync(path.join(data, 'plugin-data', 'biomimetic-memory', 'self-experience.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line).then)
+  assert.deepEqual(rows.map(then => then.state?.recallCues), [['嗓子疼，去打针', '医生问对什么过敏'], ['酱料里有什么'.repeat(15), '给她带点心'], undefined])
+  assert.deepEqual(rows[0].feeling, ['开心', '安静'])
+})
+
 pyTest('CLI：超时和启动失败只抛双语 ThenLaterError，不带路径或正文', async t => {
   const r = await py(`
 from then_later import ThenLater, ThenLaterError
